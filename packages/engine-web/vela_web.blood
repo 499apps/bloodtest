@@ -1,0 +1,279 @@
+namespace vela_web
+
+/// Metadata for a blocked domain/host entry in the web protection database.
+pub struct DomainRule {
+    pub category: vela_core.ThreatCategory,
+    pub severity: vela_core.Severity,
+    pub score: u32,
+    pub reason: str,
+}
+
+/// Pure-Blood web filter database backed by `std.SecureMap` (HashDoS-safe).
+/// Designed to compile identically to native and `wasm32` for Browser Guard.
+pub struct WebFilterDb {
+    pub domains: std.SecureMap<str, DomainRule>,
+}
+
+/// Parsed URL components relevant to host blocking and phishing heuristics.
+pub struct ParsedUrl {
+    pub scheme: str,
+    pub host: str,
+    pub path: str,
+    pub has_userinfo: bool,
+}
+
+/// Strips scheme, credentials, port, path, query, fragment, and trailing dot.
+pub fn parse_url(raw_url: str) -> ParsedUrl {
+    let s = raw_url.trim().clone()
+    let scheme = ""
+    let rest = s.clone()
+    let sep_opt: Option<u64> = try {
+        Option.Some(s.find("://")?)
+    } catch {
+        std.NotFound => { Option.None }
+    }
+    match sep_opt {
+        Option.Some(idx) => {
+            scheme = std.text.ascii_lower_str(s[0u64..idx].clone())
+            rest = s[idx + 3u64..s.len()].clone()
+        }
+        Option.None => {}
+    }
+
+    // Split authority from path/query/fragment.
+    let auth_end = rest.len()
+    for i in 0u64..rest.len() {
+        let b = rest.byte(i)
+        if b == 47u8 || b == 63u8 || b == 35u8 {
+            auth_end = i
+            break
+        }
+    }
+    let authority: str = rest[0u64..auth_end].clone()
+    let path: str = rest[auth_end..rest.len()].clone()
+
+    let has_userinfo = false
+    let hostport = authority.clone()
+    // Check for credential-in-URL user@host phishing pattern.
+    let at_pos: Option<u64> = Option.None
+    for i in 0u64..authority.len() {
+        if authority.byte(i) == 64u8 {
+            at_pos = Option.Some(i)
+        }
+    }
+    match at_pos {
+        Option.Some(idx) => {
+            has_userinfo = true
+            hostport = authority[idx + 1u64..authority.len()].clone()
+        }
+        Option.None => {}
+    }
+
+    // Strip :port (skip IPv6 bracketed literals).
+    let host = hostport.clone()
+    if !hostport.starts_with("[") {
+        for i in 0u64..hostport.len() {
+            if hostport.byte(i) == 58u8 {
+                host = hostport[0u64..i].clone()
+                break
+            }
+        }
+    }
+    let norm = std.text.ascii_lower_str(host)
+    while norm.ends_with(".") && norm.len() > 0u64 {
+        norm = norm[0u64..norm.len() - 1u64].clone()
+    }
+    ParsedUrl {
+        scheme,
+        host: norm,
+        path,
+        has_userinfo,
+    }
+}
+
+priv fn is_ipv4_literal(host: str) -> bool {
+    if host.is_empty() {
+        return false
+    }
+    let dots: u32 = 0u32
+    let part_len: u32 = 0u32
+    for i in 0u64..host.len() {
+        let b = host.byte(i)
+        if b == 46u8 {
+            if part_len == 0u32 {
+                return false
+            }
+            dots = dots + 1u32
+            part_len = 0u32
+        } else if b >= 48u8 && b <= 57u8 {
+            part_len = part_len + 1u32
+            if part_len > 3u32 {
+                return false
+            }
+        } else {
+            return false
+        }
+    }
+    dots == 3u32 && part_len > 0u32
+}
+
+priv fn count_dots(s: str) -> u32 {
+    let n: u32 = 0u32
+    for i in 0u64..s.len() {
+        if s.byte(i) == 46u8 {
+            n = n + 1u32
+        }
+    }
+    n
+}
+
+priv fn is_exec_download_path(path_lower: str) -> bool {
+    path_lower.ends_with(".exe")
+        || path_lower.ends_with(".scr")
+        || path_lower.ends_with(".bat")
+        || path_lower.ends_with(".ps1")
+        || path_lower.ends_with(".msi")
+        || path_lower.ends_with(".hta")
+}
+
+/// Constructs an empty WebFilterDb keyed with the caller-provided SipHash key.
+pub fn new_db(key: std.crypto.SipKey) -> WebFilterDb {
+    WebFilterDb {
+        domains: std.SecureMap.with_key<str, DomainRule>(key),
+    }
+}
+
+/// Inserts a normalized domain (and all its subdomains) into `db`.
+pub fn add_domain(mut db: WebFilterDb, domain: str, move rule: DomainRule) {
+    let d = std.text.ascii_lower_str(domain.trim())
+    while d.ends_with(".") && d.len() > 0u64 {
+        d = d[0u64..d.len() - 1u64].clone()
+    }
+    if !d.is_empty() {
+        db.domains.insert(move d, move rule)
+    }
+}
+
+/// Builds a default WebFilterDb pre-loaded with RFC 2606 `.invalid` test domains.
+pub fn default_db(key: std.crypto.SipKey) -> WebFilterDb {
+    let db = new_db(key)
+    add_domain(mut db, "phishing.test.invalid", DomainRule {
+        category: vela_core.ThreatCategory.Phishing,
+        severity: vela_core.Severity.High,
+        score: 90u32,
+        reason: "known phishing domain (test feed)",
+    })
+    add_domain(mut db, "malware.test.invalid", DomainRule {
+        category: vela_core.ThreatCategory.Malware,
+        severity: vela_core.Severity.Critical,
+        score: 100u32,
+        reason: "known malware distribution domain (test feed)",
+    })
+    add_domain(mut db, "miner.test.invalid", DomainRule {
+        category: vela_core.ThreatCategory.Cryptominer,
+        severity: vela_core.Severity.Medium,
+        score: 50u32,
+        reason: "known browser cryptominer host (test feed)",
+    })
+    add_domain(mut db, "tracker.test.invalid", DomainRule {
+        category: vela_core.ThreatCategory.Tracker,
+        severity: vela_core.Severity.Low,
+        score: 15u32,
+        reason: "third-party tracking domain (test feed)",
+    })
+    db
+}
+
+/// Looks up `host` and each parent suffix (e.g. `a.b.c` -> `a.b.c`, `b.c`, `c`).
+priv fn lookup_domain_suffix(host: str, db: WebFilterDb) -> Option<vela_core.Detection> {
+    let candidate = host.clone()
+    let depth: u32 = 0u32
+    while !candidate.is_empty() && depth < 16u32 {
+        match db.domains.get_view_str(candidate) {
+            Option.Some(r) => {
+                return Option.Some(vela_core.Detection {
+                    rule_id: "WEB-DOMAIN-BLOCK",
+                    name: "Web.Blocked.${vela_core.category_name(r.category)}",
+                    category: r.category,
+                    severity: r.severity,
+                    score: r.score,
+                    reason: r.reason.clone(),
+                })
+            }
+            Option.None => {}
+        }
+        let next_dot: Option<u64> = Option.None
+        for i in 0u64..candidate.len() {
+            if candidate.byte(i) == 46u8 {
+                next_dot = Option.Some(i)
+                break
+            }
+        }
+        match next_dot {
+            Option.Some(idx) => {
+                candidate = candidate[idx + 1u64..candidate.len()].clone()
+                depth = depth + 1u32
+            }
+            Option.None => { break }
+        }
+    }
+    Option.None
+}
+
+/// Evaluates a URL against `allow` overrides, `db` domain-suffix rules, and phishing heuristics.
+pub fn check_url(raw_url: str, db: WebFilterDb, allow: [vela_core.AllowRule]) -> vela_core.ScanResult {
+    let parsed = parse_url(raw_url)
+    if parsed.host.is_empty() {
+        return vela_core.aggregate_result(raw_url, Vec.new<vela_core.Detection>(), false)
+    }
+    if vela_core.is_allowed(parsed.host, vela_core.ShieldKind.Web, allow) {
+        return vela_core.aggregate_result(raw_url, Vec.new<vela_core.Detection>(), true)
+    }
+    let hits = Vec.new<vela_core.Detection>()
+    match lookup_domain_suffix(parsed.host, db) {
+        Option.Some(d) => { hits.push(move d) }
+        Option.None => {}
+    }
+    if parsed.has_userinfo {
+        hits.push(vela_core.Detection {
+            rule_id: "WEB-HEUR-USERINFO",
+            name: "Web.Heuristic.CredentialInUrl",
+            category: vela_core.ThreatCategory.Phishing,
+            severity: vela_core.Severity.Medium,
+            score: 45u32,
+            reason: "URL embeds userinfo '@' before host (common phishing obfuscation)",
+        })
+    }
+    if parsed.host.contains("xn--") {
+        hits.push(vela_core.Detection {
+            rule_id: "WEB-HEUR-PUNYCODE",
+            name: "Web.Heuristic.PunycodeHomograph",
+            category: vela_core.ThreatCategory.Phishing,
+            severity: vela_core.Severity.Low,
+            score: 25u32,
+            reason: "URL uses punycode IDN label (review for homograph impersonation)",
+        })
+    }
+    if count_dots(parsed.host) >= 5u32 {
+        hits.push(vela_core.Detection {
+            rule_id: "WEB-HEUR-SUBDOMAIN",
+            name: "Web.Heuristic.ExcessiveSubdomains",
+            category: vela_core.ThreatCategory.Scam,
+            severity: vela_core.Severity.Medium,
+            score: 35u32,
+            reason: "excessive subdomain depth often used to disguise phishing hosts",
+        })
+    }
+    let path_lower = std.text.ascii_lower_str(parsed.path)
+    if is_ipv4_literal(parsed.host) && is_exec_download_path(path_lower) {
+        hits.push(vela_core.Detection {
+            rule_id: "WEB-HEUR-IPEXE",
+            name: "Web.Heuristic.RawIpExecutable",
+            category: vela_core.ThreatCategory.Malware,
+            severity: vela_core.Severity.High,
+            score: 70u32,
+            reason: "direct executable download from raw IPv4 address",
+        })
+    }
+    vela_core.aggregate_result(raw_url, move hits, false)
+}

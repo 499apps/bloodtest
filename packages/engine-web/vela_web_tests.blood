@@ -1,0 +1,60 @@
+namespace vela_web
+
+priv fn test_key() -> std.crypto.SipKey {
+    std.crypto.SipKey.from_bytes([
+        0x21u8, 0x32u8, 0x43u8, 0x54u8, 0x65u8, 0x76u8, 0x87u8, 0x98u8,
+        0xa9u8, 0xbau8, 0xcbu8, 0xdcu8, 0xedu8, 0xfeu8, 0x0fu8, 0x10u8,
+    ])
+}
+
+test "parse_url normalizes host scheme port and userinfo" {
+    let p = parse_url("HTTPS://user:pass@Sub.Example.COM.:8443/login?a=1")
+    assert p.scheme == "https"
+    assert p.host == "sub.example.com"
+    assert p.has_userinfo
+}
+
+test "subdomain suffix matching and allow-list override" {
+    let db = default_db(test_key())
+    let no_allow = Vec.new<vela_core.AllowRule>()
+
+    let hit = check_url("https://deep.phishing.test.invalid/verify", db, no_allow.view_of())
+    assert hit.verdict == vela_core.VerdictKind.Malicious
+    assert hit.total_score == 90u32
+
+    let allow = Vec.new<vela_core.AllowRule>()
+    allow.push(vela_core.AllowRule {
+        pattern: "*.phishing.test.invalid",
+        shield: Option.Some(vela_core.ShieldKind.Web),
+        exact: false,
+    })
+    let overridden = check_url("https://deep.phishing.test.invalid/verify", db, allow.view_of())
+    assert overridden.verdict == vela_core.VerdictKind.Allowed
+}
+
+test "phishing and raw IP executable heuristics" {
+    let db = default_db(test_key())
+    let no_allow = Vec.new<vela_core.AllowRule>()
+
+    let userinfo = check_url("https://bank.example@evil.example/signin", db, no_allow.view_of())
+    assert userinfo.verdict == vela_core.VerdictKind.Suspicious
+
+    let ip_exe = check_url("http://203.0.113.5/dropper.exe", db, no_allow.view_of())
+    assert ip_exe.verdict == vela_core.VerdictKind.Malicious
+
+    let clean = check_url("https://github.com/499apps/vela-shield", db, no_allow.view_of())
+    assert clean.verdict == vela_core.VerdictKind.Clean
+}
+
+test "random URL bytes never trap check_url" (seed: u64, mut random: std.Tape) {
+    let db = default_db(test_key())
+    let no_allow = Vec.new<vela_core.AllowRule>()
+    let n = random.pick(96u64)
+    let buf = std.bytes.Bytes.with_capacity(n)
+    for _i in 0u64..n {
+        let b = (32u64 + random.pick(95u64)).to_u8()
+        buf.push_byte(b)
+    }
+    let s = buf.to_str() ?? ""
+    let _res = check_url(s, db, no_allow.view_of())
+}

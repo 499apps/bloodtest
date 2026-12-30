@@ -1,0 +1,84 @@
+namespace vela_core
+
+test "severity ordering and names" {
+    assert severity_rank(Severity.Info) < severity_rank(Severity.Low)
+    assert severity_rank(Severity.Low) < severity_rank(Severity.Medium)
+    assert severity_rank(Severity.Medium) < severity_rank(Severity.High)
+    assert severity_rank(Severity.High) < severity_rank(Severity.Critical)
+    assert severity_name(Severity.Critical) == "critical"
+    assert category_name(ThreatCategory.Ransomware) == "ransomware"
+    assert verdict_name(VerdictKind.Malicious) == "malicious"
+}
+
+test "aggregate_result thresholds and allow override" {
+    let empty = Vec.new<Detection>()
+    let clean = aggregate_result("a.txt", move empty, false)
+    assert clean.verdict == VerdictKind.Clean
+    assert clean.total_score == 0u32
+
+    let susp_list = Vec.new<Detection>()
+    susp_list.push(Detection {
+        rule_id: "H001",
+        name: "Test.Suspicious",
+        category: ThreatCategory.Pup,
+        severity: Severity.Medium,
+        score: 40u32,
+        reason: "heuristic",
+    })
+    let susp = aggregate_result("b.exe", move susp_list, false)
+    assert susp.verdict == VerdictKind.Suspicious
+    assert susp.total_score == 40u32
+
+    let mal_list = Vec.new<Detection>()
+    mal_list.push(Detection {
+        rule_id: "S001",
+        name: "Test.Malware",
+        category: ThreatCategory.Malware,
+        severity: Severity.Critical,
+        score: 100u32,
+        reason: "signature",
+    })
+    let mal = aggregate_result("c.exe", move mal_list, false)
+    assert mal.verdict == VerdictKind.Malicious
+    assert mal.total_score == 100u32
+
+    let ov_list = Vec.new<Detection>()
+    ov_list.push(Detection {
+        rule_id: "S001",
+        name: "Test.Malware",
+        category: ThreatCategory.Malware,
+        severity: Severity.Critical,
+        score: 100u32,
+        reason: "signature",
+    })
+    let allowed = aggregate_result("c.exe", move ov_list, true)
+    assert allowed.verdict == VerdictKind.Allowed
+    assert allowed.total_score == 0u32
+    assert allowed.detections.is_empty()
+}
+
+test "per-shield allow_list matching" {
+    let rules = Vec.new<AllowRule>()
+    rules.push(AllowRule {
+        pattern: "*.trusted.example",
+        shield: Option.Some(ShieldKind.Web),
+        exact: false,
+    })
+    rules.push(AllowRule {
+        pattern: "C:\\Tools\\Dev\\*",
+        shield: Option.None,
+        exact: false,
+    })
+    rules.push(AllowRule {
+        pattern: "exact.bin",
+        shield: Option.Some(ShieldKind.Scanner),
+        exact: true,
+    })
+
+    assert is_allowed("sub.TRUSTED.example", ShieldKind.Web, rules.view_of())
+    assert !is_allowed("sub.trusted.example", ShieldKind.Malware, rules.view_of())
+    assert is_allowed("c:\\tools\\dev\\runner.exe", ShieldKind.Ransomware, rules.view_of())
+    assert is_allowed("exact.bin", ShieldKind.Scanner, rules.view_of())
+    assert !is_allowed("exact.bin.bak", ShieldKind.Scanner, rules.view_of())
+    assert !is_allowed("evil.example", ShieldKind.Web, rules.view_of())
+}

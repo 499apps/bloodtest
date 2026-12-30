@@ -1,0 +1,15 @@
+target/
+.blood/
+*.exe
+*.pdb
+*.obj
+*.lib
+*.dll
+*.wasm
+*.so
+*.dylib
+node_modules/
+.DS_Store
+Thumbs.db
+*.tmp
+quarantine-test/

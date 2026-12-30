@@ -1,0 +1,44 @@
+namespace vela_cli
+
+priv fn test_key() -> std.crypto.SipKey {
+    std.crypto.SipKey.from_bytes([
+        0x01u8, 0x02u8, 0x03u8, 0x04u8, 0x05u8, 0x06u8, 0x07u8, 0x08u8,
+        0x09u8, 0x0au8, 0x0bu8, 0x0cu8, 0x0du8, 0x0eu8, 0x0fu8, 0x10u8,
+    ])
+}
+
+priv fn make_eicar_text() -> str {
+    let a = "X5O!P%@AP[4\\PZX54(P^)"
+    let b = "7CC)7}$$EICAR-STANDARD-"
+    let c = "ANTIVIRUS-TEST-FILE!$$H+H*"
+    "${a}${b}${c}"
+}
+
+test "scan clean virtual directory via MemFs" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("clean.txt", "safe content only")?
+        let (code, text) = run_scan_path("clean.txt", true, test_key())
+        assert code == 0u8
+        assert text.contains("\"threats\":0")
+        assert text.contains("\"verdict\":\"clean\"")
+    }
+}
+
+test "scan virtual EICAR file via MemFs detects threat" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("eicar.com", make_eicar_text())?
+        let (code, text) = run_scan_path("eicar.com", true, test_key())
+        assert code == 1u8
+        assert text.contains("\"threats\":1")
+        assert text.contains("EICAR-Test-File")
+    }
+}
+
+test "scan virtual suspicious script via MemFs detects heuristic" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("bad.ps1", "vssadmin delete shadows /all")?
+        let (code, text) = run_scan_path("bad.ps1", false, test_key())
+        assert code == 1u8
+        assert text.contains("HEUR-RANSOM-VSS")
+    }
+}

@@ -1,0 +1,12 @@
+/// Vela Shield root workspace: pure-Blood security engines (`caps: []`) plus CLI entry.
+Workspace {
+    toolchain: "0.0.28"
+    members: [
+        "packages/core-types",
+        "packages/platform-api",
+        "packages/engine-signatures",
+        "packages/engine-inspect",
+        "packages/engine-web",
+        "packages/cli",
+    ]
+}

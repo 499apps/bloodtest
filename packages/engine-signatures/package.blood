@@ -1,0 +1,11 @@
+/// Pure-Blood signature matching engine: hash index (`std.SecureMap`), literal and
+/// hex-wildcard pattern scanning, EICAR detection, and Shannon entropy calculator.
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "vela_sigs"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "vela_core" }
+    ]
+}

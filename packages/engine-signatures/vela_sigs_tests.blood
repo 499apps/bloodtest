@@ -1,0 +1,80 @@
+namespace vela_sigs
+
+priv fn test_key() -> std.crypto.SipKey {
+    std.crypto.SipKey.from_bytes([
+        0x11u8, 0x22u8, 0x33u8, 0x44u8, 0x55u8, 0x66u8, 0x77u8, 0x88u8,
+        0x99u8, 0xaau8, 0xbbu8, 0xccu8, 0xddu8, 0xeeu8, 0xffu8, 0x00u8,
+    ])
+}
+
+/// Assembles the standard EICAR test string at runtime from split chunks.
+priv fn build_eicar() -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let a = std.bytes.of_str("X5O!P%@AP[4\\PZX54(P^)")
+    let b = std.bytes.of_str("7CC)7}$$EICAR-STANDARD-")
+    let c = std.bytes.of_str("ANTIVIRUS-TEST-FILE!$$H+H*")
+    for i in 0u64..a.len() { out.push(a[i]) }
+    for i in 0u64..b.len() { out.push(b[i]) }
+    for i in 0u64..c.len() { out.push(c[i]) }
+    out
+}
+
+test "eicar detected by hash and pattern" {
+    let db = default_db(test_key())
+    let sample = build_eicar()
+    let hits = scan_bytes(sample.view_of(), db)
+    assert hits.len() == 2u64
+    assert hits[0u64].rule_id == "SIG-EICAR-HASH"
+    assert hits[1u64].rule_id == "SIG-EICAR-PAT"
+}
+
+test "clean buffer produces zero detections" {
+    let db = default_db(test_key())
+    let clean = std.bytes.of_str("hello world from vela shield")
+    let hits = scan_bytes(clean.view_of(), db)
+    assert hits.is_empty()
+}
+
+test "hex wildcard pattern matching and malformed specs" {
+    assert parse_hex_pattern("").is_none()
+    assert parse_hex_pattern("ZZ").is_none()
+    assert parse_hex_pattern("4").is_none()
+
+    let pat = parse_hex_pattern("4D 5A ?? ?? 50 45 00 00")
+    assert pat is .Some(_)
+    let .Some(p) = pat else { return }
+
+    let buf = [0x4du8, 0x5au8, 0x90u8, 0x00u8, 0x50u8, 0x45u8, 0x00u8, 0x00u8]
+    assert match_pattern(buf, p.view_of(), 0u64) == Option.Some(0u64)
+    assert match_pattern(buf, p.view_of(), 1u64) == Option.Some(0u64)
+
+    let bad = [0x4du8, 0x5au8, 0x90u8, 0x00u8, 0x50u8, 0x44u8, 0x00u8, 0x00u8]
+    assert match_pattern(bad, p.view_of(), 0u64).is_none()
+}
+
+test "shannon entropy bounds" {
+    let empty: Vec<u8> = Vec.new<u8>()
+    assert shannon_entropy(empty.view_of()) == 0.0
+
+    let zeros = Vec.filled<u8>(256u64, 0u8)
+    assert shannon_entropy(zeros.view_of()) == 0.0
+
+    let uniform = Vec.with_capacity<u8>(256u64)
+    for i in 0u64..256u64 {
+        uniform.push(i.to_u8())
+    }
+    let e = shannon_entropy(uniform.view_of())
+    assert e > 7.99 && e <= 8.0
+}
+
+test "random bytes never trap scanner or entropy" (seed: u64, mut random: std.Tape) {
+    let db = default_db(test_key())
+    let n = random.pick(256u64)
+    let buf = Vec.with_capacity<u8>(n)
+    for _i in 0u64..n {
+        buf.push(random.pick(256u64).to_u8())
+    }
+    let e = shannon_entropy(buf.view_of())
+    assert e >= 0.0 && e <= 8.0
+    let _hits = scan_bytes(buf.view_of(), db)
+}

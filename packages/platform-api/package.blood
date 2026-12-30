@@ -1,0 +1,10 @@
+/// OS abstraction service traits decoupling detection engines from host APIs.
+/// Zero capabilities (`caps: []`); concrete host layers live in platform packages.
+Package {
+    name: "vela_platform"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "vela_core" }
+    ]
+}

@@ -1,0 +1,89 @@
+namespace vela_platform
+
+/// Snapshot of a running OS process for Threat/Quick/Exploit scans.
+pub struct ProcessInfo {
+    pub pid: u32,
+    pub parent_pid: u32,
+    pub name: str,
+    pub image_path: str,
+}
+
+/// Snapshot of a startup persistence artifact (Run key, task, service, LaunchAgent, systemd).
+pub struct PersistenceEntry {
+    pub kind: str,
+    pub location: str,
+    pub command: str,
+}
+
+/// Service interface for enumerating running processes without binding to a concrete OS.
+pub service ProcessProbe {
+    fn list_processes() -> Vec<ProcessInfo>;
+}
+
+/// Service interface for enumerating startup/persistence entries.
+pub service PersistenceProbe {
+    fn list_entries() -> Vec<PersistenceEntry>;
+}
+
+/// Service interface for firewall IP blocking (Brute Force & Web Protection).
+pub service FirewallControl {
+    fn block_ip(ip: str, reason: str) -> bool;
+    fn unblock_ip(ip: str) -> bool;
+}
+
+/// Deterministic mock ProcessProbe returning a small clean fixture list for offline tests.
+pub layer MockProcessProbe: ProcessProbe {
+    fn list_processes() -> Vec<ProcessInfo> {
+        let out = Vec.new<ProcessInfo>()
+        out.push(ProcessInfo {
+            pid: 4u32,
+            parent_pid: 0u32,
+            name: "System",
+            image_path: "",
+        })
+        out.push(ProcessInfo {
+            pid: 1024u32,
+            parent_pid: 4u32,
+            name: "explorer.exe",
+            image_path: "C:\\Windows\\explorer.exe",
+        })
+        out
+    }
+}
+
+/// Deterministic mock PersistenceProbe for offline tests.
+pub layer MockPersistenceProbe: PersistenceProbe {
+    fn list_entries() -> Vec<PersistenceEntry> {
+        let out = Vec.new<PersistenceEntry>()
+        out.push(PersistenceEntry {
+            kind: "registry_run",
+            location: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Example",
+            command: "C:\\Program Files\\Example\\app.exe",
+        })
+        out
+    }
+}
+
+/// Deterministic no-op FirewallControl that always reports success in unit tests.
+pub layer MockFirewallControl: FirewallControl {
+    fn block_ip(_ip: str, _reason: str) -> bool { true }
+    fn unblock_ip(_ip: str) -> bool { true }
+}
+
+/// Counts running processes discovered through the active ProcessProbe layer.
+pub fn count_processes() -> u64 needs { ProcessProbe } {
+    ProcessProbe.list_processes().len()
+}
+
+/// Counts persistence entries discovered through the active PersistenceProbe layer.
+pub fn count_persistence_entries() -> u64 needs { PersistenceProbe } {
+    PersistenceProbe.list_entries().len()
+}
+
+/// Helper returning true when a shield block request succeeds.
+pub fn ban_offender(ip: str, reason: str) -> bool needs { FirewallControl } {
+    if ip.is_empty() {
+        return false
+    }
+    FirewallControl.block_ip(ip, reason)
+}

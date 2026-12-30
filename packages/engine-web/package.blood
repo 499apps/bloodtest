@@ -1,0 +1,10 @@
+/// Pure-Blood URL/domain web protection engine (native + future wasm32 Browser Guard).
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "vela_web"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "vela_core" }
+    ]
+}

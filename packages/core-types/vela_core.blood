@@ -1,0 +1,220 @@
+namespace vela_core
+
+/// Threat severity ordered from informational to critical.
+@derive(Copy, Eq, Show)
+pub enum Severity {
+    Info,
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+/// High-level threat taxonomy matching Malwarebytes detection categories.
+@derive(Copy, Eq, Show)
+pub enum ThreatCategory {
+    Malware,
+    Ransomware,
+    Exploit,
+    Pup,
+    Pum,
+    Rootkit,
+    Adware,
+    Phishing,
+    Scam,
+    Tracker,
+    Cryptominer,
+    BruteForce,
+}
+
+/// Protection layer that produced or evaluates a verdict.
+@derive(Copy, Eq, Show)
+pub enum ShieldKind {
+    Malware,
+    Ransomware,
+    Web,
+    Exploit,
+    BruteForce,
+    Scanner,
+}
+
+/// On-demand scan profile.
+@derive(Copy, Eq, Show)
+pub enum ScanMode {
+    Threat,
+    Quick,
+    Custom,
+    AdwCleaner,
+    Rootkit,
+}
+
+/// Final classification for a scanned artifact or URL.
+@derive(Copy, Eq, Show)
+pub enum VerdictKind {
+    Clean,
+    Suspicious,
+    Malicious,
+    Allowed,
+    Skipped,
+}
+
+/// Single rule or heuristic finding attached to a scan target.
+pub struct Detection {
+    pub rule_id: str,
+    pub name: str,
+    pub category: ThreatCategory,
+    pub severity: Severity,
+    pub score: u32,
+    pub reason: str,
+}
+
+/// Aggregated scan outcome for a file, process, registry key, or URL.
+pub struct ScanResult {
+    pub target: str,
+    pub verdict: VerdictKind,
+    pub total_score: u32,
+    pub detections: Vec<Detection>,
+}
+
+/// Per-shield or global Allow-List exclusion rule.
+pub struct AllowRule {
+    pub pattern: str,
+    pub shield: Option<ShieldKind>,
+    pub exact: bool,
+}
+
+/// Numeric rank for severity comparisons (0 = Info .. 4 = Critical).
+pub fn severity_rank(s: Severity) -> u32 {
+    match s {
+        Severity.Info => 0u32,
+        Severity.Low => 1u32,
+        Severity.Medium => 2u32,
+        Severity.High => 3u32,
+        Severity.Critical => 4u32,
+    }
+}
+
+/// Stable lowercase identifier for Severity (JSON / CLI output).
+pub fn severity_name(s: Severity) -> str {
+    match s {
+        Severity.Info => "info",
+        Severity.Low => "low",
+        Severity.Medium => "medium",
+        Severity.High => "high",
+        Severity.Critical => "critical",
+    }
+}
+
+/// Stable lowercase identifier for ThreatCategory (JSON / CLI output).
+pub fn category_name(c: ThreatCategory) -> str {
+    match c {
+        ThreatCategory.Malware => "malware",
+        ThreatCategory.Ransomware => "ransomware",
+        ThreatCategory.Exploit => "exploit",
+        ThreatCategory.Pup => "pup",
+        ThreatCategory.Pum => "pum",
+        ThreatCategory.Rootkit => "rootkit",
+        ThreatCategory.Adware => "adware",
+        ThreatCategory.Phishing => "phishing",
+        ThreatCategory.Scam => "scam",
+        ThreatCategory.Tracker => "tracker",
+        ThreatCategory.Cryptominer => "cryptominer",
+        ThreatCategory.BruteForce => "brute_force",
+    }
+}
+
+/// Stable lowercase identifier for VerdictKind (JSON / CLI output).
+pub fn verdict_name(v: VerdictKind) -> str {
+    match v {
+        VerdictKind.Clean => "clean",
+        VerdictKind.Suspicious => "suspicious",
+        VerdictKind.Malicious => "malicious",
+        VerdictKind.Allowed => "allowed",
+        VerdictKind.Skipped => "skipped",
+    }
+}
+
+/// Checks whether a normalized target matches a single AllowRule pattern.
+/// Exact rules require ASCII case-insensitive equality; non-exact rules match
+/// case-insensitive prefix or glob trailing `*` / leading `*.` suffix patterns.
+priv fn pattern_matches(target_lower: str, pat_lower: str, exact: bool) -> bool {
+    if pat_lower.is_empty() {
+        return false
+    }
+    if exact {
+        return target_lower == pat_lower
+    }
+    if pat_lower.starts_with("*.") {
+        let suffix: str = pat_lower[2..pat_lower.len()]
+        if target_lower == suffix {
+            return true
+        }
+        let dot_suffix = ".${suffix}"
+        return target_lower.ends_with(dot_suffix)
+    }
+    if pat_lower.ends_with("*") {
+        let prefix: str = pat_lower[0..pat_lower.len() - 1]
+        return target_lower.starts_with(prefix)
+    }
+    target_lower.starts_with(pat_lower)
+}
+
+/// Returns true if `target` is excluded by any matching AllowRule for `shield`.
+pub fn is_allowed(target: str, shield: ShieldKind, rules: [AllowRule]) -> bool {
+    let target_lower = std.text.ascii_lower_str(target)
+    for rule in rules {
+        let scope_ok = match rule.shield {
+            Option.None => true,
+            Option.Some(s) => s == shield,
+        }
+        if scope_ok {
+            let pat_lower = std.text.ascii_lower_str(rule.pattern)
+            if pattern_matches(target_lower, pat_lower, rule.exact) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Computes the aggregate verdict from raw detections and an optional allow-list override.
+/// Thresholds: score >= 70 => Malicious, score >= 35 => Suspicious, else Clean.
+pub fn aggregate_result(target: str, move detections: Vec<Detection>, allowed: bool) -> ScanResult {
+    if allowed {
+        return ScanResult {
+            target: target.clone(),
+            verdict: VerdictKind.Allowed,
+            total_score: 0u32,
+            detections: Vec.new<Detection>(),
+        }
+    }
+    let total: u32 = 0u32
+    let max_sev = Severity.Info
+    for d in detections {
+        // Saturate at 1000 to avoid overflow under large rule sets.
+        let room = 1000u32 - total
+        if d.score >= room {
+            total = 1000u32
+        } else {
+            total = total + d.score
+        }
+        if severity_rank(d.severity) > severity_rank(max_sev) {
+            max_sev = d.severity
+        }
+    }
+    let verdict = if detections.is_empty() {
+        VerdictKind.Clean
+    } else if total >= 70u32 || severity_rank(max_sev) >= severity_rank(Severity.High) {
+        VerdictKind.Malicious
+    } else if total >= 35u32 || severity_rank(max_sev) >= severity_rank(Severity.Medium) {
+        VerdictKind.Suspicious
+    } else {
+        VerdictKind.Clean
+    }
+    ScanResult {
+        target: target.clone(),
+        verdict,
+        total_score: total,
+        detections: move detections,
+    }
+}

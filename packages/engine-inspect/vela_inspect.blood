@@ -1,0 +1,287 @@
+namespace vela_inspect
+
+/// Detected container or executable format based on magic bytes.
+@derive(Copy, Eq, Show)
+pub enum FileFormat {
+    Pe32,
+    Pe64,
+    Elf64,
+    MachO64,
+    Zip,
+    Pdf,
+    Ole2,
+    Lnk,
+    Script,
+    Unknown,
+}
+
+/// Stable lowercase name for FileFormat.
+pub fn format_name(f: FileFormat) -> str {
+    match f {
+        FileFormat.Pe32 => "pe32",
+        FileFormat.Pe64 => "pe64",
+        FileFormat.Elf64 => "elf64",
+        FileFormat.MachO64 => "macho64",
+        FileFormat.Zip => "zip",
+        FileFormat.Pdf => "pdf",
+        FileFormat.Ole2 => "ole2",
+        FileFormat.Lnk => "lnk",
+        FileFormat.Script => "script",
+        FileFormat.Unknown => "unknown",
+    }
+}
+
+priv fn starts_with_bytes(data: [u8], prefix: [u8]) -> bool {
+    if data.len() < prefix.len() {
+        return false
+    }
+    for i in 0u64..prefix.len() {
+        if data[i] != prefix[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn read_u16_le(data: [u8], at: u64) -> Option<u16> {
+    if at + 2u64 > data.len() {
+        return Option.None
+    }
+    let b0 = data[at].to_u16()
+    let b1 = data[at + 1u64].to_u16()
+    Option.Some(b0 | (b1 << 8u16))
+}
+
+priv fn read_u32_le(data: [u8], at: u64) -> Option<u32> {
+    if at + 4u64 > data.len() {
+        return Option.None
+    }
+    let b0 = data[at].to_u32()
+    let b1 = data[at + 1u64].to_u32()
+    let b2 = data[at + 2u64].to_u32()
+    let b3 = data[at + 3u64].to_u32()
+    Option.Some(b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32))
+}
+
+priv fn has_script_ext(target_lower: str) -> bool {
+    target_lower.ends_with(".ps1")
+        || target_lower.ends_with(".psm1")
+        || target_lower.ends_with(".bat")
+        || target_lower.ends_with(".cmd")
+        || target_lower.ends_with(".vbs")
+        || target_lower.ends_with(".js")
+        || target_lower.ends_with(".hta")
+        || target_lower.ends_with(".sh")
+}
+
+/// Classifies file content using strict bounds-checked magic bytes.
+pub fn classify_format(target: str, data: [u8]) -> FileFormat {
+    if data.len() >= 2u64 && data[0u64] == 0x4du8 && data[1u64] == 0x5au8 {
+        match read_u32_le(data, 0x3cu64) {
+            Option.Some(pe_off) => {
+                let off = pe_off.to_u64()
+                if off <= data.len() && data.len() - off >= 26u64 {
+                    if data[off] == 0x50u8 && data[off + 1u64] == 0x45u8
+                        && data[off + 2u64] == 0u8 && data[off + 3u64] == 0u8 {
+                        match read_u16_le(data, off + 24u64) {
+                            Option.Some(0x20bu16) => { return FileFormat.Pe64 }
+                            Option.Some(0x10bu16) => { return FileFormat.Pe32 }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Option.None => {}
+        }
+    }
+    if starts_with_bytes(data, [0x7fu8, 0x45u8, 0x4cu8, 0x46u8, 0x02u8]) {
+        return FileFormat.Elf64
+    }
+    if starts_with_bytes(data, [0xcfu8, 0xfau8, 0xedu8, 0xfeu8])
+        || starts_with_bytes(data, [0xfeu8, 0xedu8, 0xfau8, 0xcfu8]) {
+        return FileFormat.MachO64
+    }
+    if starts_with_bytes(data, [0x50u8, 0x4bu8, 0x03u8, 0x04u8]) {
+        return FileFormat.Zip
+    }
+    if starts_with_bytes(data, [0x25u8, 0x50u8, 0x44u8, 0x46u8, 0x2du8]) {
+        return FileFormat.Pdf
+    }
+    if starts_with_bytes(data, [0xd0u8, 0xcfu8, 0x11u8, 0xe0u8, 0xa1u8, 0xb1u8, 0x1au8, 0xe1u8]) {
+        return FileFormat.Ole2
+    }
+    if starts_with_bytes(data, [0x4cu8, 0x00u8, 0x00u8, 0x00u8, 0x01u8, 0x14u8, 0x02u8, 0x00u8]) {
+        return FileFormat.Lnk
+    }
+    let tl = std.text.ascii_lower_str(target)
+    if has_script_ext(tl) || starts_with_bytes(data, [0x23u8, 0x21u8]) {
+        return FileFormat.Script
+    }
+    FileFormat.Unknown
+}
+
+priv fn contains_ascii_ci(haystack_lower: str, needle_lower: str) -> bool {
+    haystack_lower.contains(needle_lower)
+}
+
+/// Bounds-checked static heuristic analysis for PE32/PE32+ binaries.
+priv fn inspect_pe(data: [u8], mut hits: Vec<vela_core.Detection>) {
+    let pe_off_opt = read_u32_le(data, 0x3cu64)
+    let Option.Some(pe_off_u32) = pe_off_opt else {
+        hits.push(vela_core.Detection {
+            rule_id: "HEUR-PE-TRUNC",
+            name: "Heuristic.PE.TruncatedHeader",
+            category: vela_core.ThreatCategory.Malware,
+            severity: vela_core.Severity.Low,
+            score: 20u32,
+            reason: "PE header missing e_lfanew offset",
+        })
+        return
+    }
+    let pe_off = pe_off_u32.to_u64()
+    if pe_off > data.len() || data.len() - pe_off < 24u64 {
+        hits.push(vela_core.Detection {
+            rule_id: "HEUR-PE-OOB",
+            name: "Heuristic.PE.CorruptOffset",
+            category: vela_core.ThreatCategory.Malware,
+            severity: vela_core.Severity.Medium,
+            score: 40u32,
+            reason: "PE e_lfanew points outside file bounds",
+        })
+        return
+    }
+    let num_sections = read_u16_le(data, pe_off + 6u64) ?? 0u16
+    let opt_hdr_size = read_u16_le(data, pe_off + 20u64) ?? 0u16
+    if num_sections == 0u16 || num_sections > 96u16 {
+        hits.push(vela_core.Detection {
+            rule_id: "HEUR-PE-SECCNT",
+            name: "Heuristic.PE.AnomalousSectionCount",
+            category: vela_core.ThreatCategory.Malware,
+            severity: vela_core.Severity.Medium,
+            score: 35u32,
+            reason: "PE section count is zero or unusually high",
+        })
+    }
+    let sec_table = pe_off + 24u64 + opt_hdr_size.to_u64()
+    let max_secs = if num_sections.to_u64() > 96u64 { 96u64 } else { num_sections.to_u64() }
+    let rwx_found = false
+    let packed_found = false
+    let rwx_mask: u32 = 0xe0000000u32
+
+    for i in 0u64..max_secs {
+        let entry = sec_table + i * 40u64
+        if entry > data.len() || data.len() - entry < 40u64 {
+            hits.push(vela_core.Detection {
+                rule_id: "HEUR-PE-SECTRUNC",
+                name: "Heuristic.PE.TruncatedSectionTable",
+                category: vela_core.ThreatCategory.Malware,
+                severity: vela_core.Severity.Low,
+                score: 20u32,
+                reason: "PE section table truncated before declared count",
+            })
+            break
+        }
+        let raw_size = (read_u32_le(data, entry + 16u64) ?? 0u32).to_u64()
+        let raw_ptr = (read_u32_le(data, entry + 20u64) ?? 0u32).to_u64()
+        let chars = read_u32_le(data, entry + 36u64) ?? 0u32
+        if (chars & rwx_mask) == rwx_mask && !rwx_found {
+            rwx_found = true
+            hits.push(vela_core.Detection {
+                rule_id: "HEUR-PE-RWX",
+                name: "Heuristic.PE.SectionRWX",
+                category: vela_core.ThreatCategory.Exploit,
+                severity: vela_core.Severity.Medium,
+                score: 40u32,
+                reason: "PE section is simultaneously readable, writable, and executable",
+            })
+        }
+        if raw_size >= 256u64 && raw_ptr <= data.len() && data.len() - raw_ptr >= raw_size && !packed_found {
+            let cap = if raw_size > 262144u64 { 262144u64 } else { raw_size }
+            let ent = vela_sigs.shannon_entropy(data[raw_ptr..raw_ptr + cap])
+            if ent > 7.2 {
+                packed_found = true
+                hits.push(vela_core.Detection {
+                    rule_id: "HEUR-PE-PACKED",
+                    name: "Heuristic.PE.HighEntropySection",
+                    category: vela_core.ThreatCategory.Malware,
+                    severity: vela_core.Severity.Medium,
+                    score: 35u32,
+                    reason: "PE section entropy exceeds 7.2 bits/byte (possible packer or cryptor)",
+                })
+            }
+        }
+    }
+}
+
+/// Static heuristic rules for script droppers, living-off-the-land loaders, and VSS tampering.
+priv fn inspect_script_text(data: [u8], mut hits: Vec<vela_core.Detection>) {
+    // Bound text scan to first 256 KiB to keep worst-case latency bounded.
+    let cap = if data.len() > 262144u64 { 262144u64 } else { data.len() }
+    let text = std.text.from_utf8_lossy(data[0u64..cap])
+    let lower = std.text.ascii_lower_str(text)
+
+    let has_vss_tamper = contains_ascii_ci(lower, "vssadmin delete shadows")
+        || contains_ascii_ci(lower, "wmic shadowcopy delete")
+        || contains_ascii_ci(lower, "wbadmin delete catalog")
+    if has_vss_tamper {
+        hits.push(vela_core.Detection {
+            rule_id: "HEUR-RANSOM-VSS",
+            name: "Ransom.Behavior.ShadowCopyDelete",
+            category: vela_core.ThreatCategory.Ransomware,
+            severity: vela_core.Severity.Critical,
+            score: 90u32,
+            reason: "script attempts to delete Windows volume shadow copies",
+        })
+    }
+
+    let has_ps_b64 = (contains_ascii_ci(lower, "powershell") || contains_ascii_ci(lower, "pwsh"))
+        && (contains_ascii_ci(lower, "-enc ") || contains_ascii_ci(lower, "-encodedcommand")
+            || contains_ascii_ci(lower, "frombase64string"))
+    if has_ps_b64 {
+        hits.push(vela_core.Detection {
+            rule_id: "HEUR-SCRIPT-PSENC",
+            name: "Trojan.Dropper.EncodedPowerShell",
+            category: vela_core.ThreatCategory.Malware,
+            severity: vela_core.Severity.High,
+            score: 70u32,
+            reason: "obfuscated or Base64-encoded PowerShell execution pattern",
+        })
+    }
+
+    if contains_ascii_ci(lower, "invoke-expression") && contains_ascii_ci(lower, "downloadstring") {
+        hits.push(vela_core.Detection {
+            rule_id: "HEUR-SCRIPT-IEXDL",
+            name: "Trojan.Downloader.PowerShellIEX",
+            category: vela_core.ThreatCategory.Malware,
+            severity: vela_core.Severity.High,
+            score: 75u32,
+            reason: "remote download directly piped into Invoke-Expression",
+        })
+    }
+}
+
+/// Runs format classification and static heuristic inspection on `data`.
+/// Safe on arbitrary truncated, malformed, or adversarial byte sequences.
+pub fn inspect_bytes(target: str, data: [u8]) -> Vec<vela_core.Detection> {
+    let hits = Vec.new<vela_core.Detection>()
+    if data.is_empty() {
+        return hits
+    }
+    let fmt = classify_format(target, data)
+    match fmt {
+        FileFormat.Pe32 | FileFormat.Pe64 => {
+            inspect_pe(data, mut hits)
+        }
+        FileFormat.Script => {
+            inspect_script_text(data, mut hits)
+        }
+        FileFormat.Unknown => {
+            // Also catch headerless text droppers saved without script extensions.
+            if data.len() <= 262144u64 {
+                inspect_script_text(data, mut hits)
+            }
+        }
+        _ => {}
+    }
+    hits
+}

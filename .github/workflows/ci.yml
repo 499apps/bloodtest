@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Blood (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    env:
+      BLOOD_VERSION: "0.0.28"
+    steps:
+      - name: Checkout (LF endings, no symlinks)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Install Blood (Linux / macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Configure MSVC x64 (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install LLVM & Blood (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            if (Test-Path "C:\Program Files\LLVM\bin\clang.exe") {
+              "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            } else {
+              choco install llvm -y --no-progress
+              "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
+          $tmp = Join-Path $env:TEMP "blood-install.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1" -OutFile $tmp
+          pwsh -NoProfile -ExecutionPolicy Bypass -File $tmp -Version $env:BLOOD_VERSION -NoPathUpdate -SkipDoctor
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Verify toolchain
+        run: blood --version
+
+      - name: Load, check, lint, test, and build CLI (Linux / macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p target
+          blood load .
+          blood check
+          blood lint
+          blood test --all-reaching
+          blood build vela_cli.main -o target/vela-shield
+
+      - name: Load, check, lint, test, and build CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path target | Out-Null
+          blood load .
+          blood check
+          blood lint
+          blood test --all-reaching
+          $stageExe = Join-Path $env:TEMP "vela-shield.exe"
+          blood build vela_cli.main -o $stageExe
+          Copy-Item -Force $stageExe target\vela-shield.exe
+          Remove-Item -Force $stageExe -ErrorAction SilentlyContinue

@@ -1,0 +1,10 @@
+namespace vela_platform
+
+test "deterministic service substitution" {
+    provide { MockProcessProbe, MockPersistenceProbe, MockFirewallControl } {
+        assert count_processes() == 2u64
+        assert count_persistence_entries() == 1u64
+        assert ban_offender("203.0.113.10", "rdp brute force")
+        assert !ban_offender("", "invalid")
+    }
+}

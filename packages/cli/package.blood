@@ -1,0 +1,14 @@
+/// Vela Shield command-line interface (scan, check-url, version, help).
+Package {
+    name: "vela_cli"
+    src: "."
+    entry: "vela_cli.main"
+    caps: [.Fs, .Stdio, .Env, .Random]
+    deps: [
+        Dep { name: "vela_core" }
+        Dep { name: "vela_platform" }
+        Dep { name: "vela_sigs" }
+        Dep { name: "vela_inspect" }
+        Dep { name: "vela_web" }
+    ]
+}

@@ -1,0 +1,265 @@
+namespace vela_sigs
+
+/// One byte pattern element: exact byte match (`is_wild == false`) or wildcard `??` (`is_wild == true`).
+@derive(Copy, Eq)
+pub struct PatternByte {
+    pub value: u8,
+    pub is_wild: bool,
+}
+
+/// Metadata + compiled byte pattern for a literal or hex-wildcard detection rule.
+pub struct PatternRule {
+    pub rule_id: str,
+    pub name: str,
+    pub category: vela_core.ThreatCategory,
+    pub severity: vela_core.Severity,
+    pub score: u32,
+    pub reason: str,
+    pub pattern: Vec<PatternByte>,
+    /// Maximum starting offset in input (0 means unbounded).
+    pub max_offset: u64,
+}
+
+/// Metadata stored in the keyed SHA-256 hash lookup index.
+pub struct HashRule {
+    pub rule_id: str,
+    pub name: str,
+    pub category: vela_core.ThreatCategory,
+    pub severity: vela_core.Severity,
+    pub score: u32,
+    pub reason: str,
+}
+
+/// Pure-Blood signature database using `std.SecureMap` (HashDoS-safe) for hash lookups.
+pub struct SignatureDb {
+    pub hashes: std.SecureMap<str, HashRule>,
+    pub patterns: Vec<PatternRule>,
+}
+
+/// Parses a space-separated hex pattern string (e.g. `"4D 5A ?? ?? 50 45 00 00"`).
+/// Returns `.None` on malformed tokens.
+pub fn parse_hex_pattern(spec: str) -> Option<Vec<PatternByte>> {
+    let out = Vec.new<PatternByte>()
+    let parts = spec.split(" ")
+    for part in parts {
+        let tok = part.trim()
+        if tok.is_empty() {
+            continue
+        }
+        if tok == "??" {
+            out.push(PatternByte { value: 0u8, is_wild: true })
+            continue
+        }
+        if tok.len() != 2u64 {
+            return Option.None
+        }
+        let hi = hex_nibble(tok.byte(0u64))
+        let lo = hex_nibble(tok.byte(1u64))
+        match (hi, lo) {
+            (Option.Some(h), Option.Some(l)) => {
+                out.push(PatternByte { value: (h << 4u8) | l, is_wild: false })
+            }
+            _ => { return Option.None }
+        }
+    }
+    if out.is_empty() {
+        return Option.None
+    }
+    Option.Some(move out)
+}
+
+priv fn hex_nibble(b: u8) -> Option<u8> {
+    if b >= 48u8 && b <= 57u8 {
+        return Option.Some(b - 48u8)
+    }
+    if b >= 65u8 && b <= 70u8 {
+        return Option.Some(b - 55u8)
+    }
+    if b >= 97u8 && b <= 102u8 {
+        return Option.Some(b - 87u8)
+    }
+    Option.None
+}
+
+/// Encodes a literal ASCII/UTF-8 byte sequence as an exact PatternByte vector.
+pub fn literal_pattern(text: str) -> Vec<PatternByte> {
+    let bytes = std.bytes.of_str(text)
+    let out = Vec.with_capacity<PatternByte>(bytes.len())
+    for i in 0u64..bytes.len() {
+        out.push(PatternByte { value: bytes[i], is_wild: false })
+    }
+    out
+}
+
+/// Computes lowercase hex SHA-256 of `data` using pure-Blood `std.crypto.sha256`.
+pub fn sha256_hex(data: [u8]) -> str {
+    let digest = std.crypto.sha256(data)
+    std.enc.hex_str(digest)
+}
+
+/// Constructs an empty SignatureDb keyed with the caller-provided SipHash key.
+/// Production callers pass `std.crypto.SipKey.random()`; unit tests pass a fixed key.
+pub fn new_db(key: std.crypto.SipKey) -> SignatureDb {
+    SignatureDb {
+        hashes: std.SecureMap.with_key<str, HashRule>(key),
+        patterns: Vec.new<PatternRule>(),
+    }
+}
+
+/// Inserts a lowercase hex SHA-256 hash signature into `db`.
+pub fn add_hash_rule(mut db: SignatureDb, sha256_hex_str: str, move rule: HashRule) {
+    let norm = std.text.ascii_lower_str(sha256_hex_str.trim())
+    db.hashes.insert(move norm, move rule)
+}
+
+/// Adds a literal or wildcard pattern signature to `db`.
+pub fn add_pattern_rule(mut db: SignatureDb, move rule: PatternRule) {
+    db.patterns.push(move rule)
+}
+
+/// Builds the EICAR standard anti-virus test pattern dynamically at runtime so source
+/// files never contain the raw contiguous test string.
+priv fn eicar_pattern() -> Vec<PatternByte> {
+    let out = Vec.with_capacity<PatternByte>(68u64)
+    let p1 = std.bytes.of_str("X5O!P%@AP[4\\PZX54(P^)")
+    let p2 = std.bytes.of_str("7CC)7}$$EICAR-STANDARD-")
+    let p3 = std.bytes.of_str("ANTIVIRUS-TEST-FILE!$$H+H*")
+    for i in 0u64..p1.len() { out.push(PatternByte { value: p1[i], is_wild: false }) }
+    for i in 0u64..p2.len() { out.push(PatternByte { value: p2[i], is_wild: false }) }
+    for i in 0u64..p3.len() { out.push(PatternByte { value: p3[i], is_wild: false }) }
+    out
+}
+
+/// Builds a default SignatureDb containing the standard EICAR test signature
+/// (both hash and split-assembled byte pattern).
+pub fn default_db(key: std.crypto.SipKey) -> SignatureDb {
+    let db = new_db(key)
+    let eicar_bytes = eicar_pattern()
+    let raw = Vec.with_capacity<u8>(eicar_bytes.len())
+    for pb in eicar_bytes {
+        raw.push(pb.value)
+    }
+    let eicar_hash = sha256_hex(raw.view_of())
+    add_hash_rule(mut db, eicar_hash, HashRule {
+        rule_id: "SIG-EICAR-HASH",
+        name: "EICAR-Test-File",
+        category: vela_core.ThreatCategory.Malware,
+        severity: vela_core.Severity.Critical,
+        score: 100u32,
+        reason: "matched standard EICAR anti-virus test hash",
+    })
+    add_pattern_rule(mut db, PatternRule {
+        rule_id: "SIG-EICAR-PAT",
+        name: "EICAR-Test-File",
+        category: vela_core.ThreatCategory.Malware,
+        severity: vela_core.Severity.Critical,
+        score: 100u32,
+        reason: "matched standard EICAR anti-virus test signature",
+        pattern: move eicar_bytes,
+        max_offset: 0u64,
+    })
+    db
+}
+
+/// Bounds-checked wildcard pattern matcher.
+pub fn match_pattern(data: [u8], pattern: [PatternByte], max_offset: u64) -> Option<u64> {
+    let plen = pattern.len()
+    let dlen = data.len()
+    if plen == 0u64 || dlen < plen {
+        return Option.None
+    }
+    let last_possible = dlen - plen
+    let limit = if max_offset > 0u64 && max_offset - 1u64 < last_possible {
+        max_offset - 1u64
+    } else {
+        last_possible
+    }
+    let first = pattern[0u64]
+    let pos: u64 = 0u64
+    while pos <= limit {
+        if first.is_wild || data[pos] == first.value {
+            let matched = for j in 1u64..plen {
+                let pb = pattern[j]
+                if !pb.is_wild && data[pos + j] != pb.value {
+                    break false
+                }
+            } else {
+                true
+            }
+            if matched {
+                return Option.Some(pos)
+            }
+        }
+        pos = pos + 1u64
+    }
+    Option.None
+}
+
+/// Computes Shannon entropy in bits per byte, strictly clamped to `[0.0, 8.0]`.
+pub fn shannon_entropy(data: [u8]) -> f64 {
+    let n = data.len()
+    if n == 0u64 {
+        return 0.0
+    }
+    let counts = Vec.filled<u64>(256u64, 0u64)
+    for i in 0u64..n {
+        let idx = data[i].to_u64()
+        counts[idx] = counts[idx] + 1u64
+    }
+    let total = n.to_f64()
+    let ent = 0.0
+    for b in 0u64..256u64 {
+        let c = counts[b]
+        if c > 0u64 {
+            let p = c.to_f64() / total
+            ent = ent - p * std.f64.log2(p)
+        }
+    }
+    if ent < 0.0 {
+        return 0.0
+    }
+    if ent > 8.0 {
+        return 8.0
+    }
+    ent
+}
+
+/// Scans `data` against all hash and pattern rules in `db`.
+pub fn scan_bytes(data: [u8], db: SignatureDb) -> Vec<vela_core.Detection> {
+    let hits = Vec.new<vela_core.Detection>()
+    if data.is_empty() {
+        return hits
+    }
+    // Stage 0: exact SHA-256 hash lookup (HashDoS-safe SecureMap).
+    let digest = sha256_hex(data)
+    match db.hashes.get_view_str(digest) {
+        Option.Some(hr) => {
+            hits.push(vela_core.Detection {
+                rule_id: hr.rule_id.clone(),
+                name: hr.name.clone(),
+                category: hr.category,
+                severity: hr.severity,
+                score: hr.score,
+                reason: hr.reason.clone(),
+            })
+        }
+        Option.None => {}
+    }
+    // Stage 2: literal and hex-wildcard byte pattern scan.
+    for rule in db.patterns {
+        match match_pattern(data, rule.pattern.view_of(), rule.max_offset) {
+            Option.Some(_) => {
+                hits.push(vela_core.Detection {
+                    rule_id: rule.rule_id.clone(),
+                    name: rule.name.clone(),
+                    category: rule.category,
+                    severity: rule.severity,
+                    score: rule.score,
+                    reason: rule.reason.clone(),
+                })
+            }
+            Option.None => {}
+        }
+    }
+    hits
+}

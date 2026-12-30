@@ -1,0 +1,12 @@
+/// Pure-Blood binary and script inspection engine: magic classification, bounds-checked
+/// PE32/PE32+ static heuristics, script dropper detection, and VSS tamper detection.
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "vela_inspect"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "vela_core" }
+        Dep { name: "vela_sigs" }
+    ]
+}
