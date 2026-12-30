@@ -1,0 +1,72 @@
+namespace vela_vuln
+
+priv fn test_key() -> std.crypto.SipKey {
+    std.crypto.SipKey.from_bytes([
+        0x31u8, 0x32u8, 0x33u8, 0x34u8, 0x35u8, 0x36u8, 0x37u8, 0x38u8,
+        0x41u8, 0x42u8, 0x43u8, 0x44u8, 0x45u8, 0x46u8, 0x47u8, 0x48u8,
+    ])
+}
+
+test "semver parsing and comparison" {
+    let a = parse_semver("v1.2.3-beta1")
+    assert a == Option.Some(SemVer { major: 1u64, minor: 2u64, patch: 3u64 })
+    let b = parse_semver("24.09")
+    assert b == Option.Some(SemVer { major: 24u64, minor: 9u64, patch: 0u64 })
+    assert parse_semver("not-a-version").is_none()
+    assert semver_lt(SemVer { major: 127u64, minor: 0u64, patch: 0u64 }, SemVer { major: 128u64, minor: 0u64, patch: 6613u64 })
+    assert !semver_lt(SemVer { major: 128u64, minor: 0u64, patch: 6613u64 }, SemVer { major: 128u64, minor: 0u64, patch: 6613u64 })
+}
+
+test "audit_items matches Windows app aliases and flags CISA KEV" {
+    let db = default_db(test_key())
+    let items = Vec.new<InstalledItem>()
+    items.push(InstalledItem {
+        name: "Google Chrome",
+        version: "126.0.6478.127",
+        ecosystem: Ecosystem.WindowsApp,
+        source: "registry",
+    })
+    items.push(InstalledItem {
+        name: "7-Zip 24.09 (x64)",
+        version: "24.09",
+        ecosystem: Ecosystem.WindowsApp,
+        source: "registry",
+    })
+    let findings = audit_items(items.view_of(), db)
+    assert findings.len() == 1u64
+    assert findings[0u64].cve_id == "CVE-2024-7971"
+    assert findings[0u64].cisa_kev
+}
+
+test "lockfile parsers detect vulnerable npm, cargo, and python deps" {
+    let db = default_db(test_key())
+    let py = parse_requirements_txt("# comment\ncryptography==41.0.2\nrequests==2.32.3\n")
+    assert py.len() == 2u64
+    assert audit_items(py.view_of(), db).len() == 1u64
+
+    let cargo = parse_cargo_lock("[[package]]\nname = \"h2\"\nversion = \"0.3.15\"\n")
+    assert cargo.len() == 1u64
+    assert audit_items(cargo.view_of(), db).len() == 1u64
+
+    let npm = parse_package_lock_json("{\n  \"packages\": {\n    \"node_modules/express\": {\n      \"version\": \"4.19.2\"\n    }\n  }\n}\n")
+    assert npm.len() == 1u64
+    assert audit_items(npm.view_of(), db).len() == 1u64
+
+    let go = parse_go_mod("require (\n  github.com/example/pkg v1.2.3\n)\n")
+    assert go.len() == 1u64
+    assert go[0u64].ecosystem == Ecosystem.Go
+}
+
+test "fuzz parse_semver and lockfile parsers" (seed: u64, mut random: std.Tape) {
+    let n = random.pick(96u64)
+    let buf = std.bytes.Bytes.with_capacity(n)
+    for _i in 0u64..n {
+        buf.push_byte((32u64 + random.pick(95u64)).to_u8())
+    }
+    let s = buf.to_str() ?? ""
+    let _v = parse_semver(s)
+    let _p = parse_requirements_txt(s)
+    let _g = parse_go_mod(s)
+    let c = parse_cargo_lock(s)
+    assert c.len() <= 96u64
+}

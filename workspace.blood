@@ -7,6 +7,10 @@ Workspace {
         "packages/engine-signatures",
         "packages/engine-inspect",
         "packages/engine-web",
+        "packages/engine-vuln",
+        "packages/engine-exposure",
+        "packages/engine-hardening",
+        "packages/engine-autoruns",
         "packages/cli",
     ]
 }

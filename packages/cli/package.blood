@@ -1,14 +1,19 @@
-/// Vela Shield command-line interface (scan, check-url, version, help).
+/// Vela Shield command-line interface: unified Home PC Security Suite
+/// (health, audit-ports, audit-hardening, audit-autoruns, audit-vulns, scan, check-url).
 Package {
     name: "vela_cli"
     src: "."
     entry: "vela_cli.main"
-    caps: [.Fs, .Stdio, .Env, .Random]
+    caps: [.Fs, .Stdio, .Env, .Random, .Process]
     deps: [
         Dep { name: "vela_core" }
         Dep { name: "vela_platform" }
         Dep { name: "vela_sigs" }
         Dep { name: "vela_inspect" }
         Dep { name: "vela_web" }
+        Dep { name: "vela_vuln" }
+        Dep { name: "vela_exposure" }
+        Dep { name: "vela_hardening" }
+        Dep { name: "vela_autoruns" }
     ]
 }

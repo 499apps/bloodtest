@@ -1,0 +1,582 @@
+namespace vela_vuln
+
+/// Software ecosystem for installed applications and developer dependencies.
+@derive(Copy, Eq, Show)
+pub enum Ecosystem {
+    WindowsApp,
+    Npm,
+    Cargo,
+    PyPi,
+    Go,
+    System,
+}
+
+/// Stable lowercase ecosystem label for JSON and CLI reports.
+pub fn ecosystem_name(e: Ecosystem) -> str {
+    match e {
+        Ecosystem.WindowsApp => "windows_app",
+        Ecosystem.Npm => "npm",
+        Ecosystem.Cargo => "cargo",
+        Ecosystem.PyPi => "pypi",
+        Ecosystem.Go => "go",
+        Ecosystem.System => "system",
+    }
+}
+
+/// Three-component semantic version (`major.minor.patch`).
+@derive(Copy, Eq, Show)
+pub struct SemVer {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+}
+
+/// Formats a SemVer cleanly as `"major.minor.patch"`.
+pub fn format_semver(v: SemVer) -> str {
+    "${v.major}.${v.minor}.${v.patch}"
+}
+
+/// Parses a version string such as `"1.2.3"`, `"v126.0.6478"`, `"23.01"`, or `"1.4.0-rc1"`.
+/// Strips leading `v`/`V`/`=`, stops at `-`/`+`/` `, and returns `.None` if no leading digit.
+pub fn parse_semver(raw: str) -> Option<SemVer> {
+    let s = raw.trim()
+    let start: u64 = 0u64
+    while start < s.len() {
+        let b = s.byte(start)
+        if b == 118u8 || b == 86u8 || b == 61u8 || b == 32u8 {
+            start = start + 1u64
+        } else {
+            break
+        }
+    }
+    if start >= s.len() {
+        return Option.None
+    }
+    let parts = [0u64, 0u64, 0u64]
+    let part_idx: u64 = 0u64
+    let cur: u64 = 0u64
+    let saw_digit_in_part = false
+    let saw_any_digit = false
+
+    let i = start
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_u64()
+            // Saturate to prevent overflow on malformed version strings.
+            if cur <= 1844674407370955160u64 {
+                cur = cur * 10u64 + d
+            }
+            saw_digit_in_part = true
+            saw_any_digit = true
+        } else if b == 46u8 {
+            if !saw_digit_in_part {
+                return Option.None
+            }
+            if part_idx < 3u64 {
+                parts[part_idx] = cur
+            }
+            part_idx = part_idx + 1u64
+            if part_idx >= 3u64 {
+                break
+            }
+            cur = 0u64
+            saw_digit_in_part = false
+        } else if b == 45u8 || b == 43u8 || b == 32u8 {
+            break
+        } else {
+            if !saw_any_digit {
+                return Option.None
+            }
+            break
+        }
+        i = i + 1u64
+    }
+    if !saw_any_digit {
+        return Option.None
+    }
+    if saw_digit_in_part && part_idx < 3u64 {
+        parts[part_idx] = cur
+    }
+    Option.Some(SemVer {
+        major: parts[0u64],
+        minor: parts[1u64],
+        patch: parts[2u64],
+    })
+}
+
+/// Returns true iff `a` is strictly older than `b`.
+pub fn semver_lt(a: SemVer, b: SemVer) -> bool {
+    if a.major != b.major {
+        return a.major < b.major
+    }
+    if a.minor != b.minor {
+        return a.minor < b.minor
+    }
+    a.patch < b.patch
+}
+
+/// Known vulnerability advisory affecting versions strictly older than `fixed_before`.
+pub struct Advisory {
+    pub cve_id: str,
+    pub product: str,
+    pub ecosystem: Ecosystem,
+    pub fixed_before: SemVer,
+    /// CVSS v3/v4 base score multiplied by 10 (e.g. 98 == 9.8).
+    pub cvss_x10: u32,
+    pub cisa_kev: bool,
+    pub severity: vela_core.Severity,
+    pub summary: str,
+    pub fix_hint: str,
+}
+
+/// One installed application or project dependency discovered on the host or lockfile.
+pub struct InstalledItem {
+    pub name: str,
+    pub version: str,
+    pub ecosystem: Ecosystem,
+    pub source: str,
+}
+
+/// Vulnerability finding linking an installed item to an applicable advisory.
+pub struct VulnFinding {
+    pub cve_id: str,
+    pub item_name: str,
+    pub installed_version: str,
+    pub fixed_version: str,
+    pub cvss_x10: u32,
+    pub cisa_kev: bool,
+    pub severity: vela_core.Severity,
+    pub summary: str,
+    pub fix_hint: str,
+}
+
+/// HashDoS-safe advisory index keyed by normalized canonical product name.
+pub struct AdvisoryDb {
+    pub by_product: std.SecureMap<str, Vec<Advisory>>,
+}
+
+/// Constructs an empty AdvisoryDb keyed with the caller-provided SipHash key.
+pub fn new_db(key: std.crypto.SipKey) -> AdvisoryDb {
+    AdvisoryDb {
+        by_product: std.SecureMap.with_key<str, Vec<Advisory>>(key),
+    }
+}
+
+/// Normalizes Windows Uninstall display names and package names into canonical keys.
+pub fn normalize_product(name: str) -> str {
+    let lower = std.text.ascii_lower_str(name.trim())
+    if lower.starts_with("google chrome") || lower == "chrome" {
+        return "chrome"
+    }
+    if lower.starts_with("mozilla firefox") || lower == "firefox" {
+        return "firefox"
+    }
+    if lower.starts_with("7-zip") || lower == "7zip" {
+        return "7-zip"
+    }
+    if lower.starts_with("winrar") {
+        return "winrar"
+    }
+    if lower.starts_with("vlc media player") || lower == "vlc" {
+        return "vlc"
+    }
+    if lower.starts_with("adobe acrobat") || lower.starts_with("adobe reader") {
+        return "adobe-acrobat"
+    }
+    if lower.starts_with("openssl") {
+        return "openssl"
+    }
+    if lower.starts_with("python 3.") {
+        return "python"
+    }
+    if lower.starts_with("node.js") || lower == "nodejs" {
+        return "nodejs"
+    }
+    lower
+}
+
+/// Inserts an advisory into `db` under its normalized product key.
+pub fn add_advisory(mut db: AdvisoryDb, move adv: Advisory) {
+    let key = normalize_product(adv.product)
+    match db.by_product.index_of_str_opt(key) {
+        Option.Some(idx) => {
+            db.by_product.push_at(idx, move adv)
+        }
+        Option.None => {
+            let list = Vec.new<Advisory>()
+            list.push(move adv)
+            db.by_product.insert(move key, move list)
+        }
+    }
+}
+
+/// Builds a curated offline baseline advisory DB covering high-impact home PC apps
+/// and common npm/Cargo/PyPI/Go packages. Production builds layer signed feeds on top.
+pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
+    let db = new_db(key)
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-7971",
+        product: "chrome",
+        ecosystem: Ecosystem.WindowsApp,
+        fixed_before: SemVer { major: 128u64, minor: 0u64, patch: 6613u64 },
+        cvss_x10: 88u32,
+        cisa_kev: true,
+        severity: vela_core.Severity.Critical,
+        summary: "V8 type confusion actively exploited in the wild",
+        fix_hint: "Update Google Chrome via Help -> About Google Chrome and relaunch",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-9680",
+        product: "firefox",
+        ecosystem: Ecosystem.WindowsApp,
+        fixed_before: SemVer { major: 131u64, minor: 0u64, patch: 2u64 },
+        cvss_x10: 98u32,
+        cisa_kev: true,
+        severity: vela_core.Severity.Critical,
+        summary: "Animation timeline use-after-free actively exploited in the wild",
+        fix_hint: "Update Mozilla Firefox via Menu -> Help -> About Firefox",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-11477",
+        product: "7-zip",
+        ecosystem: Ecosystem.WindowsApp,
+        fixed_before: SemVer { major: 24u64, minor: 9u64, patch: 0u64 },
+        cvss_x10: 78u32,
+        cisa_kev: false,
+        severity: vela_core.Severity.High,
+        summary: "Zstandard decompression integer underflow allows remote code execution",
+        fix_hint: "Upgrade 7-Zip to 24.09 or later from 7-zip.org or winget upgrade 7zip.7zip",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2023-38831",
+        product: "winrar",
+        ecosystem: Ecosystem.WindowsApp,
+        fixed_before: SemVer { major: 6u64, minor: 23u64, patch: 0u64 },
+        cvss_x10: 78u32,
+        cisa_kev: true,
+        severity: vela_core.Severity.Critical,
+        summary: "Archive spoofing flaw allows code execution when opening crafted ZIP files",
+        fix_hint: "Upgrade WinRAR to 6.23+ (latest 7.x recommended)",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2023-47359",
+        product: "vlc",
+        ecosystem: Ecosystem.WindowsApp,
+        fixed_before: SemVer { major: 3u64, minor: 0u64, patch: 20u64 },
+        cvss_x10: 78u32,
+        cisa_kev: false,
+        severity: vela_core.Severity.High,
+        summary: "Out-of-bounds read/write in media demuxer when opening crafted files",
+        fix_hint: "Update VLC Media Player to 3.0.20+ via Help -> Check for Updates",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-4181",
+        product: "adobe-acrobat",
+        ecosystem: Ecosystem.WindowsApp,
+        fixed_before: SemVer { major: 24u64, minor: 2u64, patch: 20687u64 },
+        cvss_x10: 86u32,
+        cisa_kev: false,
+        severity: vela_core.Severity.High,
+        summary: "Use-after-free vulnerability in PDF parsing allows arbitrary code execution",
+        fix_hint: "Update Adobe Acrobat/Reader via Help -> Check for Updates",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2022-3602",
+        product: "openssl",
+        ecosystem: Ecosystem.System,
+        fixed_before: SemVer { major: 3u64, minor: 0u64, patch: 7u64 },
+        cvss_x10: 75u32,
+        cisa_kev: false,
+        severity: vela_core.Severity.High,
+        summary: "X.509 email address buffer overflow during certificate verification",
+        fix_hint: "Upgrade OpenSSL to 3.0.7+ (or latest LTS release)",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-43796",
+        product: "express",
+        ecosystem: Ecosystem.Npm,
+        fixed_before: SemVer { major: 4u64, minor: 20u64, patch: 0u64 },
+        cvss_x10: 54u32,
+        cisa_kev: false,
+        severity: vela_core.Severity.Medium,
+        summary: "Cross-site scripting risk via untrusted input passed to res.redirect()",
+        fix_hint: "Upgrade npm package express to >= 4.20.0",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2023-49083",
+        product: "cryptography",
+        ecosystem: Ecosystem.PyPi,
+        fixed_before: SemVer { major: 41u64, minor: 0u64, patch: 6u64 },
+        cvss_x10: 75u32,
+        cisa_kev: false,
+        severity: vela_core.Severity.High,
+        summary: "NULL pointer dereference loading crafted PKCS7 certificates",
+        fix_hint: "Upgrade Python package cryptography to >= 41.0.6",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2023-26964",
+        product: "h2",
+        ecosystem: Ecosystem.Cargo,
+        fixed_before: SemVer { major: 0u64, minor: 3u64, patch: 17u64 },
+        cvss_x10: 75u32,
+        cisa_kev: false,
+        severity: vela_core.Severity.High,
+        summary: "HTTP/2 stream reset denial-of-service in h2 crate",
+        fix_hint: "Upgrade Rust crate h2 to >= 0.3.17",
+    })
+    db
+}
+
+/// Checks installed applications or dependencies against `db` advisories.
+pub fn audit_items(items: [InstalledItem], db: AdvisoryDb) -> Vec<VulnFinding> {
+    let findings = Vec.new<VulnFinding>()
+    for item in items {
+        let ver_opt = parse_semver(item.version)
+        let Option.Some(ver) = ver_opt else { continue }
+        let key = normalize_product(item.name)
+        match db.by_product.get_view_str(key) {
+            Option.Some(adv_list) => {
+                for adv in adv_list {
+                    let eco_match = adv.ecosystem == item.ecosystem
+                        || adv.ecosystem == Ecosystem.System
+                        || item.ecosystem == Ecosystem.System
+                    if eco_match && semver_lt(ver, adv.fixed_before) {
+                        findings.push(VulnFinding {
+                            cve_id: adv.cve_id.clone(),
+                            item_name: item.name.clone(),
+                            installed_version: item.version.clone(),
+                            fixed_version: format_semver(adv.fixed_before),
+                            cvss_x10: adv.cvss_x10,
+                            cisa_kev: adv.cisa_kev,
+                            severity: adv.severity,
+                            summary: adv.summary.clone(),
+                            fix_hint: adv.fix_hint.clone(),
+                        })
+                    }
+                }
+            }
+            Option.None => {}
+        }
+    }
+    findings
+}
+
+/// Parses pinned Python `requirements.txt` lines (`package==1.2.3`).
+pub fn parse_requirements_txt(text: str) -> Vec<InstalledItem> {
+    let out = Vec.new<InstalledItem>()
+    for line in text.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") || trimmed.starts_with("-") {
+            continue
+        }
+        let eq_opt: Option<u64> = try {
+            Option.Some(trimmed.find("==")?)
+        } catch {
+            std.NotFound => { Option.None }
+        }
+        match eq_opt {
+            Option.Some(idx) => {
+                let name = trimmed[0u64..idx].trim().clone()
+                let rest = trimmed[idx + 2u64..trimmed.len()].trim()
+                let end = rest.len()
+                for i in 0u64..rest.len() {
+                    let b = rest.byte(i)
+                    if b == 59u8 || b == 32u8 || b == 35u8 {
+                        end = i
+                        break
+                    }
+                }
+                let ver = rest[0u64..end].trim().clone()
+                if !name.is_empty() && !ver.is_empty() {
+                    out.push(InstalledItem {
+                        name,
+                        version: ver,
+                        ecosystem: Ecosystem.PyPi,
+                        source: "requirements.txt",
+                    })
+                }
+            }
+            Option.None => {}
+        }
+    }
+    out
+}
+
+/// Parses Go `go.mod` `require` lines (both single-line and block form).
+pub fn parse_go_mod(text: str) -> Vec<InstalledItem> {
+    let out = Vec.new<InstalledItem>()
+    let in_block = false
+    for line in text.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue
+        }
+        if trimmed.starts_with("require (") || trimmed == "require(" {
+            in_block = true
+            continue
+        }
+        if in_block && trimmed.starts_with(")") {
+            in_block = false
+            continue
+        }
+        let candidate = if in_block {
+            trimmed.clone()
+        } else if trimmed.starts_with("require ") {
+            trimmed[8u64..trimmed.len()].trim().clone()
+        } else {
+            continue
+        }
+        let parts = candidate.split(" ")
+        if parts.len() >= 2u64 {
+            let mod_name = parts[0u64].trim().clone()
+            let ver = parts[1u64].trim().clone()
+            if !mod_name.is_empty() && !ver.is_empty() && parse_semver(ver).is_some() {
+                out.push(InstalledItem {
+                    name: mod_name,
+                    version: ver,
+                    ecosystem: Ecosystem.Go,
+                    source: "go.mod",
+                })
+            }
+        }
+    }
+    out
+}
+
+priv fn extract_toml_quoted(line: str) -> Option<str> {
+    let eq_opt: Option<u64> = try {
+        Option.Some(line.find("=")?)
+    } catch {
+        std.NotFound => { Option.None }
+    }
+    let Option.Some(eq_idx) = eq_opt else { return Option.None }
+    let rhs = line[eq_idx + 1u64..line.len()].trim()
+    if rhs.len() >= 2u64 && rhs.byte(0u64) == 34u8 {
+        let rest = rhs[1u64..rhs.len()]
+        let end_opt: Option<u64> = try {
+            Option.Some(rest.find("\"")?)
+        } catch {
+            std.NotFound => { Option.None }
+        }
+        match end_opt {
+            Option.Some(end_idx) => {
+                return Option.Some(rest[0u64..end_idx].clone())
+            }
+            Option.None => {}
+        }
+    }
+    Option.None
+}
+
+/// Parses Rust `Cargo.lock` `[[package]]` entries (`name` + `version`).
+pub fn parse_cargo_lock(text: str) -> Vec<InstalledItem> {
+    let out = Vec.new<InstalledItem>()
+    let cur_name = ""
+    let cur_ver = ""
+    let in_pkg = false
+    for line in text.lines() {
+        let trimmed = line.trim()
+        if trimmed == "[[package]]" {
+            if in_pkg && !cur_name.is_empty() && !cur_ver.is_empty() {
+                out.push(InstalledItem {
+                    name: cur_name.clone(),
+                    version: cur_ver.clone(),
+                    ecosystem: Ecosystem.Cargo,
+                    source: "Cargo.lock",
+                })
+            }
+            in_pkg = true
+            cur_name = ""
+            cur_ver = ""
+            continue
+        }
+        if !in_pkg {
+            continue
+        }
+        if trimmed.starts_with("name") {
+            match extract_toml_quoted(trimmed) {
+                Option.Some(v) => { cur_name = v }
+                Option.None => {}
+            }
+        } else if trimmed.starts_with("version") {
+            match extract_toml_quoted(trimmed) {
+                Option.Some(v) => { cur_ver = v }
+                Option.None => {}
+            }
+        }
+    }
+    if in_pkg && !cur_name.is_empty() && !cur_ver.is_empty() {
+        out.push(InstalledItem {
+            name: cur_name,
+            version: cur_ver,
+            ecosystem: Ecosystem.Cargo,
+            source: "Cargo.lock",
+        })
+    }
+    out
+}
+
+/// Lightweight parser for npm `package-lock.json` v2/v3 `"node_modules/<name>"` entries.
+pub fn parse_package_lock_json(text: str) -> Vec<InstalledItem> {
+    let out = Vec.new<InstalledItem>()
+    let cur_name = ""
+    for line in text.lines() {
+        let trimmed = line.trim()
+        if trimmed.starts_with("\"node_modules/") {
+            let end_opt: Option<u64> = try {
+                Option.Some(trimmed[1u64..trimmed.len()].find("\"")?)
+            } catch {
+                std.NotFound => { Option.None }
+            }
+            match end_opt {
+                Option.Some(rel_end) => {
+                    let full_key = trimmed[1u64..1u64 + rel_end]
+                    let nm_prefix = "node_modules/"
+                    if full_key.len() > nm_prefix.len() {
+                        // Take last segment after nested node_modules/ if present.
+                        let pkg = full_key[nm_prefix.len()..full_key.len()].clone()
+                        cur_name = pkg
+                    }
+                }
+                Option.None => {}
+            }
+        } else if !cur_name.is_empty() && trimmed.starts_with("\"version\"") {
+            let col_opt: Option<u64> = try {
+                Option.Some(trimmed.find(":")?)
+            } catch {
+                std.NotFound => { Option.None }
+            }
+            match col_opt {
+                Option.Some(col_idx) => {
+                    let rhs = trimmed[col_idx + 1u64..trimmed.len()].trim()
+                    if rhs.len() >= 2u64 && rhs.byte(0u64) == 34u8 {
+                        let tail = rhs[1u64..rhs.len()]
+                        let q_opt: Option<u64> = try {
+                            Option.Some(tail.find("\"")?)
+                        } catch {
+                            std.NotFound => { Option.None }
+                        }
+                        match q_opt {
+                            Option.Some(q_idx) => {
+                                let ver = tail[0u64..q_idx].clone()
+                                if !ver.is_empty() {
+                                    out.push(InstalledItem {
+                                        name: cur_name.clone(),
+                                        version: ver,
+                                        ecosystem: Ecosystem.Npm,
+                                        source: "package-lock.json",
+                                    })
+                                    cur_name = ""
+                                }
+                            }
+                            Option.None => {}
+                        }
+                    }
+                }
+                Option.None => {}
+            }
+        }
+    }
+    out
+}

@@ -1,0 +1,207 @@
+namespace vela_hardening
+
+/// Hardening policy profile tailored for home PCs vs. strict/enterprise baselines.
+@derive(Copy, Eq, Show)
+pub enum HardeningProfile {
+    HomeSafe,
+    Strict,
+}
+
+/// Evaluation state of a single configuration check.
+@derive(Copy, Eq, Show)
+pub enum CheckStatus {
+    Pass,
+    Fail,
+    Unknown,
+}
+
+/// Stable lowercase status label.
+pub fn status_name(s: CheckStatus) -> str {
+    match s {
+        CheckStatus.Pass => "pass",
+        CheckStatus.Fail => "fail",
+        CheckStatus.Unknown => "unknown",
+    }
+}
+
+/// Stable lowercase profile label.
+pub fn profile_name(p: HardeningProfile) -> str {
+    match p {
+        HardeningProfile.HomeSafe => "home",
+        HardeningProfile.Strict => "strict",
+    }
+}
+
+/// Read-only snapshot of key OS security settings.
+/// `.None` represents a key that was unavailable or unreadable (never treated as a false fail).
+@derive(Copy)
+pub struct OsPostureSnapshot {
+    pub firewall_private_on: Option<bool>,
+    pub firewall_public_on: Option<bool>,
+    pub uac_enabled: Option<bool>,
+    pub realtime_av_on: Option<bool>,
+    pub smbv1_disabled: Option<bool>,
+    pub rdp_disabled: Option<bool>,
+    pub rdp_nla_required: Option<bool>,
+    pub wdigest_disabled: Option<bool>,
+    pub autorun_disabled: Option<bool>,
+    pub llmnr_disabled: Option<bool>,
+    pub powershell_scriptblock_log: Option<bool>,
+    pub secure_boot_on: Option<bool>,
+}
+
+/// Single evaluated hardening rule with benchmark reference and plain-English fix guidance.
+pub struct HardeningCheck {
+    pub id: str,
+    pub benchmark_ref: str,
+    pub title: str,
+    pub status: CheckStatus,
+    pub severity: vela_core.Severity,
+    pub weight: u32,
+    pub home_safe_fix: bool,
+    pub explanation: str,
+    pub fix_hint: str,
+}
+
+/// Aggregated posture score (0..=100), letter grade, and per-check breakdown.
+pub struct HardeningReport {
+    pub profile: HardeningProfile,
+    pub score: u32,
+    pub grade: str,
+    pub passed: u32,
+    pub failed: u32,
+    pub unknown: u32,
+    pub checks: Vec<HardeningCheck>,
+}
+
+priv fn bool_to_status(v: Option<bool>) -> CheckStatus {
+    match v {
+        Option.Some(true) => CheckStatus.Pass,
+        Option.Some(false) => CheckStatus.Fail,
+        Option.None => CheckStatus.Unknown,
+    }
+}
+
+priv fn grade_for_score(score: u32) -> str {
+    if score >= 90u32 {
+        return "A"
+    }
+    if score >= 80u32 {
+        return "B"
+    }
+    if score >= 70u32 {
+        return "C"
+    }
+    if score >= 55u32 {
+        return "D"
+    }
+    "F"
+}
+
+priv fn push_check(
+    mut checks: Vec<HardeningCheck>,
+    id: str,
+    benchmark_ref: str,
+    title: str,
+    value: Option<bool>,
+    severity: vela_core.Severity,
+    weight: u32,
+    home_safe_fix: bool,
+    explanation: str,
+    fix_hint: str,
+) {
+    checks.push(HardeningCheck {
+        id: id.clone(),
+        benchmark_ref: benchmark_ref.clone(),
+        title: title.clone(),
+        status: bool_to_status(value),
+        severity,
+        weight,
+        home_safe_fix,
+        explanation: explanation.clone(),
+        fix_hint: fix_hint.clone(),
+    })
+}
+
+/// Evaluates `snap` against either the `HomeSafe` or `Strict` hardening profile.
+/// Checks marked `home_safe_fix == false` are reported for visibility in `HomeSafe` mode
+/// without penalizing the home PC score.
+pub fn evaluate_posture(snap: OsPostureSnapshot, profile: HardeningProfile) -> HardeningReport {
+    let checks = Vec.new<HardeningCheck>()
+    push_check(mut checks, "WIN-FW-PRIV", "CIS-9.2.1", "Windows Firewall (Private Network)", snap.firewall_private_on, vela_core.Severity.Critical, 15u32, true, "Blocks unsolicited inbound connections on your home network", "Windows Security -> Firewall & network protection -> Private network -> On")
+    push_check(mut checks, "WIN-FW-PUB", "CIS-9.3.1", "Windows Firewall (Public Wi-Fi)", snap.firewall_public_on, vela_core.Severity.Critical, 15u32, true, "Protects your PC from other devices on coffee-shop, hotel, or public Wi-Fi", "Windows Security -> Firewall & network protection -> Public network -> On")
+    push_check(mut checks, "WIN-UAC", "CIS-2.3.17.1", "User Account Control (UAC)", snap.uac_enabled, vela_core.Severity.Critical, 15u32, true, "Prevents silent malware from making administrator-level changes", "Control Panel -> User Accounts -> Change User Account Control settings -> Default or higher")
+    push_check(mut checks, "WIN-AV-RT", "CIS-18.10.43", "Real-Time Antivirus Protection", snap.realtime_av_on, vela_core.Severity.Critical, 15u32, true, "Intercepts malware before it executes on disk or in memory", "Windows Security -> Virus & threat protection -> Real-time protection -> On")
+    push_check(mut checks, "WIN-SMBV1", "CIS-18.4.1", "Legacy SMBv1 Disabled", snap.smbv1_disabled, vela_core.Severity.High, 10u32, true, "SMBv1 is exploited by worms like WannaCry and is not needed on modern Windows", "Turn off 'SMB 1.0/CIFS File Sharing Support' in Windows Features")
+    push_check(mut checks, "WIN-RDP-OFF", "CIS-18.10.57", "Remote Desktop (RDP) Disabled", snap.rdp_disabled, vela_core.Severity.High, 8u32, true, "RDP is one of the most common entry points for ransomware attacks", "Settings -> System -> Remote Desktop -> Off (unless you actively need it)")
+    push_check(mut checks, "WIN-RDP-NLA", "CIS-18.10.57.3.9", "RDP Network Level Authentication", snap.rdp_nla_required, vela_core.Severity.High, 7u32, true, "Requires sign-in before creating a full Remote Desktop session", "Settings -> System -> Remote Desktop -> Require devices to use NLA -> On")
+    push_check(mut checks, "WIN-WDIGEST", "CIS-18.4.5", "WDigest Plaintext Credentials Disabled", snap.wdigest_disabled, vela_core.Severity.High, 7u32, true, "Stops Windows from caching passwords in readable memory (prevents Mimikatz theft)", "Set HKLM\\...\\WDigest UseLogonCredential = 0")
+    push_check(mut checks, "WIN-AUTORUN", "CIS-18.10.5", "USB/Removable AutoRun Disabled", snap.autorun_disabled, vela_core.Severity.Medium, 5u32, true, "Prevents infected USB drives from launching malware automatically", "Settings -> Bluetooth & devices -> AutoPlay -> Off")
+    push_check(mut checks, "WIN-SECBOOT", "CIS-18.5.1", "UEFI Secure Boot Enabled", snap.secure_boot_on, vela_core.Severity.High, 8u32, true, "Blocks unauthorized rootkits and bootkits from running before Windows starts", "Enable Secure Boot in your PC BIOS/UEFI firmware settings")
+    // Strict / enterprise-only checks (may disrupt home discovery or require admin audit policy).
+    push_check(mut checks, "WIN-LLMNR", "CIS-18.6.4.2", "LLMNR Multicast Name Resolution Disabled", snap.llmnr_disabled, vela_core.Severity.Medium, 5u32, false, "Prevents local-network credential relay attacks (may affect legacy LAN name lookup)", "Group Policy -> DNS Client -> Turn off multicast name resolution -> Enabled")
+    push_check(mut checks, "WIN-PS-LOG", "CIS-18.10.88", "PowerShell Script Block Logging", snap.powershell_scriptblock_log, vela_core.Severity.Low, 4u32, false, "Records deobfuscated PowerShell commands for forensic incident investigation", "Group Policy -> Windows PowerShell -> Turn on PowerShell Script Block Logging -> Enabled")
+
+    let earned: u32 = 0u32
+    let possible: u32 = 0u32
+    let passed: u32 = 0u32
+    let failed: u32 = 0u32
+    let unknown: u32 = 0u32
+
+    for c in checks {
+        let count_in_score = match profile {
+            HardeningProfile.Strict => true,
+            HardeningProfile.HomeSafe => c.home_safe_fix,
+        }
+        match c.status {
+            CheckStatus.Pass => {
+                passed = passed + 1u32
+                if count_in_score {
+                    possible = possible + c.weight
+                    earned = earned + c.weight
+                }
+            }
+            CheckStatus.Fail => {
+                failed = failed + 1u32
+                if count_in_score {
+                    possible = possible + c.weight
+                }
+            }
+            CheckStatus.Unknown => {
+                unknown = unknown + 1u32
+            }
+        }
+    }
+    let score: u32 = if possible == 0u32 {
+        0u32
+    } else {
+        (earned * 100u32) / possible
+    }
+    HardeningReport {
+        profile,
+        score,
+        grade: grade_for_score(score),
+        passed,
+        failed,
+        unknown,
+        checks: move checks,
+    }
+}
+
+/// Returns an empty snapshot where every check is `.Unknown` (useful for non-Windows hosts).
+pub fn unknown_snapshot() -> OsPostureSnapshot {
+    OsPostureSnapshot {
+        firewall_private_on: Option.None,
+        firewall_public_on: Option.None,
+        uac_enabled: Option.None,
+        realtime_av_on: Option.None,
+        smbv1_disabled: Option.None,
+        rdp_disabled: Option.None,
+        rdp_nla_required: Option.None,
+        wdigest_disabled: Option.None,
+        autorun_disabled: Option.None,
+        llmnr_disabled: Option.None,
+        powershell_scriptblock_log: Option.None,
+        secure_boot_on: Option.None,
+    }
+}

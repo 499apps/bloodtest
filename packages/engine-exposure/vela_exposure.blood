@@ -1,0 +1,232 @@
+namespace vela_exposure
+
+/// Exposure scope of a listening socket.
+@derive(Copy, Eq, Show)
+pub enum BindScope {
+    Loopback,
+    LanExposed,
+    AllInterfaces,
+}
+
+/// Stable lowercase scope name.
+pub fn scope_name(s: BindScope) -> str {
+    match s {
+        BindScope.Loopback => "loopback",
+        BindScope.LanExposed => "lan_exposed",
+        BindScope.AllInterfaces => "all_interfaces",
+    }
+}
+
+/// One parsed local listening socket entry.
+pub struct ListeningPort {
+    pub proto: str,
+    pub bind_addr: str,
+    pub port: u16,
+    pub pid: u32,
+    pub scope: BindScope,
+}
+
+/// Risk finding for a listening port reachable from Wi-Fi / LAN / Internet.
+pub struct ExposureFinding {
+    pub port: u16,
+    pub proto: str,
+    pub bind_addr: str,
+    pub service_name: str,
+    pub severity: vela_core.Severity,
+    pub score: u32,
+    pub home_summary: str,
+    pub fix_hint: str,
+}
+
+/// Classifies an IP/bind string as Loopback, AllInterfaces, or LanExposed.
+pub fn classify_bind_scope(addr: str) -> BindScope {
+    let a = addr.trim()
+    if a == "127.0.0.1" || a.starts_with("127.") || a == "::1" || a == "[::1]" || a == "localhost" {
+        return BindScope.Loopback
+    }
+    if a == "0.0.0.0" || a == "::" || a == "[::]" || a == "*" {
+        return BindScope.AllInterfaces
+    }
+    BindScope.LanExposed
+}
+
+priv fn split_host_port(endpoint: str) -> Option<(str, u16)> {
+    let s = endpoint.trim()
+    if s.is_empty() {
+        return Option.None
+    }
+    // Find the last ':' to handle both IPv4 `addr:port` and IPv6 `[addr]:port`.
+    let last_colon: Option<u64> = Option.None
+    for i in 0u64..s.len() {
+        if s.byte(i) == 58u8 {
+            last_colon = Option.Some(i)
+        }
+    }
+    let Option.Some(idx) = last_colon else { return Option.None }
+    let host = s[0u64..idx].clone()
+    let port_str = s[idx + 1u64..s.len()].trim()
+    if port_str.is_empty() || port_str == "*" {
+        return Option.None
+    }
+    let port_u64_opt: Option<u64> = try {
+        Option.Some(std.num.parse_u64(port_str)?)
+    } catch {
+        std.Malformed { .. } => { Option.None }
+        std.Overflow => { Option.None }
+    }
+    let Option.Some(p) = port_u64_opt else { return Option.None }
+    if p == 0u64 || p > 65535u64 {
+        return Option.None
+    }
+    Option.Some((host, p.to_u16()))
+}
+
+priv fn split_ws_tokens(line: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let start: u64 = 0u64
+    let in_tok = false
+    for i in 0u64..line.len() {
+        let b = line.byte(i)
+        let is_ws = b == 32u8 || b == 9u8 || b == 13u8
+        if is_ws {
+            if in_tok {
+                out.push(line[start..i].clone())
+                in_tok = false
+            }
+        } else if !in_tok {
+            start = i
+            in_tok = true
+        }
+    }
+    if in_tok {
+        out.push(line[start..line.len()].clone())
+    }
+    out
+}
+
+/// Parses Windows `netstat -ano` output into structured listening socket entries.
+/// Safe on malformed or localized non-English headers.
+pub fn parse_netstat_windows(text: str) -> Vec<ListeningPort> {
+    let out = Vec.new<ListeningPort>()
+    for line in text.lines() {
+        let toks = split_ws_tokens(line)
+        if toks.len() < 4u64 {
+            continue
+        }
+        let proto = std.text.ascii_lower_str(toks[0u64])
+        if proto != "tcp" && proto != "udp" {
+            continue
+        }
+        let is_listening = false
+        let pid_str = ""
+        if proto == "tcp" {
+            if toks.len() >= 5u64 && std.text.ascii_lower_str(toks[3u64]) == "listening" {
+                is_listening = true
+                pid_str = toks[4u64].clone()
+            }
+        } else {
+            // UDP has no state column: `UDP local foreign pid`.
+            is_listening = true
+            pid_str = toks[3u64].clone()
+        }
+        if !is_listening {
+            continue
+        }
+        let ep_opt = split_host_port(toks[1u64])
+        let Option.Some((host, port)) = ep_opt else { continue }
+        let pid_u64 = try {
+            std.num.parse_u64(pid_str)?
+        } catch {
+            std.Malformed { .. } => { 0u64 }
+            std.Overflow => { 0u64 }
+        }
+        let pid = std.num.min(pid_u64, 4294967295u64).to_u32()
+        let scope = classify_bind_scope(host)
+        out.push(ListeningPort {
+            proto,
+            bind_addr: host,
+            port,
+            pid,
+            scope,
+        })
+    }
+    out
+}
+
+priv fn already_seen(findings: [ExposureFinding], proto: str, port: u16) -> bool {
+    for f in findings {
+        if f.proto == proto && f.port == port {
+            return true
+        }
+    }
+    false
+}
+
+priv fn port_risk_info(port: u16, proto: str) -> Option<(str, vela_core.Severity, u32, str, str)> {
+    if port == 23u16 && proto == "tcp" {
+        return Option.Some(("Telnet", vela_core.Severity.Critical, 95u32, "Unencrypted remote shell exposed to your network", "Disable Telnet Server in Windows Features; use SSH if remote access is required"))
+    }
+    if port == 21u16 && proto == "tcp" {
+        return Option.Some(("FTP", vela_core.Severity.High, 75u32, "Plaintext file-transfer server exposed to your network", "Disable unencrypted FTP service or restrict it with Windows Firewall"))
+    }
+    if port == 445u16 && proto == "tcp" {
+        return Option.Some(("SMB File Sharing", vela_core.Severity.High, 70u32, "Windows file sharing (SMB) is reachable from devices on your Wi-Fi/LAN", "Block TCP 445 on Public Wi-Fi profiles and keep SMBv1 disabled"))
+    }
+    if port == 139u16 && proto == "tcp" {
+        return Option.Some(("NetBIOS Session", vela_core.Severity.Medium, 50u32, "Legacy NetBIOS file-sharing port is listening on your network", "Disable NetBIOS over TCP/IP in adapter IPv4 WINS settings if unused"))
+    }
+    if port == 3389u16 && proto == "tcp" {
+        return Option.Some(("Remote Desktop (RDP)", vela_core.Severity.High, 80u32, "Remote Desktop accepts connections from your network (common ransomware target)", "Disable RDP if you do not use it, or require NLA and block it from the router"))
+    }
+    if port == 5900u16 && proto == "tcp" {
+        return Option.Some(("VNC Remote Control", vela_core.Severity.High, 80u32, "VNC screen sharing is listening on your network", "Bind VNC to localhost/VPN only or disable it when not in use"))
+    }
+    if (port == 5985u16 || port == 5986u16) && proto == "tcp" {
+        return Option.Some(("WinRM", vela_core.Severity.Medium, 55u32, "Windows Remote Management is accepting remote PowerShell connections", "Disable WinRM (`winrm quickconfig` off / stop WinRM service) on home PCs"))
+    }
+    if port == 3306u16 && proto == "tcp" {
+        return Option.Some(("MySQL", vela_core.Severity.High, 75u32, "MySQL database port is open beyond localhost", "Set bind-address=127.0.0.1 in MySQL config for local development"))
+    }
+    if port == 5432u16 && proto == "tcp" {
+        return Option.Some(("PostgreSQL", vela_core.Severity.High, 75u32, "PostgreSQL database port is open beyond localhost", "Set listen_addresses='localhost' in postgresql.conf for local development"))
+    }
+    if port == 6379u16 && proto == "tcp" {
+        return Option.Some(("Redis", vela_core.Severity.Critical, 90u32, "Redis database port is exposed to your network (often has no password)", "Bind Redis to 127.0.0.1 and require authentication"))
+    }
+    if port == 27017u16 && proto == "tcp" {
+        return Option.Some(("MongoDB", vela_core.Severity.Critical, 90u32, "MongoDB database port is exposed to your network", "Bind MongoDB to 127.0.0.1 and enable auth"))
+    }
+    if port == 2375u16 && proto == "tcp" {
+        return Option.Some(("Docker Unencrypted API", vela_core.Severity.Critical, 95u32, "Unauthenticated Docker daemon API exposed over TCP (full host takeover risk)", "Disable 'Expose daemon on tcp://localhost:2375 without TLS' immediately"))
+    }
+    Option.None
+}
+
+/// Evaluates parsed listening ports and reports non-loopback network exposure risks.
+pub fn audit_listening_ports(ports: [ListeningPort]) -> Vec<ExposureFinding> {
+    let findings = Vec.new<ExposureFinding>()
+    for p in ports {
+        if p.scope == BindScope.Loopback {
+            continue
+        }
+        if already_seen(findings.view_of(), p.proto, p.port) {
+            continue
+        }
+        match port_risk_info(p.port, p.proto) {
+            Option.Some((svc, sev, score, summary, fix)) => {
+                findings.push(ExposureFinding {
+                    port: p.port,
+                    proto: p.proto.clone(),
+                    bind_addr: p.bind_addr.clone(),
+                    service_name: svc,
+                    severity: sev,
+                    score,
+                    home_summary: summary,
+                    fix_hint: fix,
+                })
+            }
+            Option.None => {}
+        }
+    }
+    findings
+}

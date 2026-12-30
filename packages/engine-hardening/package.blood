@@ -1,0 +1,11 @@
+/// Pure-Blood OS hardening posture auditor (HardeningKitty / CIS / STIG parity).
+/// Supports HomeSafe (everyday home PC) and Strict (enterprise/power-user) profiles.
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "vela_hardening"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "vela_core" }
+    ]
+}

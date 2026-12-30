@@ -1,0 +1,33 @@
+namespace vela_exposure
+
+test "classify_bind_scope distinguishes loopback vs exposed" {
+    assert classify_bind_scope("127.0.0.1") == BindScope.Loopback
+    assert classify_bind_scope("[::1]") == BindScope.Loopback
+    assert classify_bind_scope("0.0.0.0") == BindScope.AllInterfaces
+    assert classify_bind_scope("[::]") == BindScope.AllInterfaces
+    assert classify_bind_scope("192.168.1.42") == BindScope.LanExposed
+}
+
+test "parse_netstat_windows and audit_listening_ports ignore loopback and flag exposed risks" {
+    let sample = "Active Connections\n  Proto  Local Address          Foreign Address        State           PID\n  TCP    0.0.0.0:445            0.0.0.0:0              LISTENING       4\n  TCP    [::]:445               [::]:0                 LISTENING       4\n  TCP    127.0.0.1:6379         0.0.0.0:0              LISTENING       1234\n  TCP    0.0.0.0:3389           0.0.0.0:0              LISTENING       900\n  TCP    192.168.1.50:52345     142.250.80.14:443      ESTABLISHED     2222\n  UDP    0.0.0.0:5353           *:*                                    1500\n"
+    let ports = parse_netstat_windows(sample)
+    assert ports.len() == 5u64
+    let findings = audit_listening_ports(ports.view_of())
+    // Deduped 445 + 3389; loopback 6379 ignored; ESTABLISHED ignored; 5353 unflagged.
+    assert findings.len() == 2u64
+    assert findings[0u64].port == 445u16
+    assert findings[1u64].port == 3389u16
+    assert scope_name(BindScope.AllInterfaces) == "all_interfaces"
+}
+
+test "fuzz parse_netstat_windows never traps" (seed: u64, mut random: std.Tape) {
+    let n = random.pick(120u64)
+    let buf = std.bytes.Bytes.with_capacity(n)
+    for _i in 0u64..n {
+        buf.push_byte((32u64 + random.pick(95u64)).to_u8())
+    }
+    let s = buf.to_str() ?? ""
+    let ports = parse_netstat_windows(s)
+    let _f = audit_listening_ports(ports.view_of())
+    assert ports.len() <= 120u64
+}

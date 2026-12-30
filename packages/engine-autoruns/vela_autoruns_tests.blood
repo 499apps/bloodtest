@@ -1,0 +1,66 @@
+namespace vela_autoruns
+
+test "audit_autostarts flags IFEO, LOLBin, masquerade, and drop-zone entries" {
+    let entries = Vec.new<AutostartEntry>()
+    entries.push(AutostartEntry {
+        kind: PersistenceKind.RegistryRun,
+        location: "HKCU\\...\\Run",
+        name: "OneDrive",
+        command: "\"C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe\" /background",
+        signed_publisher: Option.Some("Microsoft Corporation"),
+    })
+    entries.push(AutostartEntry {
+        kind: PersistenceKind.RegistryRun,
+        location: "HKCU\\...\\Run",
+        name: "BlueStacksServices",
+        command: "C:\\Users\\demo\\AppData\\Local\\Programs\\bluestacks-services\\BlueStacksServices.exe --hidden",
+        signed_publisher: Option.None,
+    })
+    entries.push(AutostartEntry {
+        kind: PersistenceKind.Ifeo,
+        location: "HKLM\\...\\IFEO\\taskmgr.exe",
+        name: "Debugger",
+        command: "C:\\Windows\\Temp\\evil.exe",
+        signed_publisher: Option.None,
+    })
+    entries.push(AutostartEntry {
+        kind: PersistenceKind.RegistryRun,
+        location: "HKCU\\...\\Run",
+        name: "Updater",
+        command: "powershell.exe -EncodedCommand ZABlAGwA",
+        signed_publisher: Option.None,
+    })
+    entries.push(AutostartEntry {
+        kind: PersistenceKind.RegistryRun,
+        location: "HKCU\\...\\Run",
+        name: "SysSvc",
+        command: "C:\\Users\\bob\\AppData\\Roaming\\svchost.exe",
+        signed_publisher: Option.None,
+    })
+    let findings = audit_autostarts(entries.view_of())
+    assert findings.len() == 3u64
+    assert findings[0u64].rule_id == "AUTO-IFEO-HIJACK"
+    assert findings[1u64].rule_id == "AUTO-LOLBIN"
+    assert findings[2u64].rule_id == "AUTO-MASQUERADE"
+    assert kind_name(PersistenceKind.Ifeo) == "ifeo"
+}
+
+test "parse_reg_run_output extracts REG_SZ and REG_EXPAND_SZ entries" {
+    let out = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\n    MyApp    REG_SZ    C:\\Program Files\\MyApp\\app.exe\n    TempRun    REG_EXPAND_SZ    %TEMP%\\runner.exe\n"
+    let entries = parse_reg_run_output("HKCU\\...\\Run", PersistenceKind.RegistryRun, out)
+    assert entries.len() == 2u64
+    assert entries[0u64].name == "MyApp"
+    assert entries[1u64].name == "TempRun"
+}
+
+test "fuzz parse_reg_run_output and audit_autostarts" (seed: u64, mut random: std.Tape) {
+    let n = random.pick(96u64)
+    let buf = std.bytes.Bytes.with_capacity(n)
+    for _i in 0u64..n {
+        buf.push_byte((32u64 + random.pick(95u64)).to_u8())
+    }
+    let s = buf.to_str() ?? ""
+    let entries = parse_reg_run_output("test", PersistenceKind.RegistryRun, s)
+    let _f = audit_autostarts(entries.view_of())
+    assert entries.len() <= 96u64
+}

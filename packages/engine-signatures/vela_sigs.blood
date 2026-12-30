@@ -263,3 +263,122 @@ pub fn scan_bytes(data: [u8], db: SignatureDb) -> Vec<vela_core.Detection> {
     }
     hits
 }
+
+priv fn is_ascii_hex_str(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for i in 0u64..s.len() {
+        if hex_nibble(s.byte(i)).is_none() {
+            return false
+        }
+    }
+    true
+}
+
+/// Converts an unspaced ClamAV hex signature (e.g. `"4d5a??5045"`) into a spaced
+/// pattern string (`"4d 5a ?? 50 45"`). Returns `.None` if it uses unsupported
+/// ClamAV operators (jumps `{n-m}`, alternations `(a|b)`, odd length, etc.).
+priv fn parse_clamav_hex(raw: str) -> Option<Vec<PatternByte>> {
+    let s = raw.trim()
+    if s.is_empty() || (s.len() % 2u64) != 0u64 {
+        return Option.None
+    }
+    let out = Vec.with_capacity<PatternByte>(s.len() / 2u64)
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b0 = s.byte(i)
+        let b1 = s.byte(i + 1u64)
+        if b0 == 63u8 && b1 == 63u8 {
+            out.push(PatternByte { value: 0u8, is_wild: true })
+        } else {
+            let hi = hex_nibble(b0)
+            let lo = hex_nibble(b1)
+            match (hi, lo) {
+                (Option.Some(h), Option.Some(l)) => {
+                    out.push(PatternByte { value: (h << 4u8) | l, is_wild: false })
+                }
+                _ => { return Option.None }
+            }
+        }
+        i = i + 2u64
+    }
+    if out.is_empty() {
+        return Option.None
+    }
+    Option.Some(move out)
+}
+
+/// Imports ClamAV `.hsb` SHA-256 lines (`HashString:FileSize:MalwareName[:MinFL]`).
+/// Ignores blank lines, comments (`#`), and non-SHA-256 digests (e.g. MD5/SHA-1).
+/// Returns the number of rules loaded.
+pub fn load_clamav_hsb(mut db: SignatureDb, text: str) -> u64 {
+    let loaded: u64 = 0u64
+    let lines = text.lines()
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") {
+            continue
+        }
+        let parts = trimmed.split(":")
+        if parts.len() < 3u64 {
+            continue
+        }
+        let digest = parts[0u64].trim()
+        let name = parts[2u64].trim()
+        if digest.len() != 64u64 || name.is_empty() || !is_ascii_hex_str(digest) {
+            continue
+        }
+        add_hash_rule(mut db, digest, HashRule {
+            rule_id: "CLAMAV-HSB",
+            name: name.clone(),
+            category: vela_core.ThreatCategory.Malware,
+            severity: vela_core.Severity.High,
+            score: 85u32,
+            reason: "matched ClamAV SHA-256 second-opinion signature",
+        })
+        loaded = loaded + 1u64
+    }
+    loaded
+}
+
+/// Imports ClamAV `.ndb` hex/wildcard lines (`MalwareName:TargetType:Offset:HexSignature`).
+/// Skips blank/comment lines and unsupported regex/jump operators safely.
+/// Returns the number of rules loaded.
+pub fn load_clamav_ndb(mut db: SignatureDb, text: str) -> u64 {
+    let loaded: u64 = 0u64
+    let lines = text.lines()
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") {
+            continue
+        }
+        let parts = trimmed.split(":")
+        if parts.len() < 4u64 {
+            continue
+        }
+        let name = parts[0u64].trim()
+        let hex_sig = parts[3u64].trim()
+        if name.is_empty() || hex_sig.is_empty() {
+            continue
+        }
+        let pat_opt = parse_clamav_hex(hex_sig)
+        match pat_opt {
+            Option.Some(pat) => {
+                add_pattern_rule(mut db, PatternRule {
+                    rule_id: "CLAMAV-NDB",
+                    name: name.clone(),
+                    category: vela_core.ThreatCategory.Malware,
+                    severity: vela_core.Severity.High,
+                    score: 85u32,
+                    reason: "matched ClamAV hex-wildcard second-opinion signature",
+                    pattern: move pat,
+                    max_offset: 0u64,
+                })
+                loaded = loaded + 1u64
+            }
+            Option.None => {}
+        }
+    }
+    loaded
+}

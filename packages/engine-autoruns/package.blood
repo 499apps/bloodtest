@@ -1,0 +1,11 @@
+/// Pure-Blood persistence & autostart auditor (Sysinternals Autoruns parity).
+/// Flags IFEO hijacks, AppInit_DLLs, LOLBin persistence, Temp drop zones, and masquerades.
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "vela_autoruns"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "vela_core" }
+    ]
+}

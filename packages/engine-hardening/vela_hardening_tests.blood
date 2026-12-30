@@ -1,0 +1,52 @@
+namespace vela_hardening
+
+test "fully hardened snapshot scores 100 grade A" {
+    let snap = OsPostureSnapshot {
+        firewall_private_on: Option.Some(true),
+        firewall_public_on: Option.Some(true),
+        uac_enabled: Option.Some(true),
+        realtime_av_on: Option.Some(true),
+        smbv1_disabled: Option.Some(true),
+        rdp_disabled: Option.Some(true),
+        rdp_nla_required: Option.Some(true),
+        wdigest_disabled: Option.Some(true),
+        autorun_disabled: Option.Some(true),
+        llmnr_disabled: Option.Some(true),
+        powershell_scriptblock_log: Option.Some(true),
+        secure_boot_on: Option.Some(true),
+    }
+    let rep = evaluate_posture(snap, HardeningProfile.Strict)
+    assert rep.score == 100u32
+    assert rep.grade == "A"
+    assert rep.passed == 12u32
+    assert rep.failed == 0u32
+}
+
+test "HomeSafe ignores strict-only failures while Strict penalizes them" {
+    let snap = OsPostureSnapshot {
+        firewall_private_on: Option.Some(true),
+        firewall_public_on: Option.Some(true),
+        uac_enabled: Option.Some(true),
+        realtime_av_on: Option.Some(true),
+        smbv1_disabled: Option.Some(true),
+        rdp_disabled: Option.Some(true),
+        rdp_nla_required: Option.Some(true),
+        wdigest_disabled: Option.Some(true),
+        autorun_disabled: Option.Some(true),
+        llmnr_disabled: Option.Some(false),
+        powershell_scriptblock_log: Option.Some(false),
+        secure_boot_on: Option.Some(true),
+    }
+    let home = evaluate_posture(snap, HardeningProfile.HomeSafe)
+    let strict = evaluate_posture(snap, HardeningProfile.Strict)
+    assert home.score == 100u32
+    assert strict.score < 100u32
+    assert profile_name(HardeningProfile.HomeSafe) == "home"
+    assert status_name(CheckStatus.Pass) == "pass"
+}
+
+test "unknown snapshot produces 0 score without false fails" {
+    let rep = evaluate_posture(unknown_snapshot(), HardeningProfile.HomeSafe)
+    assert rep.failed == 0u32
+    assert rep.unknown == 12u32
+}

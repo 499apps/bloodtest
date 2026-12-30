@@ -78,3 +78,30 @@ test "random bytes never trap scanner or entropy" (seed: u64, mut random: std.Ta
     assert e >= 0.0 && e <= 8.0
     let _hits = scan_bytes(buf.view_of(), db)
 }
+
+test "load_clamav_hsb imports SHA-256 and skips invalid lines" {
+    let db = new_db(test_key())
+    let payload = std.bytes.of_str("synthetic-clamav-hsb-sample")
+    let digest = sha256_hex(payload.view_of())
+    let hsb = "# comment line\ndeadbeef:10:Md5.Ignored\n${digest}:27:Win.Test.ClamHSB\nmalformed\n"
+    let loaded = load_clamav_hsb(mut db, hsb)
+    assert loaded == 1u64
+
+    let hits = scan_bytes(payload.view_of(), db)
+    assert hits.len() == 1u64
+    assert hits[0u64].rule_id == "CLAMAV-HSB"
+    assert hits[0u64].name == "Win.Test.ClamHSB"
+}
+
+test "load_clamav_ndb imports hex wildcards and skips unsupported jumps" {
+    let db = new_db(test_key())
+    let ndb = "# comment\nWin.Test.SkipJump:0:*:4d5a{2-8}5045\nWin.Test.ClamNDB:0:*:5645??415348\nbad:line\n"
+    let loaded = load_clamav_ndb(mut db, ndb)
+    assert loaded == 1u64
+
+    let sample = std.bytes.of_str("prefix VELASH suffix")
+    let hits = scan_bytes(sample.view_of(), db)
+    assert hits.len() == 1u64
+    assert hits[0u64].rule_id == "CLAMAV-NDB"
+    assert hits[0u64].name == "Win.Test.ClamNDB"
+}

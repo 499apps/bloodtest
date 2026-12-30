@@ -1,0 +1,248 @@
+namespace vela_autoruns
+
+/// Persistence mechanism where an autostart entry was discovered.
+@derive(Copy, Eq, Show)
+pub enum PersistenceKind {
+    RegistryRun,
+    ScheduledTask,
+    Service,
+    Winlogon,
+    Ifeo,
+    AppInit,
+    StartupFolder,
+    BrowserExtension,
+    WmiConsumer,
+    LaunchAgent,
+    SystemdUnit,
+    Cron,
+}
+
+/// Stable lowercase identifier for PersistenceKind.
+pub fn kind_name(k: PersistenceKind) -> str {
+    match k {
+        PersistenceKind.RegistryRun => "registry_run",
+        PersistenceKind.ScheduledTask => "scheduled_task",
+        PersistenceKind.Service => "service",
+        PersistenceKind.Winlogon => "winlogon",
+        PersistenceKind.Ifeo => "ifeo",
+        PersistenceKind.AppInit => "appinit",
+        PersistenceKind.StartupFolder => "startup_folder",
+        PersistenceKind.BrowserExtension => "browser_extension",
+        PersistenceKind.WmiConsumer => "wmi_consumer",
+        PersistenceKind.LaunchAgent => "launch_agent",
+        PersistenceKind.SystemdUnit => "systemd_unit",
+        PersistenceKind.Cron => "cron",
+    }
+}
+
+/// One discovered startup / persistence item.
+pub struct AutostartEntry {
+    pub kind: PersistenceKind,
+    pub location: str,
+    pub name: str,
+    pub command: str,
+    pub signed_publisher: Option<str>,
+}
+
+/// Risk finding for a suspicious or high-risk persistence entry.
+pub struct AutostartFinding {
+    pub location: str,
+    pub name: str,
+    pub command: str,
+    pub severity: vela_core.Severity,
+    pub score: u32,
+    pub rule_id: str,
+    pub reason: str,
+    pub recommendation: str,
+}
+
+priv fn split_reg_value_line(line: str) -> Option<(str, str)> {
+    let trimmed = line.trim()
+    if trimmed.is_empty() || trimmed.starts_with("HKEY_") || trimmed.starts_with("End of search") {
+        return Option.None
+    }
+    let markers = ["    REG_SZ    ", "    REG_EXPAND_SZ    ", "    REG_MULTI_SZ    "]
+    for m in markers {
+        let idx_opt: Option<u64> = try {
+            Option.Some(trimmed.find(m)?)
+        } catch {
+            std.NotFound => { Option.None }
+        }
+        match idx_opt {
+            Option.Some(idx) => {
+                let name = trimmed[0u64..idx].trim().clone()
+                let cmd = trimmed[idx + m.len()..trimmed.len()].trim().clone()
+                if !name.is_empty() && !cmd.is_empty() {
+                    return Option.Some((name, cmd))
+                }
+            }
+            Option.None => {}
+        }
+    }
+    Option.None
+}
+
+/// Parses Windows `reg.exe query <key>` output lines into AutostartEntry items.
+pub fn parse_reg_run_output(location: str, kind: PersistenceKind, text: str) -> Vec<AutostartEntry> {
+    let out = Vec.new<AutostartEntry>()
+    for line in text.lines() {
+        match split_reg_value_line(line) {
+            Option.Some((name, cmd)) => {
+                out.push(AutostartEntry {
+                    kind,
+                    location: location.clone(),
+                    name,
+                    command: cmd,
+                    signed_publisher: Option.None,
+                })
+            }
+            Option.None => {}
+        }
+    }
+    out
+}
+
+priv fn matches_exact_exe_name(cmd_lower: str, exe_name: str) -> bool {
+    let n = exe_name.len()
+    if cmd_lower.len() < n {
+        return false
+    }
+    let from: u64 = 0u64
+    while from + n <= cmd_lower.len() {
+        let hit_opt: Option<u64> = try {
+            Option.Some(cmd_lower.find_from(exe_name, from)?)
+        } catch {
+            std.NotFound => { Option.None }
+        }
+        let Option.Some(idx) = hit_opt else { break }
+        let left_ok = if idx == 0u64 {
+            true
+        } else {
+            let lb = cmd_lower.byte(idx - 1u64)
+            lb == 92u8 || lb == 47u8 || lb == 32u8 || lb == 34u8
+        }
+        let right_idx = idx + n
+        let right_ok = if right_idx >= cmd_lower.len() {
+            true
+        } else {
+            let rb = cmd_lower.byte(right_idx)
+            rb == 32u8 || rb == 34u8 || rb == 9u8
+        }
+        if left_ok && right_ok {
+            return true
+        }
+        from = idx + 1u64
+    }
+    false
+}
+
+priv fn is_system_binary_masquerade(cmd_lower: str) -> bool {
+    let names = ["svchost.exe", "lsass.exe", "csrss.exe", "wininit.exe", "services.exe"]
+    for sys_name in names {
+        if matches_exact_exe_name(cmd_lower, sys_name) {
+            let in_sys32 = cmd_lower.contains("\\windows\\system32\\")
+                || cmd_lower.contains("\\windows\\syswow64\\")
+                || cmd_lower.contains("%systemroot%\\system32\\")
+                || cmd_lower.contains("%windir%\\system32\\")
+            if !in_sys32 {
+                return true
+            }
+        }
+    }
+    cmd_lower.contains("svch0st") || cmd_lower.contains("lsas5")
+}
+
+priv fn is_untrusted_drop_zone(cmd_lower: str) -> bool {
+    cmd_lower.contains("\\appdata\\local\\temp\\")
+        || cmd_lower.contains("\\windows\\temp\\")
+        || cmd_lower.contains("\\users\\public\\")
+        || cmd_lower.contains("\\downloads\\")
+        || cmd_lower.starts_with("/tmp/")
+        || cmd_lower.contains(" /tmp/")
+}
+
+priv fn is_lolbin_abuse(cmd_lower: str) -> bool {
+    let ps_encoded = (cmd_lower.contains("powershell") || cmd_lower.contains("pwsh"))
+        && (cmd_lower.contains("-enc ") || cmd_lower.contains("-encodedcommand") || cmd_lower.contains("frombase64string"))
+    let mshta_net = cmd_lower.contains("mshta") && (cmd_lower.contains("http://") || cmd_lower.contains("https://") || cmd_lower.contains("javascript:"))
+    let rundll_abuse = cmd_lower.contains("rundll32") && (cmd_lower.contains("javascript:") || cmd_lower.contains("http://") || cmd_lower.contains("https://"))
+    let regsvr_net = cmd_lower.contains("regsvr32") && cmd_lower.contains("/i:http")
+    let certutil_dl = cmd_lower.contains("certutil") && cmd_lower.contains("-urlcache")
+    let script_host_temp = (cmd_lower.contains("wscript") || cmd_lower.contains("cscript")) && is_untrusted_drop_zone(cmd_lower)
+    ps_encoded || mshta_net || rundll_abuse || regsvr_net || certutil_dl || script_host_temp
+}
+
+/// Audits persistence entries for high-risk hijack, LOLBin, drop-zone, and masquerade patterns.
+pub fn audit_autostarts(entries: [AutostartEntry]) -> Vec<AutostartFinding> {
+    let findings = Vec.new<AutostartFinding>()
+    for e in entries {
+        let cmd_lower = std.text.ascii_lower_str(e.command)
+        let name_lower = std.text.ascii_lower_str(e.name)
+
+        if e.kind == PersistenceKind.Ifeo && name_lower == "debugger" {
+            findings.push(AutostartFinding {
+                location: e.location.clone(),
+                name: e.name.clone(),
+                command: e.command.clone(),
+                severity: vela_core.Severity.Critical,
+                score: 95u32,
+                rule_id: "AUTO-IFEO-HIJACK",
+                reason: "Image File Execution Options Debugger hijack intercepts target executable launches",
+                recommendation: "Inspect the target binary and remove the IFEO Debugger entry if unauthorized",
+            })
+            continue
+        }
+        if e.kind == PersistenceKind.AppInit && name_lower == "appinit_dlls" && !cmd_lower.trim().is_empty() {
+            findings.push(AutostartFinding {
+                location: e.location.clone(),
+                name: e.name.clone(),
+                command: e.command.clone(),
+                severity: vela_core.Severity.High,
+                score: 80u32,
+                rule_id: "AUTO-APPINIT",
+                reason: "AppInit_DLLs injects code into every user-mode process that loads user32.dll",
+                recommendation: "Verify publisher signature; clear AppInit_DLLs if unexpected",
+            })
+            continue
+        }
+        if is_lolbin_abuse(cmd_lower) {
+            findings.push(AutostartFinding {
+                location: e.location.clone(),
+                name: e.name.clone(),
+                command: e.command.clone(),
+                severity: vela_core.Severity.High,
+                score: 85u32,
+                rule_id: "AUTO-LOLBIN",
+                reason: "Startup entry abuses a built-in scripting/system tool (LOLBin) to fetch or decode payloads",
+                recommendation: "Disable this startup entry and run a full malware scan on referenced files",
+            })
+            continue
+        }
+        if is_system_binary_masquerade(cmd_lower) {
+            findings.push(AutostartFinding {
+                location: e.location.clone(),
+                name: e.name.clone(),
+                command: e.command.clone(),
+                severity: vela_core.Severity.Critical,
+                score: 90u32,
+                rule_id: "AUTO-MASQUERADE",
+                reason: "Startup entry impersonates a core Windows system process outside System32/SysWOW64",
+                recommendation: "Treat as high-risk malware persistence; quarantine the binary immediately",
+            })
+            continue
+        }
+        if is_untrusted_drop_zone(cmd_lower) {
+            findings.push(AutostartFinding {
+                location: e.location.clone(),
+                name: e.name.clone(),
+                command: e.command.clone(),
+                severity: vela_core.Severity.Medium,
+                score: 55u32,
+                rule_id: "AUTO-DROPZONE",
+                reason: "Startup entry launches directly from a Temp, Downloads, or Public folder",
+                recommendation: "Confirm you intentionally installed this software; otherwise remove the entry",
+            })
+        }
+    }
+    findings
+}
