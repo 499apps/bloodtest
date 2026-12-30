@@ -633,6 +633,30 @@ priv fn format_ports_output(ports: [bt_exposure.ListeningPort], findings: [bt_ex
             out.push_str(json_escape(f.fix_hint))
             out.push_str("\"}")
         }
+        out.push_str("],\"ports\":[")
+        for i in 0u64..ports.len() {
+            if i > 0u64 { out.push_str(",") }
+            let p = ports[i]
+            let is_risky = for j in 0u64..findings.len() {
+                let f = findings[j]
+                if f.port == p.port && f.proto == p.proto && f.bind_addr == p.bind_addr {
+                    break true
+                }
+            } else { false }
+            out.push_str("{\"proto\":\"")
+            out.push_str(json_escape(p.proto))
+            out.push_str("\",\"bind\":\"")
+            out.push_str(json_escape(p.bind_addr))
+            out.push_str("\",\"port\":")
+            out.push_u64(p.port.to_u64())
+            out.push_str(",\"pid\":")
+            out.push_u64(p.pid.to_u64())
+            out.push_str(",\"scope\":\"")
+            out.push_str(bt_exposure.scope_name(p.scope))
+            out.push_str("\",\"risky\":")
+            out.push_str(if is_risky { "true" } else { "false" })
+            out.push_str("}")
+        }
         out.push_str("]}\n")
     } else {
         out.push_str("Open Port & LAN Exposure Audit (listening=${ports.len()}, risky=${findings.len()})\n")
@@ -684,9 +708,13 @@ priv fn format_hardening_output(rep: bt_hardening.HardeningReport, as_json: bool
             out.push_str(json_escape(c.title))
             out.push_str("\",\"status\":\"")
             out.push_str(bt_hardening.status_name(c.status))
+            out.push_str("\",\"severity\":\"")
+            out.push_str(bt_core.severity_name(c.severity))
             out.push_str("\",\"home_safe\":")
             out.push_str(if c.home_safe_fix { "true" } else { "false" })
-            out.push_str(",\"fix\":\"")
+            out.push_str(",\"explanation\":\"")
+            out.push_str(json_escape(c.explanation))
+            out.push_str("\",\"fix\":\"")
             out.push_str(json_escape(c.fix_hint))
             out.push_str("\"}")
         }
@@ -740,7 +768,31 @@ priv fn format_autoruns_output(entries: [bt_autoruns.AutostartEntry], findings: 
             out.push_str(bt_core.severity_name(f.severity))
             out.push_str("\",\"reason\":\"")
             out.push_str(json_escape(f.reason))
+            out.push_str("\",\"recommendation\":\"")
+            out.push_str(json_escape(f.recommendation))
             out.push_str("\"}")
+        }
+        out.push_str("],\"entries\":[")
+        for i in 0u64..entries.len() {
+            if i > 0u64 { out.push_str(",") }
+            let e = entries[i]
+            let is_flagged = for j in 0u64..findings.len() {
+                let f = findings[j]
+                if f.name == e.name && f.location == e.location {
+                    break true
+                }
+            } else { false }
+            out.push_str("{\"kind\":\"")
+            out.push_str(bt_autoruns.kind_name(e.kind))
+            out.push_str("\",\"location\":\"")
+            out.push_str(json_escape(e.location))
+            out.push_str("\",\"name\":\"")
+            out.push_str(json_escape(e.name))
+            out.push_str("\",\"command\":\"")
+            out.push_str(json_escape(e.command))
+            out.push_str("\",\"flagged\":")
+            out.push_str(if is_flagged { "true" } else { "false" })
+            out.push_str("}")
         }
         out.push_str("]}\n")
     } else {
@@ -783,11 +835,37 @@ priv fn format_vulns_output(items: [bt_vuln.InstalledItem], findings: [bt_vuln.V
             out.push_str(json_escape(f.fixed_version))
             out.push_str("\",\"kev\":")
             out.push_str(if f.cisa_kev { "true" } else { "false" })
+            out.push_str(",\"cvss_x10\":")
+            out.push_u64(f.cvss_x10.to_u64())
             out.push_str(",\"severity\":\"")
             out.push_str(bt_core.severity_name(f.severity))
+            out.push_str("\",\"summary\":\"")
+            out.push_str(json_escape(f.summary))
             out.push_str("\",\"fix\":\"")
             out.push_str(json_escape(f.fix_hint))
             out.push_str("\"}")
+        }
+        out.push_str("],\"items\":[")
+        for i in 0u64..items.len() {
+            if i > 0u64 { out.push_str(",") }
+            let it = items[i]
+            let is_vuln = for j in 0u64..findings.len() {
+                let f = findings[j]
+                if f.item_name == it.name && f.installed_version == it.version {
+                    break true
+                }
+            } else { false }
+            out.push_str("{\"name\":\"")
+            out.push_str(json_escape(it.name))
+            out.push_str("\",\"version\":\"")
+            out.push_str(json_escape(it.version))
+            out.push_str("\",\"ecosystem\":\"")
+            out.push_str(bt_vuln.ecosystem_name(it.ecosystem))
+            out.push_str("\",\"source\":\"")
+            out.push_str(json_escape(it.source))
+            out.push_str("\",\"vulnerable\":")
+            out.push_str(if is_vuln { "true" } else { "false" })
+            out.push_str("}")
         }
         out.push_str("]}\n")
     } else {
@@ -992,7 +1070,7 @@ priv fn build_adw_json() -> str needs { std.sys.Fs, std.sys.Process } {
     for i in 0u64..findings.len() {
         if i > 0u64 { out.push_str(",") }
         let f = findings[i]
-        out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"location\":\"${json_escape(f.location)}\",\"name\":\"${json_escape(f.name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\"}")
+        out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"category\":\"${bt_core.category_name(f.category)}\",\"location\":\"${json_escape(f.location)}\",\"name\":\"${json_escape(f.name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\",\"fix\":\"${json_escape(f.fix_hint)}\"}")
     }
     out.push_str("]}\n")
     out.to_str() ?? "{}"
@@ -1033,6 +1111,13 @@ priv fn build_rootkit_json() -> str needs { std.sys.Process } {
         let f = findings[i]
         out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"target\":\"${json_escape(f.target)}\",\"reason\":\"${json_escape(f.reason)}\"}")
     }
+    out.push_str("],\"drivers\":[")
+    for i in 0u64..driver_paths.len() {
+        if i > 0u64 { out.push_str(",") }
+        out.push_str("\"")
+        out.push_str(json_escape(driver_paths[i]))
+        out.push_str("\"")
+    }
     out.push_str("]}\n")
     out.to_str() ?? "{}"
 }
@@ -1046,7 +1131,7 @@ priv fn build_quarantine_json(vault_dir: str) -> str needs { std.sys.Fs } {
     for i in 0u64..recs.len() {
         if i > 0u64 { out.push_str(",") }
         let r = recs[i]
-        out.push_str("{\"id\":\"${json_escape(r.id)}\",\"original_path\":\"${json_escape(r.original_path)}\",\"threat\":\"${json_escape(r.threat_name)}\",\"status\":\"${bt_quarantine.status_name(r.status)}\",\"size\":${r.size}}")
+        out.push_str("{\"id\":\"${json_escape(r.id)}\",\"original_path\":\"${json_escape(r.original_path)}\",\"sha256\":\"${json_escape(r.sha256)}\",\"rule_id\":\"${json_escape(r.rule_id)}\",\"threat\":\"${json_escape(r.threat_name)}\",\"category\":\"${json_escape(r.category)}\",\"severity\":\"${json_escape(r.severity)}\",\"status\":\"${bt_quarantine.status_name(r.status)}\",\"size\":${r.size}}")
     }
     out.push_str("]}\n")
     out.to_str() ?? "{}"
@@ -1118,6 +1203,15 @@ priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str) -> Vec<u8> n
     bt_webui.http_response("404 Not Found", "application/json", "{\"error\":\"not_found\"}")
 }
 
+priv fn send_all(client: std.os.Fd, data: [u8]) -> bool needs { std.sys.Net } {
+    try {
+        std.sys.Net.send(client, data)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
 priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     let addr = std.sys.SocketAddr.V4 {
         ip: std.sys.Ipv4Addr { addr: 0x7f000001u32 },
@@ -1154,12 +1248,7 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str) -> u8 needs 
                 Option.Some(req) => route_ui_request(req, vault_dir),
                 Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
             }
-            let _sent = try {
-                std.sys.Net.send(client, resp.view_of())?
-                true
-            } catch {
-                std.sys.IoError { .. } => false
-            }
+            let _sent = send_all(client, resp.view_of())
             served = served + 1u64
         }
         std.sys.Net.close_quiet(move client)
@@ -1306,7 +1395,7 @@ pub fn main() -> u8 {
                 for i in 0u64..findings.len() {
                     if i > 0u64 { out.push_str(",") }
                     let f = findings[i]
-                    out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"location\":\"${json_escape(f.location)}\",\"name\":\"${json_escape(f.name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\"}")
+                    out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"category\":\"${bt_core.category_name(f.category)}\",\"location\":\"${json_escape(f.location)}\",\"name\":\"${json_escape(f.name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\",\"fix\":\"${json_escape(f.fix_hint)}\"}")
                 }
                 out.push_str("]}\n")
             } else {

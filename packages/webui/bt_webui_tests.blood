@@ -23,6 +23,16 @@ test "http_response includes security headers and dashboard_html has zero extern
 
     let html = dashboard_html()
     assert html.contains("BloodTest")
+    assert html.contains("<dialog id=\"detail-dialog\" closedby=\"any\"")
+    assert html.contains("overscroll-behavior:contain")
+    assert html.contains("command=\"--sort\"")
+    assert html.contains("aria-sort")
+    assert html.contains("role=\"status\"")
+    assert html.contains("type=\"search\"")
+    assert html.contains("kpi-card")
+    assert html.contains("Active Security Findings")
+    assert !html.contains("role=\"dialog\"")
+    assert !html.contains("aria-modal")
     assert !html.contains("cdn.")
     assert !html.contains("googleapis")
 }
