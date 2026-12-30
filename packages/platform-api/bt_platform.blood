@@ -1,4 +1,4 @@
-namespace vela_platform
+namespace bt_platform
 
 /// Snapshot of a running OS process for Threat/Quick/Exploit scans.
 pub struct ProcessInfo {

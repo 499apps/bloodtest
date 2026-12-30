@@ -2,10 +2,10 @@
 /// hex-wildcard pattern scanning, EICAR detection, and Shannon entropy calculator.
 /// Zero capabilities (`caps: []`).
 Package {
-    name: "vela_sigs"
+    name: "bt_sigs"
     src: "."
     caps: []
     deps: [
-        Dep { name: "vela_core" }
+        Dep { name: "bt_core" }
     ]
 }

@@ -1,4 +1,4 @@
-namespace vela_vuln
+namespace bt_vuln
 
 /// Software ecosystem for installed applications and developer dependencies.
 @derive(Copy, Eq, Show)
@@ -125,7 +125,7 @@ pub struct Advisory {
     /// CVSS v3/v4 base score multiplied by 10 (e.g. 98 == 9.8).
     pub cvss_x10: u32,
     pub cisa_kev: bool,
-    pub severity: vela_core.Severity,
+    pub severity: bt_core.Severity,
     pub summary: str,
     pub fix_hint: str,
 }
@@ -146,7 +146,7 @@ pub struct VulnFinding {
     pub fixed_version: str,
     pub cvss_x10: u32,
     pub cisa_kev: bool,
-    pub severity: vela_core.Severity,
+    pub severity: bt_core.Severity,
     pub summary: str,
     pub fix_hint: str,
 }
@@ -222,7 +222,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 128u64, minor: 0u64, patch: 6613u64 },
         cvss_x10: 88u32,
         cisa_kev: true,
-        severity: vela_core.Severity.Critical,
+        severity: bt_core.Severity.Critical,
         summary: "V8 type confusion actively exploited in the wild",
         fix_hint: "Update Google Chrome via Help -> About Google Chrome and relaunch",
     })
@@ -233,7 +233,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 131u64, minor: 0u64, patch: 2u64 },
         cvss_x10: 98u32,
         cisa_kev: true,
-        severity: vela_core.Severity.Critical,
+        severity: bt_core.Severity.Critical,
         summary: "Animation timeline use-after-free actively exploited in the wild",
         fix_hint: "Update Mozilla Firefox via Menu -> Help -> About Firefox",
     })
@@ -244,7 +244,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 24u64, minor: 9u64, patch: 0u64 },
         cvss_x10: 78u32,
         cisa_kev: false,
-        severity: vela_core.Severity.High,
+        severity: bt_core.Severity.High,
         summary: "Zstandard decompression integer underflow allows remote code execution",
         fix_hint: "Upgrade 7-Zip to 24.09 or later from 7-zip.org or winget upgrade 7zip.7zip",
     })
@@ -255,7 +255,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 6u64, minor: 23u64, patch: 0u64 },
         cvss_x10: 78u32,
         cisa_kev: true,
-        severity: vela_core.Severity.Critical,
+        severity: bt_core.Severity.Critical,
         summary: "Archive spoofing flaw allows code execution when opening crafted ZIP files",
         fix_hint: "Upgrade WinRAR to 6.23+ (latest 7.x recommended)",
     })
@@ -266,7 +266,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 3u64, minor: 0u64, patch: 20u64 },
         cvss_x10: 78u32,
         cisa_kev: false,
-        severity: vela_core.Severity.High,
+        severity: bt_core.Severity.High,
         summary: "Out-of-bounds read/write in media demuxer when opening crafted files",
         fix_hint: "Update VLC Media Player to 3.0.20+ via Help -> Check for Updates",
     })
@@ -277,7 +277,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 24u64, minor: 2u64, patch: 20687u64 },
         cvss_x10: 86u32,
         cisa_kev: false,
-        severity: vela_core.Severity.High,
+        severity: bt_core.Severity.High,
         summary: "Use-after-free vulnerability in PDF parsing allows arbitrary code execution",
         fix_hint: "Update Adobe Acrobat/Reader via Help -> Check for Updates",
     })
@@ -288,7 +288,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 3u64, minor: 0u64, patch: 7u64 },
         cvss_x10: 75u32,
         cisa_kev: false,
-        severity: vela_core.Severity.High,
+        severity: bt_core.Severity.High,
         summary: "X.509 email address buffer overflow during certificate verification",
         fix_hint: "Upgrade OpenSSL to 3.0.7+ (or latest LTS release)",
     })
@@ -299,7 +299,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 4u64, minor: 20u64, patch: 0u64 },
         cvss_x10: 54u32,
         cisa_kev: false,
-        severity: vela_core.Severity.Medium,
+        severity: bt_core.Severity.Medium,
         summary: "Cross-site scripting risk via untrusted input passed to res.redirect()",
         fix_hint: "Upgrade npm package express to >= 4.20.0",
     })
@@ -310,7 +310,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 41u64, minor: 0u64, patch: 6u64 },
         cvss_x10: 75u32,
         cisa_kev: false,
-        severity: vela_core.Severity.High,
+        severity: bt_core.Severity.High,
         summary: "NULL pointer dereference loading crafted PKCS7 certificates",
         fix_hint: "Upgrade Python package cryptography to >= 41.0.6",
     })
@@ -321,7 +321,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fixed_before: SemVer { major: 0u64, minor: 3u64, patch: 17u64 },
         cvss_x10: 75u32,
         cisa_kev: false,
-        severity: vela_core.Severity.High,
+        severity: bt_core.Severity.High,
         summary: "HTTP/2 stream reset denial-of-service in h2 crate",
         fix_hint: "Upgrade Rust crate h2 to >= 0.3.17",
     })

@@ -1,4 +1,4 @@
-namespace vela_hardening
+namespace bt_hardening
 
 /// Hardening policy profile tailored for home PCs vs. strict/enterprise baselines.
 @derive(Copy, Eq, Show)
@@ -56,7 +56,7 @@ pub struct HardeningCheck {
     pub benchmark_ref: str,
     pub title: str,
     pub status: CheckStatus,
-    pub severity: vela_core.Severity,
+    pub severity: bt_core.Severity,
     pub weight: u32,
     pub home_safe_fix: bool,
     pub explanation: str,
@@ -104,7 +104,7 @@ priv fn push_check(
     benchmark_ref: str,
     title: str,
     value: Option<bool>,
-    severity: vela_core.Severity,
+    severity: bt_core.Severity,
     weight: u32,
     home_safe_fix: bool,
     explanation: str,
@@ -128,19 +128,19 @@ priv fn push_check(
 /// without penalizing the home PC score.
 pub fn evaluate_posture(snap: OsPostureSnapshot, profile: HardeningProfile) -> HardeningReport {
     let checks = Vec.new<HardeningCheck>()
-    push_check(mut checks, "WIN-FW-PRIV", "CIS-9.2.1", "Windows Firewall (Private Network)", snap.firewall_private_on, vela_core.Severity.Critical, 15u32, true, "Blocks unsolicited inbound connections on your home network", "Windows Security -> Firewall & network protection -> Private network -> On")
-    push_check(mut checks, "WIN-FW-PUB", "CIS-9.3.1", "Windows Firewall (Public Wi-Fi)", snap.firewall_public_on, vela_core.Severity.Critical, 15u32, true, "Protects your PC from other devices on coffee-shop, hotel, or public Wi-Fi", "Windows Security -> Firewall & network protection -> Public network -> On")
-    push_check(mut checks, "WIN-UAC", "CIS-2.3.17.1", "User Account Control (UAC)", snap.uac_enabled, vela_core.Severity.Critical, 15u32, true, "Prevents silent malware from making administrator-level changes", "Control Panel -> User Accounts -> Change User Account Control settings -> Default or higher")
-    push_check(mut checks, "WIN-AV-RT", "CIS-18.10.43", "Real-Time Antivirus Protection", snap.realtime_av_on, vela_core.Severity.Critical, 15u32, true, "Intercepts malware before it executes on disk or in memory", "Windows Security -> Virus & threat protection -> Real-time protection -> On")
-    push_check(mut checks, "WIN-SMBV1", "CIS-18.4.1", "Legacy SMBv1 Disabled", snap.smbv1_disabled, vela_core.Severity.High, 10u32, true, "SMBv1 is exploited by worms like WannaCry and is not needed on modern Windows", "Turn off 'SMB 1.0/CIFS File Sharing Support' in Windows Features")
-    push_check(mut checks, "WIN-RDP-OFF", "CIS-18.10.57", "Remote Desktop (RDP) Disabled", snap.rdp_disabled, vela_core.Severity.High, 8u32, true, "RDP is one of the most common entry points for ransomware attacks", "Settings -> System -> Remote Desktop -> Off (unless you actively need it)")
-    push_check(mut checks, "WIN-RDP-NLA", "CIS-18.10.57.3.9", "RDP Network Level Authentication", snap.rdp_nla_required, vela_core.Severity.High, 7u32, true, "Requires sign-in before creating a full Remote Desktop session", "Settings -> System -> Remote Desktop -> Require devices to use NLA -> On")
-    push_check(mut checks, "WIN-WDIGEST", "CIS-18.4.5", "WDigest Plaintext Credentials Disabled", snap.wdigest_disabled, vela_core.Severity.High, 7u32, true, "Stops Windows from caching passwords in readable memory (prevents Mimikatz theft)", "Set HKLM\\...\\WDigest UseLogonCredential = 0")
-    push_check(mut checks, "WIN-AUTORUN", "CIS-18.10.5", "USB/Removable AutoRun Disabled", snap.autorun_disabled, vela_core.Severity.Medium, 5u32, true, "Prevents infected USB drives from launching malware automatically", "Settings -> Bluetooth & devices -> AutoPlay -> Off")
-    push_check(mut checks, "WIN-SECBOOT", "CIS-18.5.1", "UEFI Secure Boot Enabled", snap.secure_boot_on, vela_core.Severity.High, 8u32, true, "Blocks unauthorized rootkits and bootkits from running before Windows starts", "Enable Secure Boot in your PC BIOS/UEFI firmware settings")
+    push_check(mut checks, "WIN-FW-PRIV", "CIS-9.2.1", "Windows Firewall (Private Network)", snap.firewall_private_on, bt_core.Severity.Critical, 15u32, true, "Blocks unsolicited inbound connections on your home network", "Windows Security -> Firewall & network protection -> Private network -> On")
+    push_check(mut checks, "WIN-FW-PUB", "CIS-9.3.1", "Windows Firewall (Public Wi-Fi)", snap.firewall_public_on, bt_core.Severity.Critical, 15u32, true, "Protects your PC from other devices on coffee-shop, hotel, or public Wi-Fi", "Windows Security -> Firewall & network protection -> Public network -> On")
+    push_check(mut checks, "WIN-UAC", "CIS-2.3.17.1", "User Account Control (UAC)", snap.uac_enabled, bt_core.Severity.Critical, 15u32, true, "Prevents silent malware from making administrator-level changes", "Control Panel -> User Accounts -> Change User Account Control settings -> Default or higher")
+    push_check(mut checks, "WIN-AV-RT", "CIS-18.10.43", "Real-Time Antivirus Protection", snap.realtime_av_on, bt_core.Severity.Critical, 15u32, true, "Intercepts malware before it executes on disk or in memory", "Windows Security -> Virus & threat protection -> Real-time protection -> On")
+    push_check(mut checks, "WIN-SMBV1", "CIS-18.4.1", "Legacy SMBv1 Disabled", snap.smbv1_disabled, bt_core.Severity.High, 10u32, true, "SMBv1 is exploited by worms like WannaCry and is not needed on modern Windows", "Turn off 'SMB 1.0/CIFS File Sharing Support' in Windows Features")
+    push_check(mut checks, "WIN-RDP-OFF", "CIS-18.10.57", "Remote Desktop (RDP) Disabled", snap.rdp_disabled, bt_core.Severity.High, 8u32, true, "RDP is one of the most common entry points for ransomware attacks", "Settings -> System -> Remote Desktop -> Off (unless you actively need it)")
+    push_check(mut checks, "WIN-RDP-NLA", "CIS-18.10.57.3.9", "RDP Network Level Authentication", snap.rdp_nla_required, bt_core.Severity.High, 7u32, true, "Requires sign-in before creating a full Remote Desktop session", "Settings -> System -> Remote Desktop -> Require devices to use NLA -> On")
+    push_check(mut checks, "WIN-WDIGEST", "CIS-18.4.5", "WDigest Plaintext Credentials Disabled", snap.wdigest_disabled, bt_core.Severity.High, 7u32, true, "Stops Windows from caching passwords in readable memory (prevents Mimikatz theft)", "Set HKLM\\...\\WDigest UseLogonCredential = 0")
+    push_check(mut checks, "WIN-AUTORUN", "CIS-18.10.5", "USB/Removable AutoRun Disabled", snap.autorun_disabled, bt_core.Severity.Medium, 5u32, true, "Prevents infected USB drives from launching malware automatically", "Settings -> Bluetooth & devices -> AutoPlay -> Off")
+    push_check(mut checks, "WIN-SECBOOT", "CIS-18.5.1", "UEFI Secure Boot Enabled", snap.secure_boot_on, bt_core.Severity.High, 8u32, true, "Blocks unauthorized rootkits and bootkits from running before Windows starts", "Enable Secure Boot in your PC BIOS/UEFI firmware settings")
     // Strict / enterprise-only checks (may disrupt home discovery or require admin audit policy).
-    push_check(mut checks, "WIN-LLMNR", "CIS-18.6.4.2", "LLMNR Multicast Name Resolution Disabled", snap.llmnr_disabled, vela_core.Severity.Medium, 5u32, false, "Prevents local-network credential relay attacks (may affect legacy LAN name lookup)", "Group Policy -> DNS Client -> Turn off multicast name resolution -> Enabled")
-    push_check(mut checks, "WIN-PS-LOG", "CIS-18.10.88", "PowerShell Script Block Logging", snap.powershell_scriptblock_log, vela_core.Severity.Low, 4u32, false, "Records deobfuscated PowerShell commands for forensic incident investigation", "Group Policy -> Windows PowerShell -> Turn on PowerShell Script Block Logging -> Enabled")
+    push_check(mut checks, "WIN-LLMNR", "CIS-18.6.4.2", "LLMNR Multicast Name Resolution Disabled", snap.llmnr_disabled, bt_core.Severity.Medium, 5u32, false, "Prevents local-network credential relay attacks (may affect legacy LAN name lookup)", "Group Policy -> DNS Client -> Turn off multicast name resolution -> Enabled")
+    push_check(mut checks, "WIN-PS-LOG", "CIS-18.10.88", "PowerShell Script Block Logging", snap.powershell_scriptblock_log, bt_core.Severity.Low, 4u32, false, "Records deobfuscated PowerShell commands for forensic incident investigation", "Group Policy -> Windows PowerShell -> Turn on PowerShell Script Block Logging -> Enabled")
 
     let earned: u32 = 0u32
     let possible: u32 = 0u32

@@ -69,7 +69,7 @@ jobs:
           blood check
           blood lint
           blood test --all-reaching
-          blood build vela_cli.main -o target/vela-shield
+          blood build bt_cli.main -o target/bloodtest
 
       - name: Load, check, lint, test, and build CLI (Windows)
         if: runner.os == 'Windows'
@@ -80,7 +80,7 @@ jobs:
           blood check
           blood lint
           blood test --all-reaching
-          $stageExe = Join-Path $env:TEMP "vela-shield.exe"
-          blood build vela_cli.main -o $stageExe
-          Copy-Item -Force $stageExe target\vela-shield.exe
+          $stageExe = Join-Path $env:TEMP "bloodtest.exe"
+          blood build bt_cli.main -o $stageExe
+          Copy-Item -Force $stageExe target\bloodtest.exe
           Remove-Item -Force $stageExe -ErrorAction SilentlyContinue

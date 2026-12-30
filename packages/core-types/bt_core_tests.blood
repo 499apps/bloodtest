@@ -1,4 +1,4 @@
-namespace vela_core
+namespace bt_core
 
 test "severity ordering and names" {
     assert severity_rank(Severity.Info) < severity_rank(Severity.Low)

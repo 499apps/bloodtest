@@ -1,4 +1,4 @@
-namespace vela_hardening
+namespace bt_hardening
 
 test "fully hardened snapshot scores 100 grade A" {
     let snap = OsPostureSnapshot {

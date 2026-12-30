@@ -1,4 +1,4 @@
-namespace vela_inspect
+namespace bt_inspect
 
 /// Detected container or executable format based on magic bytes.
 @derive(Copy, Eq, Show)
@@ -125,14 +125,14 @@ priv fn contains_ascii_ci(haystack_lower: str, needle_lower: str) -> bool {
 }
 
 /// Bounds-checked static heuristic analysis for PE32/PE32+ binaries.
-priv fn inspect_pe(data: [u8], mut hits: Vec<vela_core.Detection>) {
+priv fn inspect_pe(data: [u8], mut hits: Vec<bt_core.Detection>) {
     let pe_off_opt = read_u32_le(data, 0x3cu64)
     let Option.Some(pe_off_u32) = pe_off_opt else {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "HEUR-PE-TRUNC",
             name: "Heuristic.PE.TruncatedHeader",
-            category: vela_core.ThreatCategory.Malware,
-            severity: vela_core.Severity.Low,
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.Low,
             score: 20u32,
             reason: "PE header missing e_lfanew offset",
         })
@@ -140,11 +140,11 @@ priv fn inspect_pe(data: [u8], mut hits: Vec<vela_core.Detection>) {
     }
     let pe_off = pe_off_u32.to_u64()
     if pe_off > data.len() || data.len() - pe_off < 24u64 {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "HEUR-PE-OOB",
             name: "Heuristic.PE.CorruptOffset",
-            category: vela_core.ThreatCategory.Malware,
-            severity: vela_core.Severity.Medium,
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.Medium,
             score: 40u32,
             reason: "PE e_lfanew points outside file bounds",
         })
@@ -153,11 +153,11 @@ priv fn inspect_pe(data: [u8], mut hits: Vec<vela_core.Detection>) {
     let num_sections = read_u16_le(data, pe_off + 6u64) ?? 0u16
     let opt_hdr_size = read_u16_le(data, pe_off + 20u64) ?? 0u16
     if num_sections == 0u16 || num_sections > 96u16 {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "HEUR-PE-SECCNT",
             name: "Heuristic.PE.AnomalousSectionCount",
-            category: vela_core.ThreatCategory.Malware,
-            severity: vela_core.Severity.Medium,
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.Medium,
             score: 35u32,
             reason: "PE section count is zero or unusually high",
         })
@@ -171,11 +171,11 @@ priv fn inspect_pe(data: [u8], mut hits: Vec<vela_core.Detection>) {
     for i in 0u64..max_secs {
         let entry = sec_table + i * 40u64
         if entry > data.len() || data.len() - entry < 40u64 {
-            hits.push(vela_core.Detection {
+            hits.push(bt_core.Detection {
                 rule_id: "HEUR-PE-SECTRUNC",
                 name: "Heuristic.PE.TruncatedSectionTable",
-                category: vela_core.ThreatCategory.Malware,
-                severity: vela_core.Severity.Low,
+                category: bt_core.ThreatCategory.Malware,
+                severity: bt_core.Severity.Low,
                 score: 20u32,
                 reason: "PE section table truncated before declared count",
             })
@@ -186,25 +186,25 @@ priv fn inspect_pe(data: [u8], mut hits: Vec<vela_core.Detection>) {
         let chars = read_u32_le(data, entry + 36u64) ?? 0u32
         if (chars & rwx_mask) == rwx_mask && !rwx_found {
             rwx_found = true
-            hits.push(vela_core.Detection {
+            hits.push(bt_core.Detection {
                 rule_id: "HEUR-PE-RWX",
                 name: "Heuristic.PE.SectionRWX",
-                category: vela_core.ThreatCategory.Exploit,
-                severity: vela_core.Severity.Medium,
+                category: bt_core.ThreatCategory.Exploit,
+                severity: bt_core.Severity.Medium,
                 score: 40u32,
                 reason: "PE section is simultaneously readable, writable, and executable",
             })
         }
         if raw_size >= 256u64 && raw_ptr <= data.len() && data.len() - raw_ptr >= raw_size && !packed_found {
             let cap = if raw_size > 262144u64 { 262144u64 } else { raw_size }
-            let ent = vela_sigs.shannon_entropy(data[raw_ptr..raw_ptr + cap])
+            let ent = bt_sigs.shannon_entropy(data[raw_ptr..raw_ptr + cap])
             if ent > 7.2 {
                 packed_found = true
-                hits.push(vela_core.Detection {
+                hits.push(bt_core.Detection {
                     rule_id: "HEUR-PE-PACKED",
                     name: "Heuristic.PE.HighEntropySection",
-                    category: vela_core.ThreatCategory.Malware,
-                    severity: vela_core.Severity.Medium,
+                    category: bt_core.ThreatCategory.Malware,
+                    severity: bt_core.Severity.Medium,
                     score: 35u32,
                     reason: "PE section entropy exceeds 7.2 bits/byte (possible packer or cryptor)",
                 })
@@ -214,7 +214,7 @@ priv fn inspect_pe(data: [u8], mut hits: Vec<vela_core.Detection>) {
 }
 
 /// Static heuristic rules for script droppers, living-off-the-land loaders, and VSS tampering.
-priv fn inspect_script_text(data: [u8], mut hits: Vec<vela_core.Detection>) {
+priv fn inspect_script_text(data: [u8], mut hits: Vec<bt_core.Detection>) {
     // Bound text scan to first 256 KiB to keep worst-case latency bounded.
     let cap = if data.len() > 262144u64 { 262144u64 } else { data.len() }
     let text = std.text.from_utf8_lossy(data[0u64..cap])
@@ -224,11 +224,11 @@ priv fn inspect_script_text(data: [u8], mut hits: Vec<vela_core.Detection>) {
         || contains_ascii_ci(lower, "wmic shadowcopy delete")
         || contains_ascii_ci(lower, "wbadmin delete catalog")
     if has_vss_tamper {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "HEUR-RANSOM-VSS",
             name: "Ransom.Behavior.ShadowCopyDelete",
-            category: vela_core.ThreatCategory.Ransomware,
-            severity: vela_core.Severity.Critical,
+            category: bt_core.ThreatCategory.Ransomware,
+            severity: bt_core.Severity.Critical,
             score: 90u32,
             reason: "script attempts to delete Windows volume shadow copies",
         })
@@ -238,22 +238,22 @@ priv fn inspect_script_text(data: [u8], mut hits: Vec<vela_core.Detection>) {
         && (contains_ascii_ci(lower, "-enc ") || contains_ascii_ci(lower, "-encodedcommand")
             || contains_ascii_ci(lower, "frombase64string"))
     if has_ps_b64 {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "HEUR-SCRIPT-PSENC",
             name: "Trojan.Dropper.EncodedPowerShell",
-            category: vela_core.ThreatCategory.Malware,
-            severity: vela_core.Severity.High,
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
             score: 70u32,
             reason: "obfuscated or Base64-encoded PowerShell execution pattern",
         })
     }
 
     if contains_ascii_ci(lower, "invoke-expression") && contains_ascii_ci(lower, "downloadstring") {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "HEUR-SCRIPT-IEXDL",
             name: "Trojan.Downloader.PowerShellIEX",
-            category: vela_core.ThreatCategory.Malware,
-            severity: vela_core.Severity.High,
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
             score: 75u32,
             reason: "remote download directly piped into Invoke-Expression",
         })
@@ -262,8 +262,8 @@ priv fn inspect_script_text(data: [u8], mut hits: Vec<vela_core.Detection>) {
 
 /// Runs format classification and static heuristic inspection on `data`.
 /// Safe on arbitrary truncated, malformed, or adversarial byte sequences.
-pub fn inspect_bytes(target: str, data: [u8]) -> Vec<vela_core.Detection> {
-    let hits = Vec.new<vela_core.Detection>()
+pub fn inspect_bytes(target: str, data: [u8]) -> Vec<bt_core.Detection> {
+    let hits = Vec.new<bt_core.Detection>()
     if data.is_empty() {
         return hits
     }

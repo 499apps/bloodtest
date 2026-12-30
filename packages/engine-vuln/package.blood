@@ -2,10 +2,10 @@
 /// Parses SemVer, matches installed apps & lockfiles against CVE/CISA KEV advisories.
 /// Zero capabilities (`caps: []`).
 Package {
-    name: "vela_vuln"
+    name: "bt_vuln"
     src: "."
     caps: []
     deps: [
-        Dep { name: "vela_core" }
+        Dep { name: "bt_core" }
     ]
 }

@@ -1,4 +1,4 @@
-# Contributing to Vela Shield
+# Contributing to BloodTest
 
 Thank you for helping build a 100% open-source, zero-telemetry endpoint security suite in Blood.
 
@@ -6,14 +6,14 @@ Thank you for helping build a 100% open-source, zero-telemetry endpoint security
 
 - **Blood `0.0.28`** (matches `toolchain` in `workspace.blood`)
 - **Windows:** Clang 16+, `lld-link.exe` (`winget install LLVM.LLVM`), Visual Studio Build Tools (C++ workload), Windows 10/11 SDK
-  - Note: on Blood `0.0.28`, if your checkout sits on a different drive than `%LOCALAPPDATA%\blood\cache` (e.g., `E:` vs `C:`), build to a same-volume path (`blood build vela_cli.main -o "$env:TEMP\vela-shield.exe"`) and copy to `target\vela-shield.exe`.
+  - Note: on Blood `0.0.28`, if your checkout sits on a different drive than `%LOCALAPPDATA%\blood\cache` (e.g., `E:` vs `C:`), build to a same-volume path (`blood build bt_cli.main -o "$env:TEMP\bloodtest.exe"`) and copy to `target\bloodtest.exe`.
 - **Linux:** glibc 2.27+, Clang 16+
 - **macOS:** macOS 15+ Apple Silicon, Xcode Command Line Tools
 
 Clone with LF line endings and no symlinks on Windows:
 
 ```sh
-git clone -c core.autocrlf=false -c core.eol=lf -c core.symlinks=false https://github.com/499apps/vela-shield.git
+git clone -c core.autocrlf=false -c core.eol=lf -c core.symlinks=false https://github.com/499apps/bloodtest.git
 ```
 
 ## Engineering Rules
@@ -33,6 +33,6 @@ git clone -c core.autocrlf=false -c core.eol=lf -c core.symlinks=false https://g
    blood check
    blood lint
    blood test
-   blood build vela_cli.main -o target/vela-shield
+   blood build bt_cli.main -o target/bloodtest
    ```
 6. **Platform Parity**: Keep CI green across Windows x64, Linux x64, and macOS arm64.

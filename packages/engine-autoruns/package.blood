@@ -2,10 +2,10 @@
 /// Flags IFEO hijacks, AppInit_DLLs, LOLBin persistence, Temp drop zones, and masquerades.
 /// Zero capabilities (`caps: []`).
 Package {
-    name: "vela_autoruns"
+    name: "bt_autoruns"
     src: "."
     caps: []
     deps: [
-        Dep { name: "vela_core" }
+        Dep { name: "bt_core" }
     ]
 }

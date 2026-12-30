@@ -1,7 +1,7 @@
-/// Pure domain types for Vela Shield verdicts, threats, shields, and allow-list policy.
+/// Pure domain types for BloodTest verdicts, threats, shields, and allow-list policy.
 /// Zero capabilities (`caps: []`).
 Package {
-    name: "vela_core"
+    name: "bt_core"
     src: "."
     caps: []
 }

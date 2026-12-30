@@ -1,4 +1,4 @@
-# Vela Shield v1.0 Roadmap
+# BloodTest v1.0 Roadmap
 
 All phases below are in scope for **v1.0** (Windows-first, Linux & macOS CI green from Day 1).
 
@@ -17,11 +17,11 @@ All phases below are in scope for **v1.0** (Windows-first, Linux & macOS CI gree
 
 ### Phase 0: Toolchain, Public Repo & CI Foundation (Done)
 - Local Windows LLVM (`clang` / `lld-link`) + Blood `0.0.28` toolchain.
-- Public `499apps/vela-shield` repo, MIT license, `SECURITY.md`, `CONTRIBUTING.md`, architecture/roadmap docs.
+- Public `499apps/bloodtest` repo, MIT license, `SECURITY.md`, `CONTRIBUTING.md`, architecture/roadmap docs.
 - GitHub Actions CI matrix: `windows-latest`, `ubuntu-latest`, `macos-15`.
 
 ### Phase 1: Core Detection, Second-Opinion ClamAV & Home PC Posture Suite (Active)
-- Done: `vela_core`, `vela_platform`, `vela_sigs` (incl. ClamAV `.hsb`/`.ndb` importer), `vela_inspect`, `vela_web`, `vela_vuln` (CVE/KEV + npm/Cargo/PyPI/Go lockfiles), `vela_exposure` (local port/LAN audit), `vela_hardening` (`HomeSafe`/`Strict` CIS/STIG), `vela_autoruns` (persistence/IFEO/LOLBin/masquerade), `vela_cli` (`health`, `audit-ports`, `audit-hardening`, `audit-autoruns`, `audit-vulns`, `scan`, `check-url`).
+- Done: `bt_core`, `bt_platform`, `bt_sigs` (incl. ClamAV `.hsb`/`.ndb` importer), `bt_inspect`, `bt_web`, `bt_vuln` (CVE/KEV + npm/Cargo/PyPI/Go lockfiles), `bt_exposure` (local port/LAN audit), `bt_hardening` (`HomeSafe`/`Strict` CIS/STIG), `bt_autoruns` (persistence/IFEO/LOLBin/masquerade), `bt_cli` (`health`, `audit-ports`, `audit-hardening`, `audit-autoruns`, `audit-vulns`, `scan`, `check-url`).
 - Next: integrate `pkg/binfmt`, full mmap hash/bloom DB, SIMD Aho-Corasick, YARA-compatible compiler & bytecode VM, archive/PDF/OOXML/script unpackers, pure-Blood GBDT ML scorer (EMBER/BODMAS), and TUF Ed25519 + Merkle `intel-pipeline/` compiling AV + ClamAV + NVD/OSV/KEV + Web feeds with the Clean-Corpus Zero-FP CI Gate.
 
 ### Phase 2: Encrypted Quarantine, Atomic Remediation, Allow-List & AdwCleaner

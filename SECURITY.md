@@ -2,12 +2,12 @@
 
 ## Zero-Telemetry Commitment
 
-Vela Shield is strictly **local-first and zero-telemetry**. It does not collect analytics, usage stats, hardware identifiers, browsing history, or silent sample uploads. Any future cloud lookup (such as k-anonymity hash or breach checks) is **strictly opt-in and off by default**.
+BloodTest is strictly **local-first and zero-telemetry**. It does not collect analytics, usage stats, hardware identifiers, browsing history, or silent sample uploads. Any future cloud lookup (such as k-anonymity hash or breach checks) is **strictly opt-in and off by default**.
 
 ## Threat Model & Architectural Defenses
 
 1. **Hostile Input Parsing**: Scanners and format inspectors parse attacker-controlled files, archives, URLs, and network traffic.
-   - Pure detection packages (`vela_core`, `vela_sigs`, `vela_inspect`, `vela_web`) enforce `caps: []` at compile time—no filesystem, network, process, or environment access.
+   - Pure detection packages (`bt_core`, `bt_sigs`, `bt_inspect`, `bt_web`) enforce `caps: []` at compile time—no filesystem, network, process, or environment access.
    - Untrusted-key hash maps must use `std.SecureMap` to prevent HashDoS algorithmic complexity attacks.
    - Every binary parser uses explicit bounds checking, recursion/size caps, and property/fuzz tests (`std.Tape`).
 2. **Privilege Separation**:
@@ -24,7 +24,7 @@ Vela Shield is strictly **local-first and zero-telemetry**. It does not collect 
 
 Please **do not** open public GitHub issues for security vulnerabilities.
 
-Instead, report vulnerabilities privately via **GitHub Security Advisories** on `499apps/vela-shield` (`Security` tab → `Report a vulnerability`). Include:
+Instead, report vulnerabilities privately via **GitHub Security Advisories** on `499apps/bloodtest` (`Security` tab → `Report a vulnerability`). Include:
 - Affected package, commit SHA, or release version
 - Reproduction steps or minimal proof-of-concept fixture (do **not** attach live destructive malware; use synthetic/benign triggers or encrypted password-protected archives only if explicitly requested)
 - Expected vs. actual behavior and security impact

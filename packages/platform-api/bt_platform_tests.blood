@@ -1,4 +1,4 @@
-namespace vela_platform
+namespace bt_platform
 
 test "deterministic service substitution" {
     provide { MockProcessProbe, MockPersistenceProbe, MockFirewallControl } {

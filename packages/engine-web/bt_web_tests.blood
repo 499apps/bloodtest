@@ -1,4 +1,4 @@
-namespace vela_web
+namespace bt_web
 
 priv fn test_key() -> std.crypto.SipKey {
     std.crypto.SipKey.from_bytes([
@@ -16,39 +16,39 @@ test "parse_url normalizes host scheme port and userinfo" {
 
 test "subdomain suffix matching and allow-list override" {
     let db = default_db(test_key())
-    let no_allow = Vec.new<vela_core.AllowRule>()
+    let no_allow = Vec.new<bt_core.AllowRule>()
 
     let hit = check_url("https://deep.phishing.test.invalid/verify", db, no_allow.view_of())
-    assert hit.verdict == vela_core.VerdictKind.Malicious
+    assert hit.verdict == bt_core.VerdictKind.Malicious
     assert hit.total_score == 90u32
 
-    let allow = Vec.new<vela_core.AllowRule>()
-    allow.push(vela_core.AllowRule {
+    let allow = Vec.new<bt_core.AllowRule>()
+    allow.push(bt_core.AllowRule {
         pattern: "*.phishing.test.invalid",
-        shield: Option.Some(vela_core.ShieldKind.Web),
+        shield: Option.Some(bt_core.ShieldKind.Web),
         exact: false,
     })
     let overridden = check_url("https://deep.phishing.test.invalid/verify", db, allow.view_of())
-    assert overridden.verdict == vela_core.VerdictKind.Allowed
+    assert overridden.verdict == bt_core.VerdictKind.Allowed
 }
 
 test "phishing and raw IP executable heuristics" {
     let db = default_db(test_key())
-    let no_allow = Vec.new<vela_core.AllowRule>()
+    let no_allow = Vec.new<bt_core.AllowRule>()
 
     let userinfo = check_url("https://bank.example@evil.example/signin", db, no_allow.view_of())
-    assert userinfo.verdict == vela_core.VerdictKind.Suspicious
+    assert userinfo.verdict == bt_core.VerdictKind.Suspicious
 
     let ip_exe = check_url("http://203.0.113.5/dropper.exe", db, no_allow.view_of())
-    assert ip_exe.verdict == vela_core.VerdictKind.Malicious
+    assert ip_exe.verdict == bt_core.VerdictKind.Malicious
 
-    let clean = check_url("https://github.com/499apps/vela-shield", db, no_allow.view_of())
-    assert clean.verdict == vela_core.VerdictKind.Clean
+    let clean = check_url("https://github.com/499apps/bloodtest", db, no_allow.view_of())
+    assert clean.verdict == bt_core.VerdictKind.Clean
 }
 
 test "random URL bytes never trap check_url" (seed: u64, mut random: std.Tape) {
     let db = default_db(test_key())
-    let no_allow = Vec.new<vela_core.AllowRule>()
+    let no_allow = Vec.new<bt_core.AllowRule>()
     let n = random.pick(96u64)
     let buf = std.bytes.Bytes.with_capacity(n)
     for _i in 0u64..n {

@@ -1,4 +1,4 @@
-namespace vela_sigs
+namespace bt_sigs
 
 /// One byte pattern element: exact byte match (`is_wild == false`) or wildcard `??` (`is_wild == true`).
 @derive(Copy, Eq)
@@ -11,8 +11,8 @@ pub struct PatternByte {
 pub struct PatternRule {
     pub rule_id: str,
     pub name: str,
-    pub category: vela_core.ThreatCategory,
-    pub severity: vela_core.Severity,
+    pub category: bt_core.ThreatCategory,
+    pub severity: bt_core.Severity,
     pub score: u32,
     pub reason: str,
     pub pattern: Vec<PatternByte>,
@@ -24,8 +24,8 @@ pub struct PatternRule {
 pub struct HashRule {
     pub rule_id: str,
     pub name: str,
-    pub category: vela_core.ThreatCategory,
-    pub severity: vela_core.Severity,
+    pub category: bt_core.ThreatCategory,
+    pub severity: bt_core.Severity,
     pub score: u32,
     pub reason: str,
 }
@@ -143,16 +143,16 @@ pub fn default_db(key: std.crypto.SipKey) -> SignatureDb {
     add_hash_rule(mut db, eicar_hash, HashRule {
         rule_id: "SIG-EICAR-HASH",
         name: "EICAR-Test-File",
-        category: vela_core.ThreatCategory.Malware,
-        severity: vela_core.Severity.Critical,
+        category: bt_core.ThreatCategory.Malware,
+        severity: bt_core.Severity.Critical,
         score: 100u32,
         reason: "matched standard EICAR anti-virus test hash",
     })
     add_pattern_rule(mut db, PatternRule {
         rule_id: "SIG-EICAR-PAT",
         name: "EICAR-Test-File",
-        category: vela_core.ThreatCategory.Malware,
-        severity: vela_core.Severity.Critical,
+        category: bt_core.ThreatCategory.Malware,
+        severity: bt_core.Severity.Critical,
         score: 100u32,
         reason: "matched standard EICAR anti-virus test signature",
         pattern: move eicar_bytes,
@@ -225,8 +225,8 @@ pub fn shannon_entropy(data: [u8]) -> f64 {
 }
 
 /// Scans `data` against all hash and pattern rules in `db`.
-pub fn scan_bytes(data: [u8], db: SignatureDb) -> Vec<vela_core.Detection> {
-    let hits = Vec.new<vela_core.Detection>()
+pub fn scan_bytes(data: [u8], db: SignatureDb) -> Vec<bt_core.Detection> {
+    let hits = Vec.new<bt_core.Detection>()
     if data.is_empty() {
         return hits
     }
@@ -234,7 +234,7 @@ pub fn scan_bytes(data: [u8], db: SignatureDb) -> Vec<vela_core.Detection> {
     let digest = sha256_hex(data)
     match db.hashes.get_view_str(digest) {
         Option.Some(hr) => {
-            hits.push(vela_core.Detection {
+            hits.push(bt_core.Detection {
                 rule_id: hr.rule_id.clone(),
                 name: hr.name.clone(),
                 category: hr.category,
@@ -249,7 +249,7 @@ pub fn scan_bytes(data: [u8], db: SignatureDb) -> Vec<vela_core.Detection> {
     for rule in db.patterns {
         match match_pattern(data, rule.pattern.view_of(), rule.max_offset) {
             Option.Some(_) => {
-                hits.push(vela_core.Detection {
+                hits.push(bt_core.Detection {
                     rule_id: rule.rule_id.clone(),
                     name: rule.name.clone(),
                     category: rule.category,
@@ -332,8 +332,8 @@ pub fn load_clamav_hsb(mut db: SignatureDb, text: str) -> u64 {
         add_hash_rule(mut db, digest, HashRule {
             rule_id: "CLAMAV-HSB",
             name: name.clone(),
-            category: vela_core.ThreatCategory.Malware,
-            severity: vela_core.Severity.High,
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
             score: 85u32,
             reason: "matched ClamAV SHA-256 second-opinion signature",
         })
@@ -368,8 +368,8 @@ pub fn load_clamav_ndb(mut db: SignatureDb, text: str) -> u64 {
                 add_pattern_rule(mut db, PatternRule {
                     rule_id: "CLAMAV-NDB",
                     name: name.clone(),
-                    category: vela_core.ThreatCategory.Malware,
-                    severity: vela_core.Severity.High,
+                    category: bt_core.ThreatCategory.Malware,
+                    severity: bt_core.Severity.High,
                     score: 85u32,
                     reason: "matched ClamAV hex-wildcard second-opinion signature",
                     pattern: move pat,

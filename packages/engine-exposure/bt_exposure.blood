@@ -1,4 +1,4 @@
-namespace vela_exposure
+namespace bt_exposure
 
 /// Exposure scope of a listening socket.
 @derive(Copy, Eq, Show)
@@ -32,7 +32,7 @@ pub struct ExposureFinding {
     pub proto: str,
     pub bind_addr: str,
     pub service_name: str,
-    pub severity: vela_core.Severity,
+    pub severity: bt_core.Severity,
     pub score: u32,
     pub home_summary: str,
     pub fix_hint: str,
@@ -162,42 +162,42 @@ priv fn already_seen(findings: [ExposureFinding], proto: str, port: u16) -> bool
     false
 }
 
-priv fn port_risk_info(port: u16, proto: str) -> Option<(str, vela_core.Severity, u32, str, str)> {
+priv fn port_risk_info(port: u16, proto: str) -> Option<(str, bt_core.Severity, u32, str, str)> {
     if port == 23u16 && proto == "tcp" {
-        return Option.Some(("Telnet", vela_core.Severity.Critical, 95u32, "Unencrypted remote shell exposed to your network", "Disable Telnet Server in Windows Features; use SSH if remote access is required"))
+        return Option.Some(("Telnet", bt_core.Severity.Critical, 95u32, "Unencrypted remote shell exposed to your network", "Disable Telnet Server in Windows Features; use SSH if remote access is required"))
     }
     if port == 21u16 && proto == "tcp" {
-        return Option.Some(("FTP", vela_core.Severity.High, 75u32, "Plaintext file-transfer server exposed to your network", "Disable unencrypted FTP service or restrict it with Windows Firewall"))
+        return Option.Some(("FTP", bt_core.Severity.High, 75u32, "Plaintext file-transfer server exposed to your network", "Disable unencrypted FTP service or restrict it with Windows Firewall"))
     }
     if port == 445u16 && proto == "tcp" {
-        return Option.Some(("SMB File Sharing", vela_core.Severity.High, 70u32, "Windows file sharing (SMB) is reachable from devices on your Wi-Fi/LAN", "Block TCP 445 on Public Wi-Fi profiles and keep SMBv1 disabled"))
+        return Option.Some(("SMB File Sharing", bt_core.Severity.High, 70u32, "Windows file sharing (SMB) is reachable from devices on your Wi-Fi/LAN", "Block TCP 445 on Public Wi-Fi profiles and keep SMBv1 disabled"))
     }
     if port == 139u16 && proto == "tcp" {
-        return Option.Some(("NetBIOS Session", vela_core.Severity.Medium, 50u32, "Legacy NetBIOS file-sharing port is listening on your network", "Disable NetBIOS over TCP/IP in adapter IPv4 WINS settings if unused"))
+        return Option.Some(("NetBIOS Session", bt_core.Severity.Medium, 50u32, "Legacy NetBIOS file-sharing port is listening on your network", "Disable NetBIOS over TCP/IP in adapter IPv4 WINS settings if unused"))
     }
     if port == 3389u16 && proto == "tcp" {
-        return Option.Some(("Remote Desktop (RDP)", vela_core.Severity.High, 80u32, "Remote Desktop accepts connections from your network (common ransomware target)", "Disable RDP if you do not use it, or require NLA and block it from the router"))
+        return Option.Some(("Remote Desktop (RDP)", bt_core.Severity.High, 80u32, "Remote Desktop accepts connections from your network (common ransomware target)", "Disable RDP if you do not use it, or require NLA and block it from the router"))
     }
     if port == 5900u16 && proto == "tcp" {
-        return Option.Some(("VNC Remote Control", vela_core.Severity.High, 80u32, "VNC screen sharing is listening on your network", "Bind VNC to localhost/VPN only or disable it when not in use"))
+        return Option.Some(("VNC Remote Control", bt_core.Severity.High, 80u32, "VNC screen sharing is listening on your network", "Bind VNC to localhost/VPN only or disable it when not in use"))
     }
     if (port == 5985u16 || port == 5986u16) && proto == "tcp" {
-        return Option.Some(("WinRM", vela_core.Severity.Medium, 55u32, "Windows Remote Management is accepting remote PowerShell connections", "Disable WinRM (`winrm quickconfig` off / stop WinRM service) on home PCs"))
+        return Option.Some(("WinRM", bt_core.Severity.Medium, 55u32, "Windows Remote Management is accepting remote PowerShell connections", "Disable WinRM (`winrm quickconfig` off / stop WinRM service) on home PCs"))
     }
     if port == 3306u16 && proto == "tcp" {
-        return Option.Some(("MySQL", vela_core.Severity.High, 75u32, "MySQL database port is open beyond localhost", "Set bind-address=127.0.0.1 in MySQL config for local development"))
+        return Option.Some(("MySQL", bt_core.Severity.High, 75u32, "MySQL database port is open beyond localhost", "Set bind-address=127.0.0.1 in MySQL config for local development"))
     }
     if port == 5432u16 && proto == "tcp" {
-        return Option.Some(("PostgreSQL", vela_core.Severity.High, 75u32, "PostgreSQL database port is open beyond localhost", "Set listen_addresses='localhost' in postgresql.conf for local development"))
+        return Option.Some(("PostgreSQL", bt_core.Severity.High, 75u32, "PostgreSQL database port is open beyond localhost", "Set listen_addresses='localhost' in postgresql.conf for local development"))
     }
     if port == 6379u16 && proto == "tcp" {
-        return Option.Some(("Redis", vela_core.Severity.Critical, 90u32, "Redis database port is exposed to your network (often has no password)", "Bind Redis to 127.0.0.1 and require authentication"))
+        return Option.Some(("Redis", bt_core.Severity.Critical, 90u32, "Redis database port is exposed to your network (often has no password)", "Bind Redis to 127.0.0.1 and require authentication"))
     }
     if port == 27017u16 && proto == "tcp" {
-        return Option.Some(("MongoDB", vela_core.Severity.Critical, 90u32, "MongoDB database port is exposed to your network", "Bind MongoDB to 127.0.0.1 and enable auth"))
+        return Option.Some(("MongoDB", bt_core.Severity.Critical, 90u32, "MongoDB database port is exposed to your network", "Bind MongoDB to 127.0.0.1 and enable auth"))
     }
     if port == 2375u16 && proto == "tcp" {
-        return Option.Some(("Docker Unencrypted API", vela_core.Severity.Critical, 95u32, "Unauthenticated Docker daemon API exposed over TCP (full host takeover risk)", "Disable 'Expose daemon on tcp://localhost:2375 without TLS' immediately"))
+        return Option.Some(("Docker Unencrypted API", bt_core.Severity.Critical, 95u32, "Unauthenticated Docker daemon API exposed over TCP (full host takeover risk)", "Disable 'Expose daemon on tcp://localhost:2375 without TLS' immediately"))
     }
     Option.None
 }

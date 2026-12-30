@@ -2,10 +2,10 @@
 /// Supports HomeSafe (everyday home PC) and Strict (enterprise/power-user) profiles.
 /// Zero capabilities (`caps: []`).
 Package {
-    name: "vela_hardening"
+    name: "bt_hardening"
     src: "."
     caps: []
     deps: [
-        Dep { name: "vela_core" }
+        Dep { name: "bt_core" }
     ]
 }

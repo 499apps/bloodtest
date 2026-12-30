@@ -1,4 +1,4 @@
-/// Vela Shield root workspace: pure-Blood security engines (`caps: []`) plus CLI entry.
+/// BloodTest root workspace: pure-Blood security engines (`caps: []`) plus CLI entry.
 Workspace {
     toolchain: "0.0.28"
     members: [

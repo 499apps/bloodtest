@@ -1,4 +1,4 @@
-namespace vela_vuln
+namespace bt_vuln
 
 priv fn test_key() -> std.crypto.SipKey {
     std.crypto.SipKey.from_bytes([

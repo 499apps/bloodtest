@@ -1,10 +1,10 @@
 /// Pure-Blood listening-port & LAN exposure auditor (OpenVAS / Nmap parity).
 /// Zero capabilities (`caps: []`).
 Package {
-    name: "vela_exposure"
+    name: "bt_exposure"
     src: "."
     caps: []
     deps: [
-        Dep { name: "vela_core" }
+        Dep { name: "bt_core" }
     ]
 }

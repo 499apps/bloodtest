@@ -1,10 +1,10 @@
-# Vela Shield Architecture
+# BloodTest Architecture
 
 ## Design Principles
 
 1. **Unified Home PC Defense-in-Depth**: Combines Malwarebytes-style AV/real-time shields, ClamAV second-opinion signatures, Wazuh-style CVE monitoring, OSV-Scanner/Trivy dependency auditing, OpenVAS/Nmap local exposure scanning, HardeningKitty CIS/STIG posture scoring, and Sysinternals Autoruns persistence hunting under one zero-telemetry roof.
 2. **Zero-GC Memory Safety & Least Privilege**: Every detection, vulnerability, exposure, hardening, and persistence engine runs with `caps: []` in Blood—the compiler statically forbids filesystem, network, process, environment, or clock access inside parsers and rule evaluators.
-3. **Windows-First, Cross-Platform Core**: Core logic is OS-agnostic Blood; live read-only collectors live in `vela_cli` (and future `platform-*` / `daemon` packages behind `service` traits in `packages/platform-api`).
+3. **Windows-First, Cross-Platform Core**: Core logic is OS-agnostic Blood; live read-only collectors live in `bt_cli` (and future `platform-*` / `daemon` packages behind `service` traits in `packages/platform-api`).
 4. **Deterministic Testability**: Every OS boundary can be substituted via `provide { ... }` layers (`std.sys.MemFs`, mock `ProcessProbe`, mock `PersistenceProbe`, mock `FirewallControl`) for fuzzing, property testing, and `pkg/verify` model checking.
 5. **Privilege Separation**: Unprivileged UI/TUI/CLI processes communicate with the privileged daemon strictly via versioned, peer-authenticated local IPC.
 6. **Single Source of ABI Truth**: Tier-2 kernel driver structs are defined once in Blood (`@repr(C) @derive(abi.C)`) and exported as C11 headers via `drivers/abi-gen`.
@@ -12,19 +12,19 @@
 ## Workspace Layout (10 Packages)
 
 ```text
-vela-shield/
+bloodtest/
 ├── workspace.blood                  # Pinned toolchain + 10 workspace members
 ├── packages/
-│   ├── core-types/      (vela_core, caps: [])      # Severity, Verdict, Detection, AllowRule
-│   ├── platform-api/    (vela_platform, caps: [])  # OS service traits + deterministic mocks
-│   ├── engine-signatures/(vela_sigs, caps: [])     # SHA-256/pattern engine, entropy, ClamAV .hsb/.ndb
-│   ├── engine-inspect/  (vela_inspect, caps: [])   # File magic, PE32/PE32+, script/VSS heuristics
-│   ├── engine-web/      (vela_web, caps: [])       # URL normalizer, domain filter, phishing heuristics
-│   ├── engine-vuln/     (vela_vuln, caps: [])      # SemVer, CVE/KEV DB, npm/Cargo/PyPI/Go lockfile parsers
-│   ├── engine-exposure/ (vela_exposure, caps: [])  # Loopback/LAN scope classifier, netstat parser, port risk scorer
-│   ├── engine-hardening/(vela_hardening, caps: []) # HomeSafe & Strict OS posture checks + CIS refs + fix hints
-│   ├── engine-autoruns/ (vela_autoruns, caps: [])  # Persistence audit, LOLBin/IFEO/masquerade rules, reg parser
-│   └── cli/             (vela_cli)                 # Read-only Windows collectors + health/audit/scan/check-url CLI
+│   ├── core-types/      (bt_core, caps: [])      # Severity, Verdict, Detection, AllowRule
+│   ├── platform-api/    (bt_platform, caps: [])  # OS service traits + deterministic mocks
+│   ├── engine-signatures/(bt_sigs, caps: [])     # SHA-256/pattern engine, entropy, ClamAV .hsb/.ndb
+│   ├── engine-inspect/  (bt_inspect, caps: [])   # File magic, PE32/PE32+, script/VSS heuristics
+│   ├── engine-web/      (bt_web, caps: [])       # URL normalizer, domain filter, phishing heuristics
+│   ├── engine-vuln/     (bt_vuln, caps: [])      # SemVer, CVE/KEV DB, npm/Cargo/PyPI/Go lockfile parsers
+│   ├── engine-exposure/ (bt_exposure, caps: [])  # Loopback/LAN scope classifier, netstat parser, port risk scorer
+│   ├── engine-hardening/(bt_hardening, caps: []) # HomeSafe & Strict OS posture checks + CIS refs + fix hints
+│   ├── engine-autoruns/ (bt_autoruns, caps: [])  # Persistence audit, LOLBin/IFEO/masquerade rules, reg parser
+│   └── cli/             (bt_cli)                 # Read-only Windows collectors + health/audit/scan/check-url CLI
 ```
 
 ### Target v1.0 Additions (Phases 2–7)

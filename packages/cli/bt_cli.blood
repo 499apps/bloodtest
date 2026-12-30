@@ -1,4 +1,4 @@
-namespace vela_cli
+namespace bt_cli
 
 priv const VERSION: str = "0.2.0-dev"
 priv const MAX_SCAN_FILE_BYTES: u64 = 67108864u64
@@ -31,12 +31,12 @@ priv fn json_escape(s: str) -> str {
     out.to_str() ?? ""
 }
 
-priv fn format_result_json(res: vela_core.ScanResult) -> str {
+priv fn format_result_json(res: bt_core.ScanResult) -> str {
     let out = std.bytes.Bytes.with_capacity(256u64)
     out.push_str("{\"target\":\"")
     out.push_str(json_escape(res.target))
     out.push_str("\",\"verdict\":\"")
-    out.push_str(vela_core.verdict_name(res.verdict))
+    out.push_str(bt_core.verdict_name(res.verdict))
     out.push_str("\",\"score\":")
     out.push_u64(res.total_score.to_u64())
     out.push_str(",\"detections\":[")
@@ -50,9 +50,9 @@ priv fn format_result_json(res: vela_core.ScanResult) -> str {
         out.push_str("\",\"name\":\"")
         out.push_str(json_escape(d.name))
         out.push_str("\",\"category\":\"")
-        out.push_str(vela_core.category_name(d.category))
+        out.push_str(bt_core.category_name(d.category))
         out.push_str("\",\"severity\":\"")
-        out.push_str(vela_core.severity_name(d.severity))
+        out.push_str(bt_core.severity_name(d.severity))
         out.push_str("\",\"score\":")
         out.push_u64(d.score.to_u64())
         out.push_str(",\"reason\":\"")
@@ -63,10 +63,10 @@ priv fn format_result_json(res: vela_core.ScanResult) -> str {
     out.to_str() ?? "{}"
 }
 
-priv fn format_result_text(res: vela_core.ScanResult) -> str {
+priv fn format_result_text(res: bt_core.ScanResult) -> str {
     let out = std.bytes.Bytes.with_capacity(256u64)
     out.push_str("[")
-    out.push_str(vela_core.verdict_name(res.verdict))
+    out.push_str(bt_core.verdict_name(res.verdict))
     out.push_str("] (score=")
     out.push_u64(res.total_score.to_u64())
     out.push_str(") ")
@@ -76,9 +76,9 @@ priv fn format_result_text(res: vela_core.ScanResult) -> str {
         out.push_str("  - ")
         out.push_str(d.rule_id)
         out.push_str(" [")
-        out.push_str(vela_core.severity_name(d.severity))
+        out.push_str(bt_core.severity_name(d.severity))
         out.push_str("/")
-        out.push_str(vela_core.category_name(d.category))
+        out.push_str(bt_core.category_name(d.category))
         out.push_str("] ")
         out.push_str(d.name)
         out.push_str(": ")
@@ -89,16 +89,16 @@ priv fn format_result_text(res: vela_core.ScanResult) -> str {
 }
 
 /// Scans a single file using symlink-safe bounded reads and pure-Blood engines.
-pub fn scan_file_bytes(target: str, data: [u8], db: vela_sigs.SignatureDb, allow: [vela_core.AllowRule]) -> vela_core.ScanResult {
-    if vela_core.is_allowed(target, vela_core.ShieldKind.Scanner, allow) {
-        return vela_core.aggregate_result(target, Vec.new<vela_core.Detection>(), true)
+pub fn scan_file_bytes(target: str, data: [u8], db: bt_sigs.SignatureDb, allow: [bt_core.AllowRule]) -> bt_core.ScanResult {
+    if bt_core.is_allowed(target, bt_core.ShieldKind.Scanner, allow) {
+        return bt_core.aggregate_result(target, Vec.new<bt_core.Detection>(), true)
     }
-    let hits = vela_sigs.scan_bytes(data, db)
-    let heur = vela_inspect.inspect_bytes(target, data)
+    let hits = bt_sigs.scan_bytes(data, db)
+    let heur = bt_inspect.inspect_bytes(target, data)
     for d in move heur {
         hits.push(move d)
     }
-    vela_core.aggregate_result(target, move hits, false)
+    bt_core.aggregate_result(target, move hits, false)
 }
 
 priv fn collect_files(path: str, depth: u32, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -133,8 +133,8 @@ priv fn random_or_fallback_key() -> std.crypto.SipKey needs { std.sys.Random } {
     } catch {
         std.os.Errno { .. } => {
             std.crypto.SipKey.from_bytes([
-                0x56u8, 0x45u8, 0x4cu8, 0x41u8, 0x53u8, 0x48u8, 0x49u8, 0x45u8,
-                0x4cu8, 0x44u8, 0x30u8, 0x31u8, 0x20u8, 0x32u8, 0x30u8, 0x32u8,
+                0x42u8, 0x4cu8, 0x4fu8, 0x4fu8, 0x44u8, 0x54u8, 0x45u8, 0x53u8,
+                0x54u8, 0x21u8, 0x30u8, 0x31u8, 0x20u8, 0x32u8, 0x30u8, 0x32u8,
             ])
         }
     }
@@ -151,9 +151,9 @@ pub fn run_scan_path(target: str, as_json: bool, key: std.crypto.SipKey) -> (u8,
             return (2u8, "error: failed to access '${target}': ${e}\n")
         }
     }
-    let db = vela_sigs.default_db(key)
-    let allow = Vec.new<vela_core.AllowRule>()
-    let results = Vec.new<vela_core.ScanResult>()
+    let db = bt_sigs.default_db(key)
+    let allow = Vec.new<bt_core.AllowRule>()
+    let results = Vec.new<bt_core.ScanResult>()
     let threats: u64 = 0u64
 
     for file in files {
@@ -165,17 +165,17 @@ pub fn run_scan_path(target: str, as_json: bool, key: std.crypto.SipKey) -> (u8,
         match data_res {
             Option.Some(bytes) => {
                 let res = scan_file_bytes(file, bytes.view_of(), db, allow.view_of())
-                if res.verdict == vela_core.VerdictKind.Malicious || res.verdict == vela_core.VerdictKind.Suspicious {
+                if res.verdict == bt_core.VerdictKind.Malicious || res.verdict == bt_core.VerdictKind.Suspicious {
                     threats = threats + 1u64
                 }
                 results.push(move res)
             }
             Option.None => {
-                results.push(vela_core.ScanResult {
+                results.push(bt_core.ScanResult {
                     target: file.clone(),
-                    verdict: vela_core.VerdictKind.Skipped,
+                    verdict: bt_core.VerdictKind.Skipped,
                     total_score: 0u32,
-                    detections: Vec.new<vela_core.Detection>(),
+                    detections: Vec.new<bt_core.Detection>(),
                 })
             }
         }
@@ -300,7 +300,7 @@ priv fn reg_dword_ne(key_path: str, value_name: str, forbidden: u64) -> Option<b
 }
 
 /// Collects a read-only snapshot of key Windows security posture registry settings.
-priv fn collect_windows_posture() -> vela_hardening.OsPostureSnapshot needs { std.sys.Process } {
+priv fn collect_windows_posture() -> bt_hardening.OsPostureSnapshot needs { std.sys.Process } {
     let fw_priv = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile", "EnableFirewall", 1u64)
     let fw_pub = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\PublicProfile", "EnableFirewall", 1u64)
     let uac = reg_dword_eq("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", "EnableLUA", 1u64)
@@ -325,7 +325,7 @@ priv fn collect_windows_posture() -> vela_hardening.OsPostureSnapshot needs { st
     let ps_log = reg_dword_eq("HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging", "EnableScriptBlockLogging", 1u64)
     let secboot = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State", "UEFISecureBootEnabled", 1u64)
 
-    vela_hardening.OsPostureSnapshot {
+    bt_hardening.OsPostureSnapshot {
         firewall_private_on: fw_priv,
         firewall_public_on: fw_pub,
         uac_enabled: uac,
@@ -342,18 +342,18 @@ priv fn collect_windows_posture() -> vela_hardening.OsPostureSnapshot needs { st
 }
 
 /// Collects local listening ports via read-only `netstat.exe -ano`.
-priv fn collect_listening_ports() -> Vec<vela_exposure.ListeningPort> needs { std.sys.Process } {
+priv fn collect_listening_ports() -> Vec<bt_exposure.ListeningPort> needs { std.sys.Process } {
     let args = Vec.new<str>()
     args.push("-ano")
     match run_readonly_cmd("netstat.exe", move args) {
-        Option.Some(txt) => vela_exposure.parse_netstat_windows(txt),
-        Option.None => Vec.new<vela_exposure.ListeningPort>(),
+        Option.Some(txt) => bt_exposure.parse_netstat_windows(txt),
+        Option.None => Vec.new<bt_exposure.ListeningPort>(),
     }
 }
 
 /// Collects Windows Run/RunOnce/Winlogon persistence entries via read-only `reg.exe query`.
-priv fn collect_windows_autoruns() -> Vec<vela_autoruns.AutostartEntry> needs { std.sys.Process } {
-    let entries = Vec.new<vela_autoruns.AutostartEntry>()
+priv fn collect_windows_autoruns() -> Vec<bt_autoruns.AutostartEntry> needs { std.sys.Process } {
+    let entries = Vec.new<bt_autoruns.AutostartEntry>()
     let keys = [
         "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
         "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",
@@ -366,7 +366,7 @@ priv fn collect_windows_autoruns() -> Vec<vela_autoruns.AutostartEntry> needs { 
         args.push(k.clone())
         match run_readonly_cmd("reg.exe", move args) {
             Option.Some(txt) => {
-                let parsed = vela_autoruns.parse_reg_run_output(k, vela_autoruns.PersistenceKind.RegistryRun, txt)
+                let parsed = bt_autoruns.parse_reg_run_output(k, bt_autoruns.PersistenceKind.RegistryRun, txt)
                 for item in move parsed {
                     entries.push(move item)
                 }
@@ -380,7 +380,7 @@ priv fn collect_windows_autoruns() -> Vec<vela_autoruns.AutostartEntry> needs { 
     wl_args.push(wl_key.clone())
     match run_readonly_cmd("reg.exe", move wl_args) {
         Option.Some(txt) => {
-            let parsed = vela_autoruns.parse_reg_run_output(wl_key, vela_autoruns.PersistenceKind.Winlogon, txt)
+            let parsed = bt_autoruns.parse_reg_run_output(wl_key, bt_autoruns.PersistenceKind.Winlogon, txt)
             for item in move parsed {
                 if item.name == "Shell" || item.name == "Userinit" {
                     entries.push(move item)
@@ -393,17 +393,17 @@ priv fn collect_windows_autoruns() -> Vec<vela_autoruns.AutostartEntry> needs { 
 }
 
 /// Extracts `DisplayName` + `DisplayVersion` pairs from recursive `reg.exe query /s` output.
-priv fn parse_uninstall_reg_output(text: str, mut out: Vec<vela_vuln.InstalledItem>) {
+priv fn parse_uninstall_reg_output(text: str, mut out: Vec<bt_vuln.InstalledItem>) {
     let cur_name = ""
     let cur_ver = ""
     for line in text.lines() {
         let trimmed = line.trim()
         if trimmed.starts_with("HKEY_") {
             if !cur_name.is_empty() && !cur_ver.is_empty() {
-                out.push(vela_vuln.InstalledItem {
+                out.push(bt_vuln.InstalledItem {
                     name: cur_name.clone(),
                     version: cur_ver.clone(),
-                    ecosystem: vela_vuln.Ecosystem.WindowsApp,
+                    ecosystem: bt_vuln.Ecosystem.WindowsApp,
                     source: "windows_registry",
                 })
             }
@@ -431,18 +431,18 @@ priv fn parse_uninstall_reg_output(text: str, mut out: Vec<vela_vuln.InstalledIt
         }
     }
     if !cur_name.is_empty() && !cur_ver.is_empty() {
-        out.push(vela_vuln.InstalledItem {
+        out.push(bt_vuln.InstalledItem {
             name: cur_name,
             version: cur_ver,
-            ecosystem: vela_vuln.Ecosystem.WindowsApp,
+            ecosystem: bt_vuln.Ecosystem.WindowsApp,
             source: "windows_registry",
         })
     }
 }
 
 /// Collects installed Windows desktop applications from HKLM/HKCU Uninstall registry keys.
-priv fn collect_windows_installed_apps() -> Vec<vela_vuln.InstalledItem> needs { std.sys.Process } {
-    let out = Vec.new<vela_vuln.InstalledItem>()
+priv fn collect_windows_installed_apps() -> Vec<bt_vuln.InstalledItem> needs { std.sys.Process } {
+    let out = Vec.new<bt_vuln.InstalledItem>()
     let roots = [
         "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
         "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
@@ -464,7 +464,7 @@ priv fn collect_windows_installed_apps() -> Vec<vela_vuln.InstalledItem> needs {
 }
 
 /// Recursively collects dependency lockfiles (`requirements.txt`, `go.mod`, `Cargo.lock`, `package-lock.json`).
-pub fn collect_lockfile_items(dir: str, depth: u32, mut out: Vec<vela_vuln.InstalledItem>) needs { std.sys.Fs } {
+pub fn collect_lockfile_items(dir: str, depth: u32, mut out: Vec<bt_vuln.InstalledItem>) needs { std.sys.Fs } {
     if depth > MAX_LOCKFILE_WALK_DEPTH {
         return
     }
@@ -492,13 +492,13 @@ pub fn collect_lockfile_items(dir: str, depth: u32, mut out: Vec<vela_vuln.Insta
             let Option.Some(bytes) = data_opt else { return }
             let text = std.text.from_utf8_lossy(bytes.view_of())
             let parsed = if is_req {
-                vela_vuln.parse_requirements_txt(text)
+                bt_vuln.parse_requirements_txt(text)
             } else if is_go {
-                vela_vuln.parse_go_mod(text)
+                bt_vuln.parse_go_mod(text)
             } else if is_cargo {
-                vela_vuln.parse_cargo_lock(text)
+                bt_vuln.parse_cargo_lock(text)
             } else {
-                vela_vuln.parse_package_lock_json(text)
+                bt_vuln.parse_package_lock_json(text)
             }
             for item in move parsed {
                 out.push(move item)
@@ -528,7 +528,7 @@ pub fn collect_lockfile_items(dir: str, depth: u32, mut out: Vec<vela_vuln.Insta
     }
 }
 
-priv fn format_ports_output(ports: [vela_exposure.ListeningPort], findings: [vela_exposure.ExposureFinding], as_json: bool) -> str {
+priv fn format_ports_output(ports: [bt_exposure.ListeningPort], findings: [bt_exposure.ExposureFinding], as_json: bool) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
     if as_json {
         out.push_str("{\"listening_ports\":")
@@ -546,7 +546,7 @@ priv fn format_ports_output(ports: [vela_exposure.ListeningPort], findings: [vel
             out.push_str("\",\"service\":\"")
             out.push_str(json_escape(f.service_name))
             out.push_str("\",\"severity\":\"")
-            out.push_str(vela_core.severity_name(f.severity))
+            out.push_str(bt_core.severity_name(f.severity))
             out.push_str("\",\"summary\":\"")
             out.push_str(json_escape(f.home_summary))
             out.push_str("\",\"fix\":\"")
@@ -558,7 +558,7 @@ priv fn format_ports_output(ports: [vela_exposure.ListeningPort], findings: [vel
         out.push_str("Open Port & LAN Exposure Audit (listening=${ports.len()}, risky=${findings.len()})\n")
         for f in findings {
             out.push_str("  - [")
-            out.push_str(vela_core.severity_name(f.severity))
+            out.push_str(bt_core.severity_name(f.severity))
             out.push_str("] ")
             out.push_str(f.proto)
             out.push_str(":")
@@ -577,11 +577,11 @@ priv fn format_ports_output(ports: [vela_exposure.ListeningPort], findings: [vel
     out.to_str() ?? ""
 }
 
-priv fn format_hardening_output(rep: vela_hardening.HardeningReport, as_json: bool) -> str {
+priv fn format_hardening_output(rep: bt_hardening.HardeningReport, as_json: bool) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
     if as_json {
         out.push_str("{\"profile\":\"")
-        out.push_str(vela_hardening.profile_name(rep.profile))
+        out.push_str(bt_hardening.profile_name(rep.profile))
         out.push_str("\",\"score\":")
         out.push_u64(rep.score.to_u64())
         out.push_str(",\"grade\":\"")
@@ -603,7 +603,7 @@ priv fn format_hardening_output(rep: vela_hardening.HardeningReport, as_json: bo
             out.push_str("\",\"title\":\"")
             out.push_str(json_escape(c.title))
             out.push_str("\",\"status\":\"")
-            out.push_str(vela_hardening.status_name(c.status))
+            out.push_str(bt_hardening.status_name(c.status))
             out.push_str("\",\"home_safe\":")
             out.push_str(if c.home_safe_fix { "true" } else { "false" })
             out.push_str(",\"fix\":\"")
@@ -612,13 +612,13 @@ priv fn format_hardening_output(rep: vela_hardening.HardeningReport, as_json: bo
         }
         out.push_str("]}\n")
     } else {
-        out.push_str("OS Hardening Audit (profile=${vela_hardening.profile_name(rep.profile)}, score=${rep.score}/100, grade=${rep.grade})\n")
+        out.push_str("OS Hardening Audit (profile=${bt_hardening.profile_name(rep.profile)}, score=${rep.score}/100, grade=${rep.grade})\n")
         out.push_str("  Passed=${rep.passed} Failed=${rep.failed} Unknown=${rep.unknown}\n")
         for c in rep.checks {
             let tag = match c.status {
-                vela_hardening.CheckStatus.Pass => "PASS",
-                vela_hardening.CheckStatus.Fail => "FAIL",
-                vela_hardening.CheckStatus.Unknown => "SKIP",
+                bt_hardening.CheckStatus.Pass => "PASS",
+                bt_hardening.CheckStatus.Fail => "FAIL",
+                bt_hardening.CheckStatus.Unknown => "SKIP",
             }
             out.push_str("  [")
             out.push_str(tag)
@@ -627,7 +627,7 @@ priv fn format_hardening_output(rep: vela_hardening.HardeningReport, as_json: bo
             out.push_str(" (")
             out.push_str(c.benchmark_ref)
             out.push_str(")\n")
-            if c.status == vela_hardening.CheckStatus.Fail {
+            if c.status == bt_hardening.CheckStatus.Fail {
                 out.push_str("    Why: ")
                 out.push_str(c.explanation)
                 out.push_str("\n    Fix: ")
@@ -639,7 +639,7 @@ priv fn format_hardening_output(rep: vela_hardening.HardeningReport, as_json: bo
     out.to_str() ?? ""
 }
 
-priv fn format_autoruns_output(entries: [vela_autoruns.AutostartEntry], findings: [vela_autoruns.AutostartFinding], as_json: bool) -> str {
+priv fn format_autoruns_output(entries: [bt_autoruns.AutostartEntry], findings: [bt_autoruns.AutostartFinding], as_json: bool) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
     if as_json {
         out.push_str("{\"entries_scanned\":")
@@ -657,7 +657,7 @@ priv fn format_autoruns_output(entries: [vela_autoruns.AutostartEntry], findings
             out.push_str("\",\"command\":\"")
             out.push_str(json_escape(f.command))
             out.push_str("\",\"severity\":\"")
-            out.push_str(vela_core.severity_name(f.severity))
+            out.push_str(bt_core.severity_name(f.severity))
             out.push_str("\",\"reason\":\"")
             out.push_str(json_escape(f.reason))
             out.push_str("\"}")
@@ -667,7 +667,7 @@ priv fn format_autoruns_output(entries: [vela_autoruns.AutostartEntry], findings
         out.push_str("Autostart & Persistence Audit (entries=${entries.len()}, findings=${findings.len()})\n")
         for f in findings {
             out.push_str("  - [")
-            out.push_str(vela_core.severity_name(f.severity))
+            out.push_str(bt_core.severity_name(f.severity))
             out.push_str("] ")
             out.push_str(f.rule_id)
             out.push_str(" ")
@@ -684,7 +684,7 @@ priv fn format_autoruns_output(entries: [vela_autoruns.AutostartEntry], findings
     out.to_str() ?? ""
 }
 
-priv fn format_vulns_output(items: [vela_vuln.InstalledItem], findings: [vela_vuln.VulnFinding], as_json: bool) -> str {
+priv fn format_vulns_output(items: [bt_vuln.InstalledItem], findings: [bt_vuln.VulnFinding], as_json: bool) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
     if as_json {
         out.push_str("{\"items_scanned\":")
@@ -704,7 +704,7 @@ priv fn format_vulns_output(items: [vela_vuln.InstalledItem], findings: [vela_vu
             out.push_str("\",\"kev\":")
             out.push_str(if f.cisa_kev { "true" } else { "false" })
             out.push_str(",\"severity\":\"")
-            out.push_str(vela_core.severity_name(f.severity))
+            out.push_str(bt_core.severity_name(f.severity))
             out.push_str("\",\"fix\":\"")
             out.push_str(json_escape(f.fix_hint))
             out.push_str("\"}")
@@ -715,7 +715,7 @@ priv fn format_vulns_output(items: [vela_vuln.InstalledItem], findings: [vela_vu
         for f in findings {
             let kev_tag = if f.cisa_kev { " [CISA KEV]" } else { "" }
             out.push_str("  - [")
-            out.push_str(vela_core.severity_name(f.severity))
+            out.push_str(bt_core.severity_name(f.severity))
             out.push_str("] ")
             out.push_str(f.cve_id)
             out.push_str(kev_tag)
@@ -747,17 +747,17 @@ priv fn compute_health_score(hardening_score: u32, port_risks: u64, autorun_risk
 
 priv fn help_text() -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
-    out.push_str("Vela Shield ${VERSION} — 100% open-source, zero-telemetry Home PC Security Suite (Blood)\n")
+    out.push_str("BloodTest ${VERSION} — 100% open-source, zero-telemetry Home PC Security Suite (Blood)\n")
     out.push_str("Usage:\n")
-    out.push_str("  vela-shield health [--profile home|strict] [--json]\n")
-    out.push_str("  vela-shield audit-hardening [--profile home|strict] [--json]\n")
-    out.push_str("  vela-shield audit-ports [--json]\n")
-    out.push_str("  vela-shield audit-autoruns [--json]\n")
-    out.push_str("  vela-shield audit-vulns [--path <project_dir>] [--json]\n")
-    out.push_str("  vela-shield scan <path> [--json]\n")
-    out.push_str("  vela-shield check-url <url> [--json]\n")
-    out.push_str("  vela-shield version\n")
-    out.push_str("  vela-shield help\n")
+    out.push_str("  bloodtest health [--profile home|strict] [--json]\n")
+    out.push_str("  bloodtest audit-hardening [--profile home|strict] [--json]\n")
+    out.push_str("  bloodtest audit-ports [--json]\n")
+    out.push_str("  bloodtest audit-autoruns [--json]\n")
+    out.push_str("  bloodtest audit-vulns [--path <project_dir>] [--json]\n")
+    out.push_str("  bloodtest scan <path> [--json]\n")
+    out.push_str("  bloodtest check-url <url> [--json]\n")
+    out.push_str("  bloodtest version\n")
+    out.push_str("  bloodtest help\n")
     out.to_str() ?? ""
 }
 
@@ -770,15 +770,15 @@ priv fn write_out_quiet(s: str) -> bool needs { std.sys.Stdio } {
     }
 }
 
-priv fn parse_profile_flag(args: [str]) -> vela_hardening.HardeningProfile {
+priv fn parse_profile_flag(args: [str]) -> bt_hardening.HardeningProfile {
     for i in 1u64..args.len() {
         if args[i] == "--profile" && i + 1u64 < args.len() {
             if std.text.ascii_lower_str(args[i + 1u64]) == "strict" {
-                return vela_hardening.HardeningProfile.Strict
+                return bt_hardening.HardeningProfile.Strict
             }
         }
     }
-    vela_hardening.HardeningProfile.HomeSafe
+    bt_hardening.HardeningProfile.HomeSafe
 }
 
 priv fn parse_path_flag(args: [str]) -> Option<str> {
@@ -803,7 +803,7 @@ pub fn main() -> u8 {
             return 0u8
         }
         if cmd == "version" || cmd == "--version" || cmd == "-V" {
-            let _ok = write_out_quiet("vela-shield ${VERSION} (engine=blood, telemetry=none, suite=home-pc, caps=least-privilege)\n")
+            let _ok = write_out_quiet("bloodtest ${VERSION} (engine=blood, telemetry=none, suite=home-pc, caps=least-privilege)\n")
             return 0u8
         }
         let as_json = false
@@ -815,21 +815,21 @@ pub fn main() -> u8 {
         if cmd == "health" {
             let profile = parse_profile_flag(args.view_of())
             let snap = collect_windows_posture()
-            let hard = vela_hardening.evaluate_posture(snap, profile)
+            let hard = bt_hardening.evaluate_posture(snap, profile)
             let ports = collect_listening_ports()
-            let port_findings = vela_exposure.audit_listening_ports(ports.view_of())
+            let port_findings = bt_exposure.audit_listening_ports(ports.view_of())
             let auto_entries = collect_windows_autoruns()
-            let auto_findings = vela_autoruns.audit_autostarts(auto_entries.view_of())
+            let auto_findings = bt_autoruns.audit_autostarts(auto_entries.view_of())
             let apps = collect_windows_installed_apps()
-            let vdb = vela_vuln.default_db(random_or_fallback_key())
-            let vuln_findings = vela_vuln.audit_items(apps.view_of(), vdb)
+            let vdb = bt_vuln.default_db(random_or_fallback_key())
+            let vuln_findings = bt_vuln.audit_items(apps.view_of(), vdb)
             let score = compute_health_score(hard.score, port_findings.len(), auto_findings.len(), vuln_findings.len())
             if as_json {
-                let text = "{\"health_score\":${score},\"profile\":\"${vela_hardening.profile_name(profile)}\",\"hardening_score\":${hard.score},\"hardening_grade\":\"${hard.grade}\",\"hardening_failed\":${hard.failed},\"listening_ports\":${ports.len()},\"port_risks\":${port_findings.len()},\"autorun_entries\":${auto_entries.len()},\"autorun_risks\":${auto_findings.len()},\"installed_apps\":${apps.len()},\"vulnerabilities\":${vuln_findings.len()}}\n"
+                let text = "{\"health_score\":${score},\"profile\":\"${bt_hardening.profile_name(profile)}\",\"hardening_score\":${hard.score},\"hardening_grade\":\"${hard.grade}\",\"hardening_failed\":${hard.failed},\"listening_ports\":${ports.len()},\"port_risks\":${port_findings.len()},\"autorun_entries\":${auto_entries.len()},\"autorun_risks\":${auto_findings.len()},\"installed_apps\":${apps.len()},\"vulnerabilities\":${vuln_findings.len()}}\n"
                 if !write_out_quiet(text) { return 2u8 }
             } else {
                 let out = std.bytes.Bytes.with_capacity(512u64)
-                out.push_str("=== Vela Shield Home PC Health Score: ${score}/100 (profile=${vela_hardening.profile_name(profile)}) ===\n")
+                out.push_str("=== BloodTest Home PC Health Score: ${score}/100 (profile=${bt_hardening.profile_name(profile)}) ===\n")
                 out.push_str("  Hardening:      ${hard.score}/100 (Grade ${hard.grade}, ${hard.failed} failed, ${hard.unknown} skipped)\n")
                 out.push_str("  Open Ports:     ${ports.len()} listening, ${port_findings.len()} LAN-exposed risks\n")
                 out.push_str("  Autoruns:       ${auto_entries.len()} startup entries, ${auto_findings.len()} suspicious\n")
@@ -843,25 +843,25 @@ pub fn main() -> u8 {
         }
         if cmd == "audit-ports" {
             let ports = collect_listening_ports()
-            let findings = vela_exposure.audit_listening_ports(ports.view_of())
+            let findings = bt_exposure.audit_listening_ports(ports.view_of())
             if !write_out_quiet(format_ports_output(ports.view_of(), findings.view_of(), as_json)) { return 2u8 }
             return if findings.is_empty() { 0u8 } else { 1u8 }
         }
         if cmd == "audit-hardening" {
             let profile = parse_profile_flag(args.view_of())
             let snap = collect_windows_posture()
-            let rep = vela_hardening.evaluate_posture(snap, profile)
+            let rep = bt_hardening.evaluate_posture(snap, profile)
             if !write_out_quiet(format_hardening_output(rep, as_json)) { return 2u8 }
             return if rep.failed == 0u32 { 0u8 } else { 1u8 }
         }
         if cmd == "audit-autoruns" {
             let entries = collect_windows_autoruns()
-            let findings = vela_autoruns.audit_autostarts(entries.view_of())
+            let findings = bt_autoruns.audit_autostarts(entries.view_of())
             if !write_out_quiet(format_autoruns_output(entries.view_of(), findings.view_of(), as_json)) { return 2u8 }
             return if findings.is_empty() { 0u8 } else { 1u8 }
         }
         if cmd == "audit-vulns" {
-            let items = Vec.new<vela_vuln.InstalledItem>()
+            let items = Vec.new<bt_vuln.InstalledItem>()
             match parse_path_flag(args.view_of()) {
                 Option.Some(dir) => {
                     collect_lockfile_items(dir, 0u32, mut items)
@@ -873,8 +873,8 @@ pub fn main() -> u8 {
                     }
                 }
             }
-            let db = vela_vuln.default_db(random_or_fallback_key())
-            let findings = vela_vuln.audit_items(items.view_of(), db)
+            let db = bt_vuln.default_db(random_or_fallback_key())
+            let findings = bt_vuln.audit_items(items.view_of(), db)
             if !write_out_quiet(format_vulns_output(items.view_of(), findings.view_of(), as_json)) { return 2u8 }
             return if findings.is_empty() { 0u8 } else { 1u8 }
         }
@@ -898,9 +898,9 @@ pub fn main() -> u8 {
             }
             let raw_url = args[1u64]
             let key = random_or_fallback_key()
-            let db = vela_web.default_db(key)
-            let allow = Vec.new<vela_core.AllowRule>()
-            let res = vela_web.check_url(raw_url, db, allow.view_of())
+            let db = bt_web.default_db(key)
+            let allow = Vec.new<bt_core.AllowRule>()
+            let res = bt_web.check_url(raw_url, db, allow.view_of())
             let ok = if as_json {
                 write_out_quiet("${format_result_json(res)}\n")
             } else {
@@ -909,7 +909,7 @@ pub fn main() -> u8 {
             if !ok {
                 return 2u8
             }
-            if res.verdict == vela_core.VerdictKind.Malicious || res.verdict == vela_core.VerdictKind.Suspicious {
+            if res.verdict == bt_core.VerdictKind.Malicious || res.verdict == bt_core.VerdictKind.Suspicious {
                 return 1u8
             }
             return 0u8

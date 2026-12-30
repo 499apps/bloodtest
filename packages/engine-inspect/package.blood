@@ -2,11 +2,11 @@
 /// PE32/PE32+ static heuristics, script dropper detection, and VSS tamper detection.
 /// Zero capabilities (`caps: []`).
 Package {
-    name: "vela_inspect"
+    name: "bt_inspect"
     src: "."
     caps: []
     deps: [
-        Dep { name: "vela_core" }
-        Dep { name: "vela_sigs" }
+        Dep { name: "bt_core" }
+        Dep { name: "bt_sigs" }
     ]
 }

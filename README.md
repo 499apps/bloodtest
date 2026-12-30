@@ -1,28 +1,28 @@
-# Vela Shield
+# BloodTest
 
 **100% open-source, zero-telemetry, local-first Home PC Security Suite written in [Blood](https://github.com/anomalyco/blood).**
 
-Malwarebytes alone stops malware—it does **not** catch outdated vulnerable software, exposed home-network ports, weak Windows settings, or sneaky startup persistence. **Vela Shield** brings **7 complementary security pillars** into one fast, memory-safe, plain-English application:
+Malwarebytes alone stops malware—it does **not** catch outdated vulnerable software, exposed home-network ports, weak Windows settings, or sneaky startup persistence. **BloodTest** brings **7 complementary security pillars** into one fast, memory-safe, plain-English application:
 
-| Pillar | Open-Source Equivalent | Vela Shield Module | Status |
+| Pillar | Open-Source Equivalent | BloodTest Module | Status |
 |---|---|---|---|
-| **Anti-Malware & Real-Time Shields** | Malwarebytes | `vela_sigs`, `vela_inspect`, `vela_web` | Phase 1 slice implemented |
-| **Second-Opinion AV Signatures** | ClamAV | `vela_sigs` (`.hsb` SHA-256 + `.ndb` hex-wildcard importers) | Implemented |
-| **Continuous Software CVE Monitor** | Wazuh | `vela_vuln` (installed Windows apps + CISA KEV flags) | Implemented (curated DB + live Uninstall audit) |
-| **Project Dependency Scanner** | OSV-Scanner / Trivy | `vela_vuln` (`package-lock.json`, `Cargo.lock`, `requirements.txt`, `go.mod`) | Implemented |
-| **Open Ports & LAN Exposure** | OpenVAS / Nmap (`vulners`) | `vela_exposure` (loopback vs LAN/all-interfaces risk scorer) | Implemented (live `netstat -ano` audit) |
-| **OS Hardening Posture** | HardeningKitty (CIS / STIG) | `vela_hardening` (`HomeSafe` & `Strict` profiles + plain-English fixes) | Implemented (live read-only `reg.exe` audit) |
-| **Persistence & Autostart Hunter** | Sysinternals Autoruns | `vela_autoruns` (Run/RunOnce/Winlogon/IFEO/LOLBin/masquerade rules) | Implemented (live read-only `reg.exe` audit) |
+| **Anti-Malware & Real-Time Shields** | Malwarebytes | `bt_sigs`, `bt_inspect`, `bt_web` | Phase 1 slice implemented |
+| **Second-Opinion AV Signatures** | ClamAV | `bt_sigs` (`.hsb` SHA-256 + `.ndb` hex-wildcard importers) | Implemented |
+| **Continuous Software CVE Monitor** | Wazuh | `bt_vuln` (installed Windows apps + CISA KEV flags) | Implemented (curated DB + live Uninstall audit) |
+| **Project Dependency Scanner** | OSV-Scanner / Trivy | `bt_vuln` (`package-lock.json`, `Cargo.lock`, `requirements.txt`, `go.mod`) | Implemented |
+| **Open Ports & LAN Exposure** | OpenVAS / Nmap (`vulners`) | `bt_exposure` (loopback vs LAN/all-interfaces risk scorer) | Implemented (live `netstat -ano` audit) |
+| **OS Hardening Posture** | HardeningKitty (CIS / STIG) | `bt_hardening` (`HomeSafe` & `Strict` profiles + plain-English fixes) | Implemented (live read-only `reg.exe` audit) |
+| **Persistence & Autostart Hunter** | Sysinternals Autoruns | `bt_autoruns` (Run/RunOnce/Winlogon/IFEO/LOLBin/masquerade rules) | Implemented (live read-only `reg.exe` audit) |
 
-Part of the [499apps](https://github.com/499apps) Vela family (`vela-bookmarks`, `vela-messages`, `vela-shield`).
+An open-source project by [499apps](https://github.com/499apps).
 
-> **Status:** Early active development. Blood itself is early pre-alpha (`0.x`). Do not rely on Vela Shield as your sole endpoint protection yet.
+> **Status:** Early active development. Blood itself is early pre-alpha (`0.x`). Do not rely on BloodTest as your sole endpoint protection yet.
 
 ## Home-Safe vs. Power-User Design
 
-- **Plain-English Home Mode (`--profile home`, default):** Skips enterprise-only checks that break home networks (file sharing, printers, gaming), explains every risk clearly, and gives one unified **0–100 Home PC Security Score** via `vela-shield health`.
+- **Plain-English Home Mode (`--profile home`, default):** Skips enterprise-only checks that break home networks (file sharing, printers, gaming), explains every risk clearly, and gives one unified **0–100 Home PC Security Score** via `bloodtest health`.
 - **Strict / Power-User Mode (`--profile strict`, `--json`):** Scores all CIS/STIG checks and emits structured JSON for automation, scripting, or SIEM forwarding.
-- **Compiler-enforced least privilege (`caps: []`):** All 9 core/engine packages declare zero filesystem, network, process, environment, or clock capabilities. Only `vela_cli` accesses host APIs (strictly read-only for all `audit-*` and `health` commands).
+- **Compiler-enforced least privilege (`caps: []`):** All 9 core/engine packages declare zero filesystem, network, process, environment, or clock capabilities. Only `bt_cli` accesses host APIs (strictly read-only for all `audit-*` and `health` commands).
 - **Zero telemetry:** Everything runs locally. Any future cloud lookup (k-anonymity breach check / live OSV feed sync) is opt-in and off by default.
 
 ## Two-Tier Protection Model (Windows-First, Cross-Platform)
@@ -45,30 +45,30 @@ blood load .
 blood check
 blood lint
 blood test --all-reaching
-blood build vela_cli.main -o target/vela-shield
+blood build bt_cli.main -o target/bloodtest
 ```
 
 ### CLI Usage
 
 ```sh
 # Unified Home PC Security Score (Hardening + Ports + Autoruns + Installed Apps)
-vela-shield health
-vela-shield health --profile strict --json
+bloodtest health
+bloodtest health --profile strict --json
 
 # Individual read-only posture & vulnerability auditors
-vela-shield audit-ports --json
-vela-shield audit-hardening --profile home --json
-vela-shield audit-autoruns --json
-vela-shield audit-vulns --json
-vela-shield audit-vulns --path C:\path\to\project --json
+bloodtest audit-ports --json
+bloodtest audit-hardening --profile home --json
+bloodtest audit-autoruns --json
+bloodtest audit-vulns --json
+bloodtest audit-vulns --path C:\path\to\project --json
 
 # File & URL threat scanning
-vela-shield scan README.md --json
-vela-shield check-url https://phishing.test.invalid/login --json
+bloodtest scan README.md --json
+bloodtest check-url https://phishing.test.invalid/login --json
 
 # Info
-vela-shield version
-vela-shield help
+bloodtest version
+bloodtest help
 ```
 
 Exit codes: `0` clean / healthy, `1` threats or findings detected, `2` error or invalid arguments.

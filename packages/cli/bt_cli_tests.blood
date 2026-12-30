@@ -1,4 +1,4 @@
-namespace vela_cli
+namespace bt_cli
 
 priv fn test_key() -> std.crypto.SipKey {
     std.crypto.SipKey.from_bytes([
@@ -47,11 +47,11 @@ test "collect_lockfile_items parses requirements.txt and Cargo.lock via MemFs" {
     provide { std.sys.MemFs } {
         std.sys.write_text("requirements.txt", "cryptography==41.0.1\n")?
         std.sys.write_text("Cargo.lock", "[[package]]\nname = \"h2\"\nversion = \"0.3.15\"\n")?
-        let items = Vec.new<vela_vuln.InstalledItem>()
+        let items = Vec.new<bt_vuln.InstalledItem>()
         collect_lockfile_items(".", 0u32, mut items)
         assert items.len() == 2u64
-        let db = vela_vuln.default_db(test_key())
-        let findings = vela_vuln.audit_items(items.view_of(), db)
+        let db = bt_vuln.default_db(test_key())
+        let findings = bt_vuln.audit_items(items.view_of(), db)
         assert findings.len() == 2u64
     }
 }

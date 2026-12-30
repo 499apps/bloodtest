@@ -1,4 +1,4 @@
-namespace vela_core
+namespace bt_core
 
 /// Threat severity ordered from informational to critical.
 @derive(Copy, Eq, Show)

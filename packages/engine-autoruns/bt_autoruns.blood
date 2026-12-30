@@ -1,4 +1,4 @@
-namespace vela_autoruns
+namespace bt_autoruns
 
 /// Persistence mechanism where an autostart entry was discovered.
 @derive(Copy, Eq, Show)
@@ -49,7 +49,7 @@ pub struct AutostartFinding {
     pub location: str,
     pub name: str,
     pub command: str,
-    pub severity: vela_core.Severity,
+    pub severity: bt_core.Severity,
     pub score: u32,
     pub rule_id: str,
     pub reason: str,
@@ -184,7 +184,7 @@ pub fn audit_autostarts(entries: [AutostartEntry]) -> Vec<AutostartFinding> {
                 location: e.location.clone(),
                 name: e.name.clone(),
                 command: e.command.clone(),
-                severity: vela_core.Severity.Critical,
+                severity: bt_core.Severity.Critical,
                 score: 95u32,
                 rule_id: "AUTO-IFEO-HIJACK",
                 reason: "Image File Execution Options Debugger hijack intercepts target executable launches",
@@ -197,7 +197,7 @@ pub fn audit_autostarts(entries: [AutostartEntry]) -> Vec<AutostartFinding> {
                 location: e.location.clone(),
                 name: e.name.clone(),
                 command: e.command.clone(),
-                severity: vela_core.Severity.High,
+                severity: bt_core.Severity.High,
                 score: 80u32,
                 rule_id: "AUTO-APPINIT",
                 reason: "AppInit_DLLs injects code into every user-mode process that loads user32.dll",
@@ -210,7 +210,7 @@ pub fn audit_autostarts(entries: [AutostartEntry]) -> Vec<AutostartFinding> {
                 location: e.location.clone(),
                 name: e.name.clone(),
                 command: e.command.clone(),
-                severity: vela_core.Severity.High,
+                severity: bt_core.Severity.High,
                 score: 85u32,
                 rule_id: "AUTO-LOLBIN",
                 reason: "Startup entry abuses a built-in scripting/system tool (LOLBin) to fetch or decode payloads",
@@ -223,7 +223,7 @@ pub fn audit_autostarts(entries: [AutostartEntry]) -> Vec<AutostartFinding> {
                 location: e.location.clone(),
                 name: e.name.clone(),
                 command: e.command.clone(),
-                severity: vela_core.Severity.Critical,
+                severity: bt_core.Severity.Critical,
                 score: 90u32,
                 rule_id: "AUTO-MASQUERADE",
                 reason: "Startup entry impersonates a core Windows system process outside System32/SysWOW64",
@@ -236,7 +236,7 @@ pub fn audit_autostarts(entries: [AutostartEntry]) -> Vec<AutostartFinding> {
                 location: e.location.clone(),
                 name: e.name.clone(),
                 command: e.command.clone(),
-                severity: vela_core.Severity.Medium,
+                severity: bt_core.Severity.Medium,
                 score: 55u32,
                 rule_id: "AUTO-DROPZONE",
                 reason: "Startup entry launches directly from a Temp, Downloads, or Public folder",

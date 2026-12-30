@@ -1,4 +1,4 @@
-namespace vela_inspect
+namespace bt_inspect
 
 /// Constructs a minimal valid PE64 synthetic buffer with one section.
 priv fn make_pe64(chars: u32, payload_fill_uniform: bool) -> Vec<u8> {

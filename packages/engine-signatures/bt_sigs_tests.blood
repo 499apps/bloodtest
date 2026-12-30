@@ -1,4 +1,4 @@
-namespace vela_sigs
+namespace bt_sigs
 
 priv fn test_key() -> std.crypto.SipKey {
     std.crypto.SipKey.from_bytes([
@@ -30,7 +30,7 @@ test "eicar detected by hash and pattern" {
 
 test "clean buffer produces zero detections" {
     let db = default_db(test_key())
-    let clean = std.bytes.of_str("hello world from vela shield")
+    let clean = std.bytes.of_str("hello world from bloodtest")
     let hits = scan_bytes(clean.view_of(), db)
     assert hits.is_empty()
 }
@@ -95,11 +95,11 @@ test "load_clamav_hsb imports SHA-256 and skips invalid lines" {
 
 test "load_clamav_ndb imports hex wildcards and skips unsupported jumps" {
     let db = new_db(test_key())
-    let ndb = "# comment\nWin.Test.SkipJump:0:*:4d5a{2-8}5045\nWin.Test.ClamNDB:0:*:5645??415348\nbad:line\n"
+    let ndb = "# comment\nWin.Test.SkipJump:0:*:4d5a{2-8}5045\nWin.Test.ClamNDB:0:*:424c??545354\nbad:line\n"
     let loaded = load_clamav_ndb(mut db, ndb)
     assert loaded == 1u64
 
-    let sample = std.bytes.of_str("prefix VELASH suffix")
+    let sample = std.bytes.of_str("prefix BLDTST suffix")
     let hits = scan_bytes(sample.view_of(), db)
     assert hits.len() == 1u64
     assert hits[0u64].rule_id == "CLAMAV-NDB"

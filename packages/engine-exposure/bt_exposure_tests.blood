@@ -1,4 +1,4 @@
-namespace vela_exposure
+namespace bt_exposure
 
 test "classify_bind_scope distinguishes loopback vs exposed" {
     assert classify_bind_scope("127.0.0.1") == BindScope.Loopback

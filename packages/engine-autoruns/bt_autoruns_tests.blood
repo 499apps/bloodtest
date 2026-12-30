@@ -1,4 +1,4 @@
-namespace vela_autoruns
+namespace bt_autoruns
 
 test "audit_autostarts flags IFEO, LOLBin, masquerade, and drop-zone entries" {
     let entries = Vec.new<AutostartEntry>()

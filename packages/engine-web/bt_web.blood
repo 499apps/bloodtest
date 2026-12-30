@@ -1,9 +1,9 @@
-namespace vela_web
+namespace bt_web
 
 /// Metadata for a blocked domain/host entry in the web protection database.
 pub struct DomainRule {
-    pub category: vela_core.ThreatCategory,
-    pub severity: vela_core.Severity,
+    pub category: bt_core.ThreatCategory,
+    pub severity: bt_core.Severity,
     pub score: u32,
     pub reason: str,
 }
@@ -158,26 +158,26 @@ pub fn add_domain(mut db: WebFilterDb, domain: str, move rule: DomainRule) {
 pub fn default_db(key: std.crypto.SipKey) -> WebFilterDb {
     let db = new_db(key)
     add_domain(mut db, "phishing.test.invalid", DomainRule {
-        category: vela_core.ThreatCategory.Phishing,
-        severity: vela_core.Severity.High,
+        category: bt_core.ThreatCategory.Phishing,
+        severity: bt_core.Severity.High,
         score: 90u32,
         reason: "known phishing domain (test feed)",
     })
     add_domain(mut db, "malware.test.invalid", DomainRule {
-        category: vela_core.ThreatCategory.Malware,
-        severity: vela_core.Severity.Critical,
+        category: bt_core.ThreatCategory.Malware,
+        severity: bt_core.Severity.Critical,
         score: 100u32,
         reason: "known malware distribution domain (test feed)",
     })
     add_domain(mut db, "miner.test.invalid", DomainRule {
-        category: vela_core.ThreatCategory.Cryptominer,
-        severity: vela_core.Severity.Medium,
+        category: bt_core.ThreatCategory.Cryptominer,
+        severity: bt_core.Severity.Medium,
         score: 50u32,
         reason: "known browser cryptominer host (test feed)",
     })
     add_domain(mut db, "tracker.test.invalid", DomainRule {
-        category: vela_core.ThreatCategory.Tracker,
-        severity: vela_core.Severity.Low,
+        category: bt_core.ThreatCategory.Tracker,
+        severity: bt_core.Severity.Low,
         score: 15u32,
         reason: "third-party tracking domain (test feed)",
     })
@@ -185,15 +185,15 @@ pub fn default_db(key: std.crypto.SipKey) -> WebFilterDb {
 }
 
 /// Looks up `host` and each parent suffix (e.g. `a.b.c` -> `a.b.c`, `b.c`, `c`).
-priv fn lookup_domain_suffix(host: str, db: WebFilterDb) -> Option<vela_core.Detection> {
+priv fn lookup_domain_suffix(host: str, db: WebFilterDb) -> Option<bt_core.Detection> {
     let candidate = host.clone()
     let depth: u32 = 0u32
     while !candidate.is_empty() && depth < 16u32 {
         match db.domains.get_view_str(candidate) {
             Option.Some(r) => {
-                return Option.Some(vela_core.Detection {
+                return Option.Some(bt_core.Detection {
                     rule_id: "WEB-DOMAIN-BLOCK",
-                    name: "Web.Blocked.${vela_core.category_name(r.category)}",
+                    name: "Web.Blocked.${bt_core.category_name(r.category)}",
                     category: r.category,
                     severity: r.severity,
                     score: r.score,
@@ -221,59 +221,59 @@ priv fn lookup_domain_suffix(host: str, db: WebFilterDb) -> Option<vela_core.Det
 }
 
 /// Evaluates a URL against `allow` overrides, `db` domain-suffix rules, and phishing heuristics.
-pub fn check_url(raw_url: str, db: WebFilterDb, allow: [vela_core.AllowRule]) -> vela_core.ScanResult {
+pub fn check_url(raw_url: str, db: WebFilterDb, allow: [bt_core.AllowRule]) -> bt_core.ScanResult {
     let parsed = parse_url(raw_url)
     if parsed.host.is_empty() {
-        return vela_core.aggregate_result(raw_url, Vec.new<vela_core.Detection>(), false)
+        return bt_core.aggregate_result(raw_url, Vec.new<bt_core.Detection>(), false)
     }
-    if vela_core.is_allowed(parsed.host, vela_core.ShieldKind.Web, allow) {
-        return vela_core.aggregate_result(raw_url, Vec.new<vela_core.Detection>(), true)
+    if bt_core.is_allowed(parsed.host, bt_core.ShieldKind.Web, allow) {
+        return bt_core.aggregate_result(raw_url, Vec.new<bt_core.Detection>(), true)
     }
-    let hits = Vec.new<vela_core.Detection>()
+    let hits = Vec.new<bt_core.Detection>()
     match lookup_domain_suffix(parsed.host, db) {
         Option.Some(d) => { hits.push(move d) }
         Option.None => {}
     }
     if parsed.has_userinfo {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "WEB-HEUR-USERINFO",
             name: "Web.Heuristic.CredentialInUrl",
-            category: vela_core.ThreatCategory.Phishing,
-            severity: vela_core.Severity.Medium,
+            category: bt_core.ThreatCategory.Phishing,
+            severity: bt_core.Severity.Medium,
             score: 45u32,
             reason: "URL embeds userinfo '@' before host (common phishing obfuscation)",
         })
     }
     if parsed.host.contains("xn--") {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "WEB-HEUR-PUNYCODE",
             name: "Web.Heuristic.PunycodeHomograph",
-            category: vela_core.ThreatCategory.Phishing,
-            severity: vela_core.Severity.Low,
+            category: bt_core.ThreatCategory.Phishing,
+            severity: bt_core.Severity.Low,
             score: 25u32,
             reason: "URL uses punycode IDN label (review for homograph impersonation)",
         })
     }
     if count_dots(parsed.host) >= 5u32 {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "WEB-HEUR-SUBDOMAIN",
             name: "Web.Heuristic.ExcessiveSubdomains",
-            category: vela_core.ThreatCategory.Scam,
-            severity: vela_core.Severity.Medium,
+            category: bt_core.ThreatCategory.Scam,
+            severity: bt_core.Severity.Medium,
             score: 35u32,
             reason: "excessive subdomain depth often used to disguise phishing hosts",
         })
     }
     let path_lower = std.text.ascii_lower_str(parsed.path)
     if is_ipv4_literal(parsed.host) && is_exec_download_path(path_lower) {
-        hits.push(vela_core.Detection {
+        hits.push(bt_core.Detection {
             rule_id: "WEB-HEUR-IPEXE",
             name: "Web.Heuristic.RawIpExecutable",
-            category: vela_core.ThreatCategory.Malware,
-            severity: vela_core.Severity.High,
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
             score: 70u32,
             reason: "direct executable download from raw IPv4 address",
         })
     }
-    vela_core.aggregate_result(raw_url, move hits, false)
+    bt_core.aggregate_result(raw_url, move hits, false)
 }
