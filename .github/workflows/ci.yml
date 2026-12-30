@@ -25,6 +25,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           lfs: false
+          persist-credentials: false
 
       - name: Install Blood (Linux / macOS)
         if: runner.os != 'Windows'
