@@ -60,7 +60,7 @@ jobs:
       - name: Verify toolchain
         run: blood --version
 
-      - name: Load, check, lint, test, and build CLI (Linux / macOS)
+      - name: Load, check, lint, test, and build (Linux / macOS)
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -70,8 +70,10 @@ jobs:
           blood lint
           blood test --all-reaching
           blood build bt_cli.main -o target/bloodtest
+          blood build bt_daemon.main -o target/bloodtest-daemon
+          blood build bt_feedbuild.main -o target/bloodtest-feedbuild
 
-      - name: Load, check, lint, test, and build CLI (Windows)
+      - name: Load, check, lint, test, and build (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -80,7 +82,12 @@ jobs:
           blood check
           blood lint
           blood test --all-reaching
-          $stageExe = Join-Path $env:TEMP "bloodtest.exe"
-          blood build bt_cli.main -o $stageExe
-          Copy-Item -Force $stageExe target\bloodtest.exe
-          Remove-Item -Force $stageExe -ErrorAction SilentlyContinue
+          $c = Join-Path $env:TEMP "bloodtest.exe"
+          $d = Join-Path $env:TEMP "bloodtest-daemon.exe"
+          $f = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
+          blood build bt_cli.main -o $c
+          blood build bt_daemon.main -o $d
+          blood build bt_feedbuild.main -o $f
+          Copy-Item -Force $c target\bloodtest.exe
+          Copy-Item -Force $d target\bloodtest-daemon.exe
+          Copy-Item -Force $f target\bloodtest-feedbuild.exe

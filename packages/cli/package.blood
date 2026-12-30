@@ -1,9 +1,9 @@
-/// BloodTest command-line interface: complete 100% open-source Home PC Security Suite.
+/// BloodTest command-line interface & local Web UI: complete 100% open-source Home PC Security Suite.
 Package {
     name: "bt_cli"
     src: "."
     entry: "bt_cli.main"
-    caps: [.Fs, .Stdio, .Env, .Random, .Process]
+    caps: [.Fs, .Stdio, .Env, .Random, .Process, .Net]
     deps: [
         Dep { name: "bt_core" }
         Dep { name: "bt_platform" }
@@ -24,5 +24,6 @@ Package {
         Dep { name: "bt_vpn" }
         Dep { name: "bt_intel" }
         Dep { name: "bt_quarantine" }
+        Dep { name: "bt_webui" }
     ]
 }

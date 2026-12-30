@@ -1,0 +1,214 @@
+namespace bt_webui
+
+/// Parsed HTTP/1.1 request line (method, path without query, raw query string).
+pub struct HttpRequest {
+    pub method: str,
+    pub path: str,
+    pub query: str,
+}
+
+/// Parses the first line of an HTTP/1.1 request (`GET /path?a=b HTTP/1.1`).
+/// Returns `.None` on empty, oversized, or malformed request lines.
+pub fn parse_http_request(raw: str) -> Option<HttpRequest> {
+    if raw.is_empty() || raw.len() > 16384u64 {
+        return Option.None
+    }
+    let eol_opt: Option<u64> = try {
+        Option.Some(raw.find("\n")?)
+    } catch {
+        std.NotFound => Option.None
+    }
+    let first_line = match eol_opt {
+        Option.Some(idx) => raw[0u64..idx].trim(),
+        Option.None => raw.trim(),
+    }
+    let parts = first_line.split(" ")
+    if parts.len() < 2u64 {
+        return Option.None
+    }
+    let method = parts[0u64].trim().clone()
+    let target = parts[1u64].trim()
+    if method.is_empty() || !target.starts_with("/") {
+        return Option.None
+    }
+    let q_opt: Option<u64> = try {
+        Option.Some(target.find("?")?)
+    } catch {
+        std.NotFound => Option.None
+    }
+    match q_opt {
+        Option.Some(qidx) => {
+            Option.Some(HttpRequest {
+                method,
+                path: target[0u64..qidx].clone(),
+                query: target[qidx + 1u64..target.len()].clone(),
+            })
+        }
+        Option.None => {
+            Option.Some(HttpRequest {
+                method,
+                path: target.clone(),
+                query: "",
+            })
+        }
+    }
+}
+
+priv fn hex_val(b: u8) -> Option<u8> {
+    if b >= 48u8 && b <= 57u8 { return Option.Some(b - 48u8) }
+    if b >= 65u8 && b <= 70u8 { return Option.Some(b - 55u8) }
+    if b >= 97u8 && b <= 102u8 { return Option.Some(b - 87u8) }
+    Option.None
+}
+
+/// Percent-decodes a URL query component (`%20`, `+` -> space).
+pub fn url_decode(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        let b = s.byte(i)
+        if b == 43u8 {
+            out.push_byte(32u8)
+            i = i + 1u64
+        } else if b == 37u8 && i + 2u64 < n {
+            match (hex_val(s.byte(i + 1u64)), hex_val(s.byte(i + 2u64))) {
+                (Option.Some(h), Option.Some(l)) => {
+                    out.push_byte((h << 4u8) | l)
+                    i = i + 3u64
+                }
+                _ => {
+                    out.push_byte(b)
+                    i = i + 1u64
+                }
+            }
+        } else {
+            out.push_byte(b)
+            i = i + 1u64
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Extracts and URL-decodes a single query parameter `key` from `query`.
+pub fn query_param(query: str, key: str) -> Option<str> {
+    if query.is_empty() || key.is_empty() {
+        return Option.None
+    }
+    let pairs = query.split("&")
+    for p in pairs {
+        let eq_opt: Option<u64> = try {
+            Option.Some(p.find("=")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(idx) = eq_opt else { continue }
+        let k = p[0u64..idx]
+        if k == key {
+            return Option.Some(url_decode(p[idx + 1u64..p.len()]))
+        }
+    }
+    Option.None
+}
+
+/// Formats a strict HTTP/1.1 response with zero-CDN CSP headers.
+pub fn http_response(status: str, content_type: str, body: str) -> Vec<u8> {
+    let body_bytes = std.bytes.of_str(body)
+    let out = std.bytes.Bytes.with_capacity(256u64 + body_bytes.len())
+    out.push_str("HTTP/1.1 ")
+    out.push_str(status)
+    out.push_str("\r\nContent-Type: ")
+    out.push_str(content_type)
+    out.push_str("\r\nContent-Length: ")
+    out.push_u64(body_bytes.len())
+    out.push_str("\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'\r\n\r\n")
+    out.push_bytes(body_bytes.view_of())
+    out.into_vec()
+}
+
+/// Single-file, zero-CDN, dark-mode BloodTest Home PC Security Dashboard.
+pub fn dashboard_html() -> str {
+    let out = std.bytes.Bytes.with_capacity(14336u64)
+    out.push_str("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>BloodTest — Home PC Security Suite</title><style>")
+    out.push_str(":root{--bg:#0b0f17;--panel:#131a27;--panel2:#1a2436;--border:#263248;--text:#e6edf7;--muted:#8fa0bd;--accent:#ef4444;--ok:#22c55e;--warn:#f59e0b;--info:#3b82f6;}")
+    out.push_str("*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}")
+    out.push_str("body{background:var(--bg);color:var(--text);display:flex;min-height:100vh}")
+    out.push_str("aside{width:236px;background:var(--panel);border-right:1px solid var(--border);padding:20px 14px;display:flex;flex-direction:column;gap:6px}")
+    out.push_str(".brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px;font-weight:700;font-size:18px;letter-spacing:.2px}")
+    out.push_str(".dot{width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}")
+    out.push_str("nav button{width:100%;text-align:left;background:transparent;border:1px solid transparent;color:var(--muted);padding:10px 12px;border-radius:8px;font-size:13.5px;cursor:pointer;transition:.15s}")
+    out.push_str("nav button:hover{background:var(--panel2);color:var(--text)}")
+    out.push_str("nav button.active{background:var(--panel2);border-color:var(--border);color:var(--text);font-weight:600}")
+    out.push_str(".foot{margin-top:auto;font-size:11px;color:var(--muted);padding:10px 8px;border-top:1px solid var(--border);line-height:1.5}")
+    out.push_str("main{flex:1;padding:28px 32px;max-width:1200px}")
+    out.push_str("header{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;gap:12px;flex-wrap:wrap}")
+    out.push_str("h1{font-size:22px;font-weight:700}.sub{font-size:13px;color:var(--muted);margin-top:3px}")
+    out.push_str(".controls{display:flex;gap:8px;align-items:center}")
+    out.push_str(".btn{background:var(--panel2);color:var(--text);border:1px solid var(--border);padding:8px 14px;border-radius:8px;font-size:13px;cursor:pointer;font-weight:500}")
+    out.push_str(".btn:hover{border-color:#3b4e70}.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}")
+    out.push_str("select,input,textarea{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:9px 12px;font-size:13px}")
+    out.push_str(".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:20px}")
+    out.push_str(".card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px}")
+    out.push_str(".hero{display:flex;align-items:center;gap:26px;flex-wrap:wrap;margin-bottom:20px}")
+    out.push_str(".ring{width:132px;height:132px;position:relative;flex-shrink:0}")
+    out.push_str(".ring svg{transform:rotate(-90deg);width:132px;height:132px}")
+    out.push_str(".ring .val{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:30px}")
+    out.push_str(".ring .lbl{font-size:11px;color:var(--muted);font-weight:500}")
+    out.push_str(".kpi-num{font-size:28px;font-weight:700;margin:6px 0 4px}.kpi-lbl{font-size:12px;color:var(--muted)}")
+    out.push_str(".badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;text-transform:uppercase}")
+    out.push_str(".b-pass,.b-clean{background:rgba(34,197,94,.16);color:#4ade80}.b-fail,.b-critical,.b-high,.b-malicious{background:rgba(239,68,68,.18);color:#f87171}")
+    out.push_str(".b-medium,.b-suspicious{background:rgba(245,158,11,.18);color:#fbbf24}.b-unknown,.b-low,.b-info{background:rgba(59,130,246,.16);color:#60a5fa}")
+    out.push_str("table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}")
+    out.push_str("th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--border);vertical-align:top}th{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.4px}")
+    out.push_str(".row-flex{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.row-flex input,.row-flex textarea{flex:1;min-width:240px}")
+    out.push_str(".mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}")
+    out.push_str(".hide{display:none}.muted{color:var(--muted);font-size:13px}.pill{font-size:11.5px;padding:3px 9px;border-radius:6px;background:var(--panel2);border:1px solid var(--border);color:var(--muted)}")
+    out.push_str("</style></head><body>")
+    out.push_str("<aside><div class=\"brand\"><span class=\"dot\"></span>BloodTest</div><nav>")
+    out.push_str("<button class=\"active\" data-tab=\"dash\">Dashboard</button>")
+    out.push_str("<button data-tab=\"hard\">Hardening (CIS)</button>")
+    out.push_str("<button data-tab=\"ports\">Open Ports</button>")
+    out.push_str("<button data-tab=\"auto\">Autoruns & Tasks</button>")
+    out.push_str("<button data-tab=\"vulns\">Outdated Apps (CVEs)</button>")
+    out.push_str("<button data-tab=\"scan\">Scanner / URL / Scam</button>")
+    out.push_str("<button data-tab=\"adw\">AdwCleaner & Rootkit</button>")
+    out.push_str("<button data-tab=\"vault\">Quarantine Vault</button>")
+    out.push_str("</nav><div class=\"foot\">100% Open Source &bull; Blood<br>Zero Telemetry &bull; Localhost Only<br><span class=\"pill\">127.0.0.1 loopback</span></div></aside>")
+    out.push_str("<main><header><div><h1 id=\"title\">Home PC Security Dashboard</h1><div class=\"sub\">Real-time read-only posture across Malware, CVEs, Ports, Autoruns, Hardening &amp; Vault</div></div>")
+    out.push_str("<div class=\"controls\"><select id=\"profile\"><option value=\"home\">Home-Safe Profile</option><option value=\"strict\">Strict (CIS) Profile</option></select><button class=\"btn primary\" id=\"refresh\">Refresh Audit</button></div></header>")
+    // Dashboard view
+    out.push_str("<section id=\"tab-dash\"><div class=\"card hero\"><div class=\"ring\"><svg viewBox=\"0 0 120 120\"><circle cx=\"60\" cy=\"60\" r=\"50\" fill=\"none\" stroke=\"#263248\" stroke-width=\"11\"/><circle id=\"arc\" cx=\"60\" cy=\"60\" r=\"50\" fill=\"none\" stroke=\"#22c55e\" stroke-width=\"11\" stroke-linecap=\"round\" stroke-dasharray=\"314\" stroke-dashoffset=\"314\"/></svg><div class=\"val\"><span id=\"hscore\">--</span><span class=\"lbl\">HEALTH</span></div></div><div><h2 id=\"hstatus\" style=\"font-size:20px;margin-bottom:6px\">Scanning your PC...</h2><p class=\"muted\" id=\"hsummary\">Reading firewall, UAC, Defender, open ports, startup entries, and installed apps locally.</p><div style=\"margin-top:12px;display:flex;gap:8px;flex-wrap:wrap\" id=\"hbadges\"></div></div></div>")
+    out.push_str("<div class=\"grid\"><div class=\"card\"><div class=\"kpi-lbl\">Hardening (CIS)</div><div class=\"kpi-num\" id=\"k-hard\">--</div><div class=\"muted\" id=\"k-hard-sub\">Loading...</div></div><div class=\"card\"><div class=\"kpi-lbl\">Open Ports</div><div class=\"kpi-num\" id=\"k-ports\">--</div><div class=\"muted\" id=\"k-ports-sub\">Loading...</div></div><div class=\"card\"><div class=\"kpi-lbl\">Startup / Autoruns</div><div class=\"kpi-num\" id=\"k-auto\">--</div><div class=\"muted\" id=\"k-auto-sub\">Loading...</div></div><div class=\"card\"><div class=\"kpi-lbl\">Installed Apps & CVEs</div><div class=\"kpi-num\" id=\"k-vuln\">--</div><div class=\"muted\" id=\"k-vuln-sub\">Loading...</div></div></div></section>")
+    // Other tabs
+    out.push_str("<section id=\"tab-hard\" class=\"hide\"><div class=\"card\"><h3>OS Hardening Checks</h3><div id=\"hard-body\" class=\"muted\">Click Refresh Audit to load.</div></div></section>")
+    out.push_str("<section id=\"tab-ports\" class=\"hide\"><div class=\"card\"><h3>LAN-Exposed Ports</h3><div id=\"ports-body\" class=\"muted\">Click Refresh Audit to load.</div></div></section>")
+    out.push_str("<section id=\"tab-auto\" class=\"hide\"><div class=\"card\"><h3>Persistence &amp; Startup Findings</h3><div id=\"auto-body\" class=\"muted\">Click Refresh Audit to load.</div></div></section>")
+    out.push_str("<section id=\"tab-vulns\" class=\"hide\"><div class=\"card\"><h3>Outdated Applications &amp; Known CVEs</h3><div id=\"vulns-body\" class=\"muted\">Click Refresh Audit to load.</div></div></section>")
+    out.push_str("<section id=\"tab-scan\" class=\"hide\"><div class=\"card\" style=\"margin-bottom:14px\"><h3>File / Folder Malware Scan</h3><div class=\"row-flex\"><input id=\"in-scan\" placeholder=\"e.g. README.md or C:\\Users\\you\\Downloads\"><button class=\"btn primary\" id=\"btn-scan\">Scan</button></div><pre id=\"out-scan\" class=\"mono muted\"></pre></div>")
+    out.push_str("<div class=\"card\" style=\"margin-bottom:14px\"><h3>URL Phishing &amp; Web Guard</h3><div class=\"row-flex\"><input id=\"in-url\" placeholder=\"https://phishing.test.invalid/login\"><button class=\"btn primary\" id=\"btn-url\">Check URL</button></div><pre id=\"out-url\" class=\"mono muted\"></pre></div>")
+    out.push_str("<div class=\"card\"><h3>Offline Scam Message Checker</h3><div class=\"row-flex\"><textarea id=\"in-scam\" rows=\"3\" placeholder=\"Paste a suspicious email, SMS, or tech-support popup message...\"></textarea><button class=\"btn primary\" id=\"btn-scam\">Analyze</button></div><pre id=\"out-scam\" class=\"mono muted\"></pre></div></section>")
+    out.push_str("<section id=\"tab-adw\" class=\"hide\"><div class=\"card\" style=\"margin-bottom:14px\"><h3>AdwCleaner (HOSTS, Proxy &amp; PUPs)</h3><div id=\"adw-body\" class=\"muted\">Loading...</div></div><div class=\"card\"><h3>Rootkit Kernel Driver Audit</h3><div id=\"rk-body\" class=\"muted\">Loading...</div></div></section>")
+    out.push_str("<section id=\"tab-vault\" class=\"hide\"><div class=\"card\"><h3>Encrypted Quarantine Vault (ChaCha20-Poly1305)</h3><div id=\"vault-body\" class=\"muted\">Loading...</div></div></section>")
+    // Client-side JS (zero external dependencies)
+    out.push_str("</main><script>")
+    out.push_str("const esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));")
+    out.push_str("const b=t=>'<span class=\"badge b-'+esc(String(t).toLowerCase())+'\">'+esc(t)+'</span>';")
+    out.push_str("const titles={dash:'Home PC Security Dashboard',hard:'OS Hardening (CIS)',ports:'Open Ports & LAN Exposure',auto:'Autoruns & Scheduled Tasks',vulns:'Outdated Apps & CVEs',scan:'Scanner, URL & Scam Guard',adw:'AdwCleaner & Rootkit Audit',vault:'Encrypted Quarantine Vault'};")
+    out.push_str("document.querySelectorAll('nav button').forEach(btn=>btn.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));btn.classList.add('active');document.querySelectorAll('main section').forEach(s=>s.classList.add('hide'));const id=btn.dataset.tab;document.getElementById('tab-'+id).classList.remove('hide');document.getElementById('title').textContent=titles[id];});")
+    out.push_str("async function jget(u){const r=await fetch(u);return r.json();}")
+    out.push_str("async function refresh(){const p=document.getElementById('profile').value;")
+    out.push_str("try{const h=await jget('/api/health?profile='+p);const sc=h.health_score||0;document.getElementById('hscore').textContent=sc;const arc=document.getElementById('arc');arc.style.strokeDashoffset=String(314-(314*sc/100));arc.style.stroke=sc>=80?'#22c55e':(sc>=55?'#f59e0b':'#ef4444');document.getElementById('hstatus').textContent=sc>=80?'Your PC looks well protected':(sc>=55?'A few items need attention':'Action recommended');document.getElementById('hsummary').textContent='Profile: '+h.profile+' · Checked '+h.installed_apps+' apps, '+h.listening_ports+' ports, and '+h.autorun_entries+' startup entries.';document.getElementById('k-hard').textContent=h.hardening_score+'/100';document.getElementById('k-hard-sub').textContent='Grade '+h.hardening_grade+' · '+h.hardening_failed+' failed';document.getElementById('k-ports').textContent=h.port_risks+' risks';document.getElementById('k-ports-sub').textContent=h.listening_ports+' listening sockets';document.getElementById('k-auto').textContent=h.autorun_risks+' alerts';document.getElementById('k-auto-sub').textContent=h.autorun_entries+' startup entries';document.getElementById('k-vuln').textContent=h.vulnerabilities+' CVEs';document.getElementById('k-vuln-sub').textContent=h.installed_apps+' installed apps checked';}catch(e){document.getElementById('hstatus').textContent='Error loading health audit';}")
+    out.push_str("jget('/api/hardening?profile='+p).then(d=>{document.getElementById('hard-body').innerHTML='<table><tr><th>Status</th><th>Check</th><th>CIS</th><th>Fix Guidance</th></tr>'+d.checks.map(c=>'<tr><td>'+b(c.status)+'</td><td>'+esc(c.title)+'</td><td class=\"mono\">'+esc(c.ref)+'</td><td class=\"muted\">'+esc(c.status==='fail'?c.fix:'No action needed')+'</td></tr>').join('')+'</table>';});")
+    out.push_str("jget('/api/ports').then(d=>{document.getElementById('ports-body').innerHTML=d.exposure_findings.length?'<table><tr><th>Severity</th><th>Port</th><th>Bind</th><th>Service</th><th>Fix</th></tr>'+d.exposure_findings.map(f=>'<tr><td>'+b(f.severity)+'</td><td class=\"mono\">'+esc(f.proto+':'+f.port)+'</td><td class=\"mono\">'+esc(f.bind)+'</td><td>'+esc(f.service)+'</td><td class=\"muted\">'+esc(f.fix)+'</td></tr>').join('')+'</table>':'<p class=\"muted\">No risky LAN-exposed ports found.</p>';});")
+    out.push_str("jget('/api/autoruns').then(d=>{document.getElementById('auto-body').innerHTML=d.findings.length?'<table><tr><th>Severity</th><th>Rule</th><th>Name</th><th>Command</th></tr>'+d.findings.map(f=>'<tr><td>'+b(f.severity)+'</td><td class=\"mono\">'+esc(f.rule_id)+'</td><td>'+esc(f.name)+'</td><td class=\"mono muted\">'+esc(f.command)+'</td></tr>').join('')+'</table>':'<p class=\"muted\">No suspicious startup entries across '+d.entries_scanned+' items.</p>';});")
+    out.push_str("jget('/api/vulns').then(d=>{document.getElementById('vulns-body').innerHTML=d.vulnerabilities.length?'<table><tr><th>Severity</th><th>CVE</th><th>App</th><th>Installed</th><th>Fix</th></tr>'+d.vulnerabilities.map(v=>'<tr><td>'+b(v.severity)+'</td><td class=\"mono\">'+esc(v.cve)+(v.kev?' '+b('critical'):'')+'</td><td>'+esc(v.item)+'</td><td class=\"mono\">'+esc(v.installed)+'</td><td class=\"muted\">'+esc(v.fix)+'</td></tr>').join('')+'</table>':'<p class=\"muted\">No known CVEs across '+d.items_scanned+' installed apps.</p>';});")
+    out.push_str("jget('/api/adw').then(d=>{document.getElementById('adw-body').innerHTML=d.findings.length?d.findings.map(f=>'<div>'+b(f.severity)+' '+esc(f.name)+' — '+esc(f.reason)+'</div>').join(''):'<p class=\"muted\">Clean: no HOSTS hijacks, suspicious proxies, or known PUPs detected.</p>';});")
+    out.push_str("jget('/api/rootkit').then(d=>{document.getElementById('rk-body').innerHTML=d.findings.length?d.findings.map(f=>'<div>'+b(f.severity)+' '+esc(f.target)+' — '+esc(f.reason)+'</div>').join(''):'<p class=\"muted\">Clean: '+d.drivers_checked+' kernel driver paths checked, 0 suspicious locations.</p>';});")
+    out.push_str("jget('/api/quarantine').then(d=>{document.getElementById('vault-body').innerHTML=d.records.length?'<table><tr><th>Status</th><th>ID</th><th>Threat</th><th>Original Path</th></tr>'+d.records.map(r=>'<tr><td>'+b(r.status)+'</td><td class=\"mono\">'+esc(r.id)+'</td><td>'+esc(r.threat)+'</td><td class=\"mono muted\">'+esc(r.original_path)+'</td></tr>').join('')+'</table>':'<p class=\"muted\">Vault is empty ('+esc(d.vault)+').</p>';});}")
+    out.push_str("document.getElementById('refresh').onclick=refresh;document.getElementById('profile').onchange=refresh;")
+    out.push_str("document.getElementById('btn-scan').onclick=async()=>{const v=document.getElementById('in-scan').value;document.getElementById('out-scan').textContent=JSON.stringify(await jget('/api/scan?p='+encodeURIComponent(v)),null,2);};")
+    out.push_str("document.getElementById('btn-url').onclick=async()=>{const v=document.getElementById('in-url').value;document.getElementById('out-url').textContent=JSON.stringify(await jget('/api/check-url?u='+encodeURIComponent(v)),null,2);};")
+    out.push_str("document.getElementById('btn-scam').onclick=async()=>{const v=document.getElementById('in-scam').value;document.getElementById('out-scam').textContent=JSON.stringify(await jget('/api/check-scam?m='+encodeURIComponent(v)),null,2);};")
+    out.push_str("refresh();</script></body></html>")
+    out.to_str() ?? ""
+}

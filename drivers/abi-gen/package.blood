@@ -1,0 +1,8 @@
+/// Shared C11 kernel/user-mode ABI generator for BloodTest Tier-2 drivers
+/// (Windows WDK, Linux eBPF CO-RE LSM, macOS EndpointSecurity).
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "bt_abi_gen"
+    src: "."
+    caps: []
+}

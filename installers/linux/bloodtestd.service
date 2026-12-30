@@ -1,0 +1,15 @@
+[Unit]
+Description=BloodTest Real-Time Endpoint Security Daemon
+After=local-fs.target network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/bloodtest-daemon --once --watch /home --vault /var/lib/bloodtest/vault --quarantine
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+ReadWritePaths=/var/lib/bloodtest
+
+[Install]
+WantedBy=multi-user.target

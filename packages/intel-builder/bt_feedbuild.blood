@@ -1,0 +1,115 @@
+namespace bt_feedbuild
+
+/// Runs the mandatory Clean-Corpus Zero-False-Positive Gate against benign file/URL fixtures.
+/// Returns `true` ONLY when zero clean fixtures trigger false positives.
+pub fn verify_zero_false_positives(sig_db: bt_sigs.SignatureDb, web_db: bt_web.WebFilterDb) -> bool {
+    let clean_blobs = [
+        "hello world benign readme content",
+        "Microsoft Windows legitimate system configuration",
+        "function add(a, b) { return a + b; }",
+        "Copyright (c) 2026 Open Source Contributors",
+    ]
+    for sample in clean_blobs {
+        let bytes = std.bytes.of_str(sample)
+        let hits = bt_sigs.scan_bytes(bytes.view_of(), sig_db)
+        if !hits.is_empty() {
+            return false
+        }
+    }
+    let clean_urls = [
+        "https://github.com/499apps/bloodtest",
+        "https://www.microsoft.com/en-us/windows",
+        "https://www.mozilla.org/en-US/firefox/",
+        "https://blood-lang.org/",
+    ]
+    let allow = Vec.new<bt_core.AllowRule>()
+    for u in clean_urls {
+        let res = bt_web.check_url(u, web_db, allow.view_of())
+        if res.verdict != bt_core.VerdictKind.Clean {
+            return false
+        }
+    }
+    true
+}
+
+priv fn write_out(s: str) -> bool needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(std.bytes.of_str(s).view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn parse_flag(args: [str], flag: str) -> Option<str> {
+    for i in 0u64..args.len() {
+        if args[i] == flag && i + 1u64 < args.len() {
+            return Option.Some(args[i + 1u64].clone())
+        }
+    }
+    Option.None
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let out_path = parse_flag(args.view_of(), "--out") ?? "community.btfeed"
+        let sip_key = try {
+            std.crypto.SipKey.random()?
+        } catch {
+            std.os.Errno { .. } => std.crypto.SipKey.from_bytes([0x42u8; 16])
+        }
+        let rnd_opt: Option<Vec<u8>> = try {
+            Option.Some(std.sys.Random.bytes(32u64)?)
+        } catch {
+            std.os.Errno { .. } => Option.None
+        }
+        let Option.Some(rnd) = rnd_opt else {
+            let _ok = write_out("error: failed to generate Ed25519 seed\n")
+            return 2u8
+        }
+        if rnd.len() < 32u64 {
+            let _ok = write_out("error: insufficient entropy\n")
+            return 2u8
+        }
+        let seed = [0u8; 32]
+        for i in 0u64..32u64 { seed[i] = rnd[i] }
+        let pubkey = std.crypto.ed25519_public(seed)
+
+        let payload = bt_intel.sample_community_payload()
+        let bundle = bt_intel.sign_bundle(seed, 1u64, "2026-12-30T00:00:00Z", payload)
+
+        let trusted = Vec.new<[u8; 32]>()
+        trusted.push(pubkey)
+        let verified = try {
+            bt_intel.verify_bundle(bundle, trusted.view_of(), 1u64)?
+        } catch {
+            e => {
+                let _ok = write_out("error: self-verify failed: ${bt_intel.bundle_error_name(e)}\n")
+                return 2u8
+            }
+        }
+        let sig_db = bt_sigs.default_db(sip_key)
+        let web_db = bt_web.default_db(sip_key)
+        let vuln_db = bt_vuln.default_db(sip_key)
+        let stats = bt_intel.apply_bundle(verified, mut sig_db, mut web_db, mut vuln_db)
+
+        if !verify_zero_false_positives(sig_db, web_db) {
+            let _ok = write_out("error: Clean-Corpus Zero-FP Gate FAILED — refusing to publish bundle\n")
+            return 1u8
+        }
+        let wrote = try {
+            std.sys.Fs.write(out_path, std.bytes.of_str(bundle))?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if !wrote {
+            let _ok = write_out("error: failed to write '${out_path}'\n")
+            return 2u8
+        }
+        let msg = "built: ${out_path}\npubkey: ${std.enc.hex_str(pubkey)}\nzero_fp_gate: pass\nstats: hashes=${stats.hashes_added} patterns=${stats.patterns_added} domains=${stats.domains_added} advisories=${stats.advisories_added}\n"
+        if !write_out(msg) { return 2u8 }
+        0u8
+    }
+}

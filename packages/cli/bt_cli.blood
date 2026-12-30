@@ -1,6 +1,6 @@
 namespace bt_cli
 
-priv const VERSION: str = "0.4.0-dev"
+priv const VERSION: str = "1.0.0-rc1"
 priv const MAX_SCAN_FILE_BYTES: u64 = 67108864u64
 priv const MAX_LOCKFILE_BYTES: u64 = 8388608u64
 priv const MAX_WALK_DEPTH: u32 = 32u32
@@ -893,9 +893,10 @@ priv fn has_flag(args: [str], flag: str) -> bool {
 }
 
 priv fn help_text() -> str {
-    let out = std.bytes.Bytes.with_capacity(640u64)
+    let out = std.bytes.Bytes.with_capacity(768u64)
     out.push_str("BloodTest ${VERSION} — 100% open-source, zero-telemetry Home PC Security Suite (Blood)\n")
     out.push_str("Usage:\n")
+    out.push_str("  bloodtest ui [--port 4991] [--max-requests N]\n")
     out.push_str("  bloodtest health [--profile home|strict] [--json]\n")
     out.push_str("  bloodtest audit-hardening [--profile home|strict] [--json]\n")
     out.push_str("  bloodtest audit-ports [--json]\n")
@@ -946,6 +947,226 @@ priv fn parse_path_flag(args: [str]) -> Option<str> {
     Option.None
 }
 
+priv fn build_health_json(profile: bt_hardening.HardeningProfile) -> str needs { std.sys.Process, std.sys.Random } {
+    let snap = collect_windows_posture()
+    let hard = bt_hardening.evaluate_posture(snap, profile)
+    let ports = collect_listening_ports()
+    let port_findings = bt_exposure.audit_listening_ports(ports.view_of())
+    let auto_entries = collect_windows_autoruns()
+    let auto_findings = bt_autoruns.audit_autostarts(auto_entries.view_of())
+    let apps = collect_windows_installed_apps()
+    let vdb = bt_vuln.default_db(random_or_fallback_key())
+    let vuln_findings = bt_vuln.audit_items(apps.view_of(), vdb)
+    let score = compute_health_score(hard.score, port_findings.len(), auto_findings.len(), vuln_findings.len())
+    "{\"health_score\":${score},\"profile\":\"${bt_hardening.profile_name(profile)}\",\"hardening_score\":${hard.score},\"hardening_grade\":\"${hard.grade}\",\"hardening_failed\":${hard.failed},\"listening_ports\":${ports.len()},\"port_risks\":${port_findings.len()},\"autorun_entries\":${auto_entries.len()},\"autorun_risks\":${auto_findings.len()},\"installed_apps\":${apps.len()},\"vulnerabilities\":${vuln_findings.len()}}\n"
+}
+
+priv fn build_adw_json() -> str needs { std.sys.Fs, std.sys.Process } {
+    let hosts_opt: Option<str> = try {
+        Option.Some(std.sys.Fs.read_text("C:\\Windows\\System32\\drivers\\etc\\hosts")?)
+    } catch {
+        std.sys.IoError { .. } => Option.None
+        std.Malformed { .. } => Option.None
+    }
+    let findings = match hosts_opt {
+        Option.Some(hosts_txt) => bt_adw.audit_hosts_file(hosts_txt),
+        Option.None => Vec.new<bt_adw.AdwFinding>(),
+    }
+    let proxy_on = reg_dword_eq("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "ProxyEnable", 1u64) ?? false
+    if proxy_on {
+        let psrv = reg_query_value_text("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "ProxyServer") ?? ""
+        for pf in move bt_adw.audit_proxy_config(true, psrv) {
+            findings.push(move pf)
+        }
+    }
+    let apps = collect_windows_installed_apps()
+    let app_names = Vec.with_capacity<str>(apps.len())
+    for a in apps {
+        app_names.push(a.name.clone())
+    }
+    for pup in move bt_adw.audit_pup_names(app_names.view_of()) {
+        findings.push(move pup)
+    }
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"findings\":[")
+    for i in 0u64..findings.len() {
+        if i > 0u64 { out.push_str(",") }
+        let f = findings[i]
+        out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"location\":\"${json_escape(f.location)}\",\"name\":\"${json_escape(f.name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\"}")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? "{}"
+}
+
+priv fn build_rootkit_json() -> str needs { std.sys.Process } {
+    let args_r = Vec.new<str>()
+    args_r.push("query")
+    args_r.push("HKLM\\SYSTEM\\CurrentControlSet\\Services")
+    args_r.push("/s")
+    args_r.push("/v")
+    args_r.push("ImagePath")
+    let raw_txt = run_readonly_cmd("reg.exe", move args_r) ?? ""
+    let driver_paths = Vec.new<str>()
+    for line in raw_txt.lines() {
+        let l = line.trim()
+        if l.contains(".sys") {
+            let pos_opt: Option<u64> = try {
+                Option.Some(l.find("REG_EXPAND_SZ")?)
+            } catch {
+                std.NotFound => try {
+                    Option.Some(l.find("REG_SZ")?)
+                } catch {
+                    std.NotFound => Option.None
+                }
+            }
+            match pos_opt {
+                Option.Some(idx) => driver_paths.push(l[idx..l.len()].trim().clone()),
+                Option.None => {}
+            }
+        }
+    }
+    let findings = bt_rootkit.audit_driver_paths(driver_paths.view_of())
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"drivers_checked\":${driver_paths.len()},\"findings\":[")
+    for i in 0u64..findings.len() {
+        if i > 0u64 { out.push_str(",") }
+        let f = findings[i]
+        out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"target\":\"${json_escape(f.target)}\",\"reason\":\"${json_escape(f.reason)}\"}")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? "{}"
+}
+
+priv fn build_quarantine_json(vault_dir: str) -> str needs { std.sys.Fs } {
+    let recs = bt_quarantine.list_records(vault_dir)
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"vault\":\"")
+    out.push_str(json_escape(vault_dir))
+    out.push_str("\",\"records\":[")
+    for i in 0u64..recs.len() {
+        if i > 0u64 { out.push_str(",") }
+        let r = recs[i]
+        out.push_str("{\"id\":\"${json_escape(r.id)}\",\"original_path\":\"${json_escape(r.original_path)}\",\"threat\":\"${json_escape(r.threat_name)}\",\"status\":\"${bt_quarantine.status_name(r.status)}\",\"size\":${r.size}}")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? "{}"
+}
+
+priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+    if req.path == "/" || req.path == "/index.html" {
+        return bt_webui.http_response("200 OK", "text/html; charset=utf-8", bt_webui.dashboard_html())
+    }
+    let profile_s = bt_webui.query_param(req.query, "profile") ?? "home"
+    let profile = if std.text.ascii_lower_str(profile_s) == "strict" {
+        bt_hardening.HardeningProfile.Strict
+    } else {
+        bt_hardening.HardeningProfile.HomeSafe
+    }
+    if req.path == "/api/health" {
+        return bt_webui.http_response("200 OK", "application/json", build_health_json(profile))
+    }
+    if req.path == "/api/hardening" {
+        let rep = bt_hardening.evaluate_posture(collect_windows_posture(), profile)
+        return bt_webui.http_response("200 OK", "application/json", format_hardening_output(rep, true))
+    }
+    if req.path == "/api/ports" {
+        let ports = collect_listening_ports()
+        let findings = bt_exposure.audit_listening_ports(ports.view_of())
+        return bt_webui.http_response("200 OK", "application/json", format_ports_output(ports.view_of(), findings.view_of(), true))
+    }
+    if req.path == "/api/autoruns" {
+        let entries = collect_windows_autoruns()
+        let findings = bt_autoruns.audit_autostarts(entries.view_of())
+        return bt_webui.http_response("200 OK", "application/json", format_autoruns_output(entries.view_of(), findings.view_of(), true))
+    }
+    if req.path == "/api/vulns" {
+        let apps = collect_windows_installed_apps()
+        let db = bt_vuln.default_db(random_or_fallback_key())
+        let findings = bt_vuln.audit_items(apps.view_of(), db)
+        return bt_webui.http_response("200 OK", "application/json", format_vulns_output(apps.view_of(), findings.view_of(), true))
+    }
+    if req.path == "/api/adw" {
+        return bt_webui.http_response("200 OK", "application/json", build_adw_json())
+    }
+    if req.path == "/api/rootkit" {
+        return bt_webui.http_response("200 OK", "application/json", build_rootkit_json())
+    }
+    if req.path == "/api/quarantine" {
+        return bt_webui.http_response("200 OK", "application/json", build_quarantine_json(vault_dir))
+    }
+    if req.path == "/api/check-url" {
+        let u = bt_webui.query_param(req.query, "u") ?? ""
+        let key = random_or_fallback_key()
+        let res = bt_web.check_url(u, bt_web.default_db(key), Vec.new<bt_core.AllowRule>().view_of())
+        return bt_webui.http_response("200 OK", "application/json", format_result_json(res))
+    }
+    if req.path == "/api/check-scam" {
+        let m = bt_webui.query_param(req.query, "m") ?? ""
+        let res = bt_scam.analyze_message(m)
+        return bt_webui.http_response("200 OK", "application/json", format_result_json(res))
+    }
+    if req.path == "/api/scan" {
+        let p = bt_webui.query_param(req.query, "p") ?? ""
+        if p.is_empty() {
+            return bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"missing ?p=<path>\"}")
+        }
+        let db = bt_sigs.default_db(random_or_fallback_key())
+        let opts = ScanOptions { as_json: true, quarantine_enabled: false, vault_dir: vault_dir.clone(), vault_key: [0u8; 32] }
+        let (_c, body) = run_scan_path_with_db(p, opts, db)
+        return bt_webui.http_response("200 OK", "application/json", body)
+    }
+    bt_webui.http_response("404 Not Found", "application/json", "{\"error\":\"not_found\"}")
+}
+
+priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    let addr = std.sys.SocketAddr.V4 {
+        ip: std.sys.Ipv4Addr { addr: 0x7f000001u32 },
+        port,
+    }
+    let listener_opt: Option<std.os.Fd> = try {
+        Option.Some(std.sys.Net.listen(addr, std.sys.ListenOptions { reuse_addr: true })?)
+    } catch {
+        std.sys.IoError { .. } => Option.None
+    }
+    let Option.Some(listener) = listener_opt else {
+        let _ok = write_out_quiet("error: failed to bind 127.0.0.1:${port}\n")
+        return 2u8
+    }
+    defer std.sys.Net.close_quiet(move listener)
+    let _ok = write_out_quiet("BloodTest UI listening at http://127.0.0.1:${port}/ (loopback-only, zero telemetry, Ctrl+C to stop)\n")
+    let served: u64 = 0u64
+    while max_requests == 0u64 || served < max_requests {
+        let client_opt: Option<std.os.Fd> = try {
+            Option.Some(std.sys.Net.accept(listener)?)
+        } catch {
+            std.sys.IoError { .. } => Option.None
+        }
+        let Option.Some(client) = client_opt else { break }
+        let req_buf = std.bytes.Bytes.with_capacity(4096u64)
+        let n_read = try {
+            std.sys.Net.recv(client, mut req_buf)?
+        } catch {
+            std.sys.IoError { .. } => 0u64
+        }
+        if n_read > 0u64 {
+            let raw = std.text.from_utf8_lossy(req_buf.view_of())
+            let resp = match bt_webui.parse_http_request(raw) {
+                Option.Some(req) => route_ui_request(req, vault_dir),
+                Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
+            }
+            let _sent = try {
+                std.sys.Net.send(client, resp.view_of())?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+            served = served + 1u64
+        }
+        std.sys.Net.close_quiet(move client)
+    }
+    0u8
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -954,6 +1175,25 @@ pub fn main() -> u8 {
             return 0u8
         }
         let cmd = args[0u64]
+        if cmd == "ui" {
+            let port_s = parse_named_flag(args.view_of(), "--port") ?? "4991"
+            let port_u64 = try {
+                std.num.parse_u64(port_s)?
+            } catch {
+                std.Malformed { .. } => 4991u64
+                std.Overflow => 4991u64
+            }
+            let port = if port_u64 == 0u64 || port_u64 > 65535u64 { 4991u16 } else { port_u64.to_u16() }
+            let max_s = parse_named_flag(args.view_of(), "--max-requests") ?? "0"
+            let max_reqs = try {
+                std.num.parse_u64(max_s)?
+            } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow => 0u64
+            }
+            let vault_dir = parse_named_flag(args.view_of(), "--vault") ?? default_vault_dir()
+            return run_ui_server(port, max_reqs, vault_dir)
+        }
         if cmd == "help" || cmd == "--help" || cmd == "-h" {
             let _ok = write_out_quiet(help_text())
             return 0u8

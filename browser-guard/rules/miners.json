@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1001,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": { "urlFilter": "||coinhive.com^", "resourceTypes": ["script", "websocket"] }
+  },
+  {
+    "id": 1002,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": { "urlFilter": "||cryptoloot.pro^", "resourceTypes": ["script", "websocket"] }
+  },
+  {
+    "id": 1003,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": { "urlFilter": "||miner.test.invalid^", "resourceTypes": ["script", "websocket"] }
+  }
+]

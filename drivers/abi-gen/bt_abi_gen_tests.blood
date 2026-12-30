@@ -1,0 +1,14 @@
+namespace bt_abi_gen
+
+test "emit_c11_header produces valid ABI v1 definitions" {
+    assert BT_ABI_VERSION == 1u32
+    assert verdict_code(KernelVerdict.Allow) == 0u32
+    assert verdict_code(KernelVerdict.Block) == 1u32
+    assert verdict_code(KernelVerdict.Quarantine) == 2u32
+
+    let h = emit_c11_header()
+    assert h.contains("#define BT_ABI_VERSION 1u")
+    assert h.contains("bt_kernel_event_t")
+    assert h.contains("bt_kernel_reply_t")
+    assert h.contains("#define BT_VERDICT_QUARANTINE 2u")
+}

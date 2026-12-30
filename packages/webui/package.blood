@@ -1,0 +1,8 @@
+/// Self-contained, zero-CDN, offline Home PC Security Dashboard HTML/CSS/JS
+/// and minimal strict HTTP/1.1 parser/response builder for `bloodtest ui`.
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "bt_webui"
+    src: "."
+    caps: []
+}

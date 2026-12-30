@@ -1,0 +1,46 @@
+namespace bt_wasm_guard
+
+priv fn wasm_sip_key() -> std.crypto.SipKey {
+    // Fixed deterministic key inside sandboxed WASM isolate (single-origin client extension).
+    std.crypto.SipKey.from_bytes([
+        0x42u8, 0x4cu8, 0x4fu8, 0x4fu8, 0x44u8, 0x54u8, 0x45u8, 0x53u8,
+        0x54u8, 0x57u8, 0x41u8, 0x53u8, 0x4du8, 0x30u8, 0x30u8, 0x31u8,
+    ])
+}
+
+priv fn pack_result(res: bt_core.ScanResult) -> u32 {
+    let code: u32 = match res.verdict {
+        bt_core.VerdictKind.Clean | bt_core.VerdictKind.Allowed | bt_core.VerdictKind.Skipped => 0u32,
+        bt_core.VerdictKind.Suspicious => 1u32,
+        bt_core.VerdictKind.Malicious => 2u32,
+    }
+    let score: u32 = if res.total_score > 65535u32 { 65535u32 } else { res.total_score }
+    (code << 16u32) | score
+}
+
+/// Evaluates a UTF-8 URL byte slice and returns `(verdict_code << 16) | score`.
+/// `verdict_code`: `0` clean, `1` suspicious, `2` malicious.
+pub fn eval_url_packed(url_bytes: [u8]) -> u32 {
+    let url = std.text.from_utf8_lossy(url_bytes)
+    let db = bt_web.default_db(wasm_sip_key())
+    let allow = Vec.new<bt_core.AllowRule>()
+    pack_result(bt_web.check_url(url, db, allow.view_of()))
+}
+
+/// Evaluates a UTF-8 message/page-text slice for tech-support/phishing scams.
+pub fn eval_scam_packed(msg_bytes: [u8]) -> u32 {
+    let msg = std.text.from_utf8_lossy(msg_bytes)
+    pack_result(bt_scam.analyze_message(msg))
+}
+
+/// Exported WebAssembly entry point for Browser Guard URL checks.
+@export("bt_check_url")
+pub fn bt_check_url(url_bytes: [u8]) -> u32 {
+    eval_url_packed(url_bytes)
+}
+
+/// Exported WebAssembly entry point for Browser Guard DOM/message scam checks.
+@export("bt_check_scam")
+pub fn bt_check_scam(msg_bytes: [u8]) -> u32 {
+    eval_scam_packed(msg_bytes)
+}

@@ -1,0 +1,20 @@
+namespace bt_wasm_guard
+
+test "eval_url_packed and eval_scam_packed return expected packed verdict and score" {
+    let bad_url = std.bytes.of_str("https://phishing.test.invalid/login")
+    let packed_bad = eval_url_packed(bad_url.view_of())
+    assert (packed_bad >> 16u32) == 2u32
+    assert (packed_bad & 0xffffu32) == 90u32
+
+    let ok_url = std.bytes.of_str("https://github.com/499apps/bloodtest")
+    let packed_ok = eval_url_packed(ok_url.view_of())
+    assert (packed_ok >> 16u32) == 0u32
+
+    let scam = std.bytes.of_str("URGENT Windows Defender alert! Call Microsoft Support and install AnyDesk")
+    let packed_scam = eval_scam_packed(scam.view_of())
+    assert (packed_scam >> 16u32) == 2u32
+    assert (packed_scam & 0xffffu32) >= 85u32
+
+    let benign = std.bytes.of_str("Welcome to our open-source documentation site.")
+    assert (eval_scam_packed(benign.view_of()) >> 16u32) == 0u32
+}

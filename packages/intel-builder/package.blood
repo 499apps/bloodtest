@@ -1,0 +1,15 @@
+/// Automated open-source threat-intelligence feed compiler with mandatory
+/// Clean-Corpus Zero-False-Positive Gate and Ed25519 `.btfeed` bundle signing.
+Package {
+    name: "bt_feedbuild"
+    src: "."
+    entry: "bt_feedbuild.main"
+    caps: [.Fs, .Stdio, .Env, .Random]
+    deps: [
+        Dep { name: "bt_core" }
+        Dep { name: "bt_sigs" }
+        Dep { name: "bt_web" }
+        Dep { name: "bt_vuln" }
+        Dep { name: "bt_intel" }
+    ]
+}

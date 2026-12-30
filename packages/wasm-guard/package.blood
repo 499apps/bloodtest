@@ -1,0 +1,14 @@
+/// WebAssembly (`wasm32-unknown-unknown --emit cdylib`) export wrapper over `bt_web` and `bt_scam`
+/// powering the BloodTest Browser Guard extension.
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "bt_wasm_guard"
+    src: "."
+    caps: []
+    ffi: Ffi { symbols: ["bt_check_url", "bt_check_scam"] }
+    deps: [
+        Dep { name: "bt_core" }
+        Dep { name: "bt_web" }
+        Dep { name: "bt_scam" }
+    ]
+}

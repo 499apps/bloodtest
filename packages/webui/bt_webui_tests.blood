@@ -1,0 +1,28 @@
+namespace bt_webui
+
+test "parse_http_request and query_param handle paths and encoded queries" {
+    let req_opt = parse_http_request("GET /api/check-url?u=https%3A%2F%2Fexample.com&profile=strict HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    assert req_opt is .Some(_)
+    let Option.Some(req) = req_opt else { return }
+    assert req.method == "GET"
+    assert req.path == "/api/check-url"
+    assert query_param(req.query, "u") == Option.Some("https://example.com")
+    assert query_param(req.query, "profile") == Option.Some("strict")
+    assert query_param(req.query, "missing").is_none()
+    assert parse_http_request("").is_none()
+    assert parse_http_request("BADLINE").is_none()
+}
+
+test "http_response includes security headers and dashboard_html has zero external CDNs" {
+    let resp_bytes = http_response("200 OK", "application/json", "{\"ok\":true}")
+    let resp = std.text.from_utf8_lossy(resp_bytes.view_of())
+    assert resp.starts_with("HTTP/1.1 200 OK\r\n")
+    assert resp.contains("X-Content-Type-Options: nosniff")
+    assert resp.contains("Content-Security-Policy: default-src 'self' 'unsafe-inline'")
+    assert resp.contains("{\"ok\":true}")
+
+    let html = dashboard_html()
+    assert html.contains("BloodTest")
+    assert !html.contains("cdn.")
+    assert !html.contains("googleapis")
+}

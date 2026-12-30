@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>BloodTest Browser Guard</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="dot"></span>
+    <h1>BloodTest Guard</h1>
+    <button id="toggle" class="pill on">ON</button>
+  </header>
+  <section class="stats">
+    <div class="stat"><span id="blocked">0</span><small>Threats Blocked</small></div>
+    <div class="stat"><span class="ok">WASM</span><small>Local Engine</small></div>
+  </section>
+  <section class="tester">
+    <label for="url-in">Check URL</label>
+    <div class="row">
+      <input id="url-in" type="text" placeholder="https://example.com">
+      <button id="btn-check">Test</button>
+    </div>
+    <div id="url-out" class="out">Zero telemetry &bull; runs 100% locally</div>
+  </section>
+  <footer>100% Open Source &bull; 499apps/bloodtest</footer>
+  <script src="popup.js"></script>
+</body>
+</html>

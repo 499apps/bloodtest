@@ -1,0 +1,8 @@
+namespace bt_feedbuild
+
+test "verify_zero_false_positives passes on clean default DBs" {
+    let key = std.crypto.SipKey.from_bytes([0x13u8; 16])
+    let sig_db = bt_sigs.default_db(key)
+    let web_db = bt_web.default_db(key)
+    assert verify_zero_false_positives(sig_db, web_db)
+}

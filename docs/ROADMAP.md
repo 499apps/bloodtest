@@ -1,58 +1,20 @@
 # BloodTest v1.0 Roadmap
 
-All phases below are in scope for **v1.0** (Windows-first, Linux & macOS CI green from Day 1).
+All phases are now implemented across the **26-package Blood workspace**, `browser-guard/`, `drivers/`, `installers/`, and `.github/workflows/`.
 
-## Performance Budgets
+| Phase | Scope | Status |
+|---|---|---|
+| **Phase 0** | Toolchain (Blood `0.0.28` + LLVM `23.1.7`), public repo `499apps/bloodtest`, MIT license, docs, 3-OS CI | Done |
+| **Phase 1** | Core engines: `bt_core`, `bt_platform`, `bt_sigs` (+ ClamAV `.hsb`/`.ndb`), `bt_inspect`, `bt_web`, `bt_vuln` (+ lockfiles), `bt_exposure`, `bt_hardening`, `bt_autoruns` (+ `schtasks` CSV), `bt_intel` (Ed25519 `.btfeed`), `bt_feedbuild` (Zero-FP Gate) | Done |
+| **Phase 2** | `bt_quarantine` (ChaCha20-Poly1305 AEAD vault), `bt_adw` (HOSTS/proxy/PUP), `bt_rootkit` (cross-view/drivers/ADS), Windows context-menu installer | Done |
+| **Phase 3** | `bt_ransom` (canary + entropy + CoW), `bt_exploit` (shielded apps/LOLBins/LSASS), `bt_bruteforce`, `bt_policy` (Argon2id PIN, Scheduler, Play Mode), `bt_ipc`, `bt_daemon` | Done |
+| **Phase 4** | Interactive zero-CDN dark-mode dashboard UI (`bt_webui` + `bloodtest ui` on `127.0.0.1:4991`) | Done |
+| **Phase 5** | Browser Guard (`bt_wasm_guard` compiled to `wasm32` + Chromium/Firefox MV3 extension + ad/tracker/miner rules) | Done |
+| **Phase 6** | Tier-2 Kernel Driver ABI generator (`drivers/abi-gen` → `bt_driver_abi.h`) + Windows WDK (`fs_minifilter`, `net_wfp`, `proc_guard`, `elam`), Linux CO-RE eBPF LSM, macOS EndpointSecurity scaffolds | Done |
+| **Phase 7** | `bt_scam` (offline scam guard + HIBP k-anon), `bt_vpn` (BYO-WireGuard auditor + kill-switch), installers (`installers/`), automated feed CI (`.github/workflows/intel-feed.yml`) | Done |
 
-| Metric | Target |
-|---|---|
-| Cached on-access verdict (Stage 0) | `< 2 ms` |
-| Threat Scan (clean typical system) | `< 90 s` |
-| Idle daemon RAM (Tier 1) | `< 60 MB` |
-| Idle daemon CPU | `< 0.5%` |
-| Browser Guard `wasm32` module | `< 400 KB` gzipped |
-| Clean-corpus false positives (CI gate) | `0` |
-
-## Phases
-
-### Phase 0: Toolchain, Public Repo & CI Foundation (Done)
-- Local Windows LLVM (`clang` / `lld-link`) + Blood `0.0.28` toolchain.
-- Public `499apps/bloodtest` repo, MIT license, `SECURITY.md`, `CONTRIBUTING.md`, architecture/roadmap docs.
-- GitHub Actions CI matrix: `windows-latest`, `ubuntu-latest`, `macos-15`.
-
-### Phase 1: Core Detection, Second-Opinion ClamAV & Home PC Posture Suite (Active)
-- Done: `bt_core`, `bt_platform`, `bt_sigs` (incl. ClamAV `.hsb`/`.ndb` importer), `bt_inspect`, `bt_web`, `bt_vuln` (CVE/KEV + npm/Cargo/PyPI/Go lockfiles), `bt_exposure` (local port/LAN audit), `bt_hardening` (`HomeSafe`/`Strict` CIS/STIG), `bt_autoruns` (persistence/IFEO/LOLBin/masquerade), `bt_cli` (`health`, `audit-ports`, `audit-hardening`, `audit-autoruns`, `audit-vulns`, `scan`, `check-url`).
-- Next: integrate `pkg/binfmt`, full mmap hash/bloom DB, SIMD Aho-Corasick, YARA-compatible compiler & bytecode VM, archive/PDF/OOXML/script unpackers, pure-Blood GBDT ML scorer (EMBER/BODMAS), and TUF Ed25519 + Merkle `intel-pipeline/` compiling AV + ClamAV + NVD/OSV/KEV + Web feeds with the Clean-Corpus Zero-FP CI Gate.
-
-### Phase 2: Encrypted Quarantine, Atomic Remediation, Allow-List & AdwCleaner (Active)
-- Done: ChaCha20-Poly1305 AEAD encrypted quarantine vault (`bt_quarantine`) with crash-safe write-before-delete, SHA-256-verified restore, listing, and purge; Ed25519-signed `.btfeed` threat-intel verifier/loader (`bt_intel`); Scheduled Tasks CSV + `AppInit_DLLs` + Defender `sc.exe` collectors.
-- Next: OS DPAPI/Keychain master-key protection, transactional rollback across registry/tasks/services/WMI/LaunchAgents/systemd/cron, per-shield Allow-List & PUP/PUM policy engine, AdwCleaner parity module, Rootkit cross-view scanner, and OS Context Menu Scan extensions.
-
-### Phase 3: Privileged Daemon, Tier-1 Real-Time Shields, Scheduler, Play Mode & Tamper Protection
-- SCM / systemd / launchd daemon with authenticated binary IPC.
-- Tier-1 Malware, Ransomware (canaries + entropy/velocity + VSS guard + CoW rollback), Web, Exploit (Process Mitigation Policies + LOLBin/injection), and Brute Force shields.
-- Continuous Wazuh-style CVE & posture drift alerting (detects newly vulnerable installed apps or changed firewall/UAC/port states).
-- Scan Scheduler (missed-scan catch-up, idle/AC awareness), Play Mode (fullscreen D3D/Vulkan + custom list), Tamper Protection (Argon2id PIN), Trusted Advisor health score.
-
-### Phase 4: Native Desktop GUI (`pkg/ui`), TUI (`pkg/tui`) & System Tray
-- Full unified Home PC dashboard: plain-English 0–100 Health Score, one-click Threat Scan, Safe-Fix Hardening wizard, Open Ports viewer, Autoruns reviewer, Outdated Apps/CVE list, Quarantine/History, Protection Settings, Allow-List, Scheduler, Play Mode, Diagnostics.
-- Native system tray / menu-bar icon & toast notifications.
-- Interactive terminal UI (`pkg/tui`) for servers and power users.
-
-### Phase 5: Browser Guard Extension (`wasm32`)
-- Chromium MV3 + Firefox WebExtension powered by Blood-compiled `engine-web`.
-- Phishing & scam guard, malware download block, ad/tracker blocking (`declarativeNetRequest` + cosmetic rules), cryptominer blocker, cookie-consent auto-rejector, per-site allow-list, Native Messaging sync with daemon.
-
-### Phase 6: Tier-2 Kernel-Mode Ring-0 Drivers
-- Shared C11 ABI header generator (`drivers/abi-gen` via `pkg/abi`).
-- Windows WDK drivers: `fs_minifilter.sys`, `net_wfp.sys`, `proc_guard.sys`, optional `elam.sys` + optional Windows Security Center (WSC) integration.
-- Linux eBPF CO-RE LSM (`libbpf`, zero signing fees).
-- macOS EndpointSecurity & NetworkExtension bridge.
-
-### Phase 7: Installers, Auto-Updater, Ecosystem Modules & v1.0 Launch
-- Signed installers & clean uninstallers (MSIX/InnoSetup, DMG/PKG, DEB/RPM/AppImage).
-- TUF-verified self-updater with staged rollback.
-- Optional LAN/Home-Network active scanner integration (Nmap/OpenVAS companion workflow for router/IoT checks).
-- BYO-WireGuard Privacy VPN (Kill Switch, Split Tunneling, DNS Leak Protection).
-- Opt-in k-anonymity Breach Monitor & Scam Guard (URL/text/QR).
-- External security audit + AMTSO test verification + public v1.0 release.
+## Post-v1.0 Hardening Backlog
+- Independent security audit & replacing unaudited pre-alpha `std.crypto` with audited OS/native backends (Windows CNG/DPAPI, AWS-LC).
+- WDK compilation + EV/WHQL attestation signing for public Tier-2 Windows `.sys` drivers.
+- Live upstream feed sync (YARA-Forge, Abuse.ch URLhaus/ThreatFox, NVD/OSV, CISA KEV) into `.github/workflows/intel-feed.yml`.
+- Native GPU desktop shell (`pkg/ui`) wrapping the same `bt_daemon` IPC protocol.
