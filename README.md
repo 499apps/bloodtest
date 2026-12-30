@@ -8,11 +8,11 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg?style=flat-square)](LICENSE)
 [![Language: Blood](https://img.shields.io/badge/Built%20with-Blood%200.0.28-ef4444.svg?style=flat-square)](https://github.com/anomalyco/blood)
-[![Telemetry: None](https://img.shields.io/badge/Telemetry-Zero-3b82f6.svg?style=flat-square)](https://499apps.com/bloodtest/privacy/)
-[![Website](https://img.shields.io/badge/Site-499apps.com%2Fbloodtest-f59e0b.svg?style=flat-square)](https://499apps.com/bloodtest/)
+[![Telemetry: None](https://img.shields.io/badge/Telemetry-Zero-3b82f6.svg?style=flat-square)](https://bloodtest.499apps.com/privacy/)
+[![Website](https://img.shields.io/badge/Site-bloodtest.499apps.com-f59e0b.svg?style=flat-square)](https://bloodtest.499apps.com/)
 [![CI](https://github.com/499apps/bloodtest/actions/workflows/ci.yml/badge.svg)](https://github.com/499apps/bloodtest/actions/workflows/ci.yml)
 
-[Features](#security-pillars) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Architecture](#architecture) · [Product Page](https://499apps.com/bloodtest/)
+[Features](#security-pillars) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Architecture](#architecture) · [Product Page](https://bloodtest.499apps.com/)
 
 </div>
 
@@ -119,7 +119,7 @@ blood build bt_cli.main -o bloodtest.exe
 - **Pure, least-privilege core**: Every detection, CVE, exposure, hardening, and persistence engine compiles with `caps: []` — statically forbidden from touching the filesystem, network, processes, or environment.
 - **Browser Guard (`wasm32`)**: `browser-guard/` ships a Manifest V3 Chromium/Firefox extension backed by `bt_wasm_guard` compiled to WebAssembly (`bloodtest_guard.wasm`).
 - **Full architecture notes**: See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Product page & privacy policy**: [499apps.com/bloodtest](https://499apps.com/bloodtest/) · [499apps.com/bloodtest/privacy](https://499apps.com/bloodtest/privacy/)
+- **Product page & privacy policy**: [bloodtest.499apps.com](https://bloodtest.499apps.com/) · [bloodtest.499apps.com/privacy](https://bloodtest.499apps.com/privacy/)
 
 > **Honest Status:** Blood `0.x` (including `std.crypto`) is early pre-alpha and unaudited. Windows kernel drivers under `drivers/` are scaffolds requiring WDK compilation and EV/WHQL attestation signing for public distribution; the Tier-1 user-mode CLI, daemon, Browser Guard, and local Web UI work out of the box with zero signing fees.
 

@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#090d14">
+  <title>BloodTest — Free and Open-Source Malware &amp; Security Tool</title>
+  <meta name="description" content="BloodTest is a free and open-source malware and security tool written in Blood. Zero telemetry, localhost-only dashboard, CVE checks, open-port audits, CIS hardening, and encrypted quarantine.">
+  <link rel="canonical" href="https://bloodtest.499apps.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="BloodTest by 499apps">
+  <meta property="og:title" content="BloodTest — Free and Open-Source Malware &amp; Security Tool">
+  <meta property="og:description" content="MIT open-source, zero-telemetry malware and security tool written in Blood. Localhost dashboard, anti-malware heuristics, CVE checks, open-port audits, CIS hardening, and AEAD quarantine.">
+  <meta property="og:url" content="https://bloodtest.499apps.com/">
+  <meta property="og:image" content="https://bloodtest.499apps.com/screenshots/01-dashboard.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="800">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="BloodTest — Free and Open-Source Malware &amp; Security Tool">
+  <meta name="twitter:description" content="MIT open-source, zero-telemetry malware and security tool written in Blood.">
+  <meta name="twitter:image" content="https://bloodtest.499apps.com/screenshots/01-dashboard.png">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090d14;
+      --bg-soft: #0d131f;
+      --panel: #111826;
+      --panel2: #182235;
+      --border: #25334a;
+      --border-strong: #344766;
+      --text: #ecf2fb;
+      --muted: #8fa3c2;
+      --accent: #ef4444;
+      --accent-soft: rgba(239, 68, 68, 0.14);
+      --ok: #22c55e;
+      --info: #3b82f6;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background:
+        radial-gradient(1000px 520px at 15% -10%, rgba(239, 68, 68, 0.10), transparent 60%),
+        radial-gradient(900px 520px at 85% 0%, rgba(59, 130, 246, 0.10), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+    }
+    a { color: inherit; }
+    .skip {
+      position: absolute; left: -9999px; top: 0;
+      background: var(--accent); color: #fff; padding: 10px 16px; z-index: 50;
+    }
+    .skip:focus { left: 12px; top: 12px; border-radius: 8px; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+    header.top {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(9, 13, 20, 0.82);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid rgba(37, 51, 74, 0.8);
+    }
+    .top-in {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; height: 64px;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px;
+      text-decoration: none; font-weight: 750; font-size: 17px; letter-spacing: -0.015em;
+    }
+    .brand img { width: 30px; height: 30px; display: block; }
+    .brand-by {
+      font-size: 12px; font-weight: 500; color: var(--muted);
+      border-left: 1px solid var(--border); padding-left: 10px; margin-left: 2px;
+    }
+    nav.pnav { display: flex; align-items: center; gap: 20px; font-size: 13.5px; color: var(--muted); }
+    nav.pnav a { text-decoration: none; transition: color 0.14s; white-space: nowrap; }
+    nav.pnav a:hover { color: var(--text); }
+    .hero { padding: 56px 0 44px; }
+    .hero-grid {
+      display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+      gap: 36px; align-items: center;
+    }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 5px 12px; border-radius: 999px;
+      background: var(--accent-soft); border: 1px solid rgba(239, 68, 68, 0.36);
+      color: #fca5a5; font-size: 12px; font-weight: 600; margin-bottom: 18px;
+    }
+    .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px rgba(34, 197, 94, 0.8); }
+    h1 {
+      font-size: clamp(34px, 4.6vw, 56px); line-height: 1.06;
+      letter-spacing: -0.03em; font-weight: 800; margin-bottom: 16px;
+    }
+    .lead { font-size: 17px; color: var(--muted); line-height: 1.6; max-width: 54ch; }
+    .tags {
+      list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 26px;
+    }
+    .tags li {
+      font-size: 12px; font-weight: 600; font-family: var(--mono);
+      padding: 5px 11px; border-radius: 999px;
+      background: var(--panel); border: 1px solid var(--border); color: #cbd8ec;
+    }
+    .cta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      height: 42px; padding: 0 18px; border-radius: 10px;
+      font-size: 14px; font-weight: 600; text-decoration: none;
+      border: 1px solid var(--border-strong); background: var(--panel2); color: var(--text);
+      cursor: pointer; transition: background 0.14s, border-color 0.14s, transform 0.14s;
+    }
+    .btn:hover { background: #1f2c44; border-color: #46608a; transform: translateY(-1px); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover { background: #dc2626; border-color: #dc2626; }
+    .btn.sm { height: 30px; padding: 0 12px; font-size: 12px; border-radius: 7px; }
+    .hero-shot {
+      border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden;
+      background: var(--panel); box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55);
+      cursor: zoom-in; padding: 0; display: block; width: 100%;
+    }
+    .hero-shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; }
+    section.sec { padding: 56px 0; border-top: 1px solid rgba(37, 51, 74, 0.65); }
+    .sec-head { margin-bottom: 26px; display: flex; flex-direction: column; gap: 6px; }
+    .sec-num { font-family: var(--mono); font-size: 12px; font-weight: 600; color: #f87171; letter-spacing: 0.08em; text-transform: uppercase; }
+    h2 { font-size: clamp(24px, 3vw, 32px); letter-spacing: -0.02em; font-weight: 750; }
+    .sec-sub { color: var(--muted); font-size: 15px; max-width: 68ch; }
+    .cards {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 22px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card h3 { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+    .card p { font-size: 13.5px; color: var(--muted); line-height: 1.55; }
+    code {
+      font-family: var(--mono); font-size: 0.9em;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 1px 5px; border-radius: 5px; color: #dbeafe;
+    }
+    .shots {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px;
+    }
+    .shot-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      overflow: hidden; transition: border-color 0.15s, transform 0.15s;
+    }
+    .shot-card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .shot-btn { display: block; width: 100%; border: 0; padding: 0; background: transparent; cursor: zoom-in; }
+    .shot-btn img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; }
+    .shot-cap {
+      padding: 12px 16px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      font-size: 13px;
+    }
+    .shot-cap strong { font-weight: 650; }
+    .shot-cap span { font-family: var(--mono); font-size: 11.5px; color: var(--info); white-space: nowrap; }
+    .code-panel {
+      background: #0b101b; border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden;
+    }
+    .code-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+      font-family: var(--mono); font-size: 12px; color: var(--muted);
+    }
+    pre {
+      margin: 0; padding: 18px 20px; overflow-x: auto;
+      font: 500 13px/1.65 var(--mono); color: #e6edf7;
+    }
+    pre code { background: none; border: 0; padding: 0; color: inherit; }
+    .two-col {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;
+    }
+    .prose p { color: var(--muted); font-size: 14.5px; line-height: 1.65; margin-bottom: 10px; }
+    .prose p:last-child { margin-bottom: 0; }
+    .prose strong { color: var(--text); }
+    .prose a { color: #93c5fd; text-decoration: none; border-bottom: 1px solid rgba(147, 197, 253, 0.35); }
+    .prose a:hover { border-bottom-color: #93c5fd; }
+    .status-note {
+      margin-top: 14px; padding: 12px 15px; border-radius: 10px;
+      background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.3);
+      font-size: 13px; color: #fde68a; line-height: 1.5;
+    }
+    footer {
+      border-top: 1px solid var(--border); padding: 28px 0 36px; margin-top: 24px;
+      font-size: 13px; color: var(--muted);
+    }
+    .foot-in {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+    }
+    .foot-nav { display: flex; flex-wrap: wrap; gap: 18px; }
+    .foot-nav a { text-decoration: none; }
+    .foot-nav a:hover { color: var(--text); }
+    /* Native modal lightbox (Modern Web Guidance) */
+    dialog {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border-strong);
+      border-radius: 14px; padding: 0; max-width: min(1160px, calc(100vw - 32px));
+      max-height: 92vh; margin: auto; box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+    }
+    dialog[open] { display: flex; flex-direction: column; }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop {
+      background: rgba(4, 7, 13, 0.82); backdrop-filter: blur(4px);
+      overflow: hidden; overscroll-behavior: contain;
+    }
+    .lb-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 13.5px; font-weight: 600;
+    }
+    .lb-close {
+      width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer;
+    }
+    .lb-close:hover { color: var(--text); background: var(--panel2); }
+    .lb-body { overflow: auto; background: #090d14; }
+    .lb-body img { display: block; width: 100%; height: auto; }
+    @media (max-width: 960px) {
+      .hero-grid { grid-template-columns: 1fr; }
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 680px) {
+      .cards, .shots, .two-col { grid-template-columns: 1fr; }
+      .brand-by, nav.pnav .hide-sm { display: none; }
+      .hero { padding: 36px 0 32px; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/">
+        <img src="/icon.svg" alt="" width="30" height="30">
+        <span>BloodTest</span>
+        <span class="brand-by">by 499apps</span>
+      </a>
+      <nav class="pnav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#screenshots" class="hide-sm">Screenshots</a>
+        <a href="#quickstart" class="hide-sm">Quick Start</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="https://github.com/499apps/bloodtest" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Free &amp; MIT Open Source · Zero Telemetry</p>
+          <h1>Free and open-source malware and security tool.</h1>
+          <p class="lead">BloodTest unites anti-malware scanning, software CVE checks, open-port exposure audits, CIS hardening, persistence hunting, and an encrypted quarantine vault inside a fast 26-package <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener noreferrer">Blood</a> workspace — served strictly on <code>127.0.0.1</code>.</p>
+          <ul class="tags" aria-label="Highlights">
+            <li>Zero Telemetry</li>
+            <li>Localhost UI</li>
+            <li>Anti-Malware</li>
+            <li>CVE &amp; Port Audits</li>
+            <li>CIS Hardening</li>
+            <li>Written in Blood</li>
+          </ul>
+          <div class="cta">
+            <a class="btn primary" href="#quickstart">Quick Start</a>
+            <a class="btn" href="https://github.com/499apps/bloodtest" target="_blank" rel="noopener noreferrer">Source on GitHub ↗</a>
+            <a class="btn" href="/privacy/">Privacy Policy</a>
+          </div>
+        </div>
+        <button type="button" class="hero-shot" data-zoom="/screenshots/01-dashboard.png" data-caption="BloodTest Dashboard (synthetic demo data)" aria-label="Zoom BloodTest Dashboard screenshot">
+          <img src="/screenshots/01-dashboard.png" width="1280" height="800" alt="BloodTest Dashboard showing health gauge 74, four clickable KPI cards, and searchable Active Security Findings table using synthetic demo data.">
+        </button>
+      </div>
+    </section>
+
+    <section id="features" class="sec">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="sec-num">01 · Security Pillars</span>
+          <h2>Defense-in-depth without telemetry or bloat</h2>
+          <p class="sec-sub">Every parsing, detection, CVE, exposure, hardening, and persistence engine compiles with <code>caps: []</code> — statically prevented by Blood from touching the network or filesystem.</p>
+        </div>
+        <div class="cards">
+          <article class="card">
+            <h3>Interactive localhost dashboard</h3>
+            <p>Single-file, zero-CDN dark-mode UI bound strictly to <code>127.0.0.1</code> with clickable findings, native detail modals, live search, filter chips, and accessible sortable tables.</p>
+          </article>
+          <article class="card">
+            <h3>Anti-malware &amp; heuristics</h3>
+            <p>SHA-256, wildcard, EICAR, and ClamAV-compatible <code>.hsb</code>/<code>.ndb</code> signature scanning paired with pure-Blood PE32/PE32+ and script/VSS heuristics.</p>
+          </article>
+          <article class="card">
+            <h3>Outdated apps &amp; CISA KEV CVEs</h3>
+            <p>Audits installed Windows software and lockfiles (<code>requirements.txt</code>, <code>go.mod</code>, <code>Cargo.lock</code>, <code>package-lock.json</code>) against known vulnerabilities and KEV advisories.</p>
+          </article>
+          <article class="card">
+            <h3>Open ports &amp; CIS hardening</h3>
+            <p>Classifies every listening socket as loopback, LAN-exposed, or all-interfaces, and scores OS settings under <code>HomeSafe</code> and <code>Strict</code> profiles with plain-English fixes.</p>
+          </article>
+          <article class="card">
+            <h3>Autoruns, adware &amp; rootkit audits</h3>
+            <p>Inspects Run/RunOnce, Winlogon, AppInit, and scheduled tasks, detects HOSTS/proxy hijacks and PUPs, and checks loaded kernel driver image paths.</p>
+          </article>
+          <article class="card">
+            <h3>Encrypted vault &amp; signed feeds</h3>
+            <p>Isolates threats using ChaCha20-Poly1305 AEAD encryption with SHA-256-verified restore, Ed25519-signed <code>.btfeed</code> bundles, and a <code>wasm32</code> Browser Guard extension.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots" class="sec">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="sec-num">02 · Screenshots</span>
+          <h2>Zero-PII live interface preview</h2>
+          <p class="sec-sub">Captured directly from <code>bloodtest ui --demo</code> using 100% synthetic sample data (RFC 5737 <code>192.0.2.15</code>, generic open-source apps, zero personal information). Click any image to zoom.</p>
+        </div>
+        <div class="shots">
+          <figure class="shot-card">
+            <button type="button" class="shot-btn" data-zoom="/screenshots/01-dashboard.png" data-caption="Dashboard &amp; Active Security Findings">
+              <img src="/screenshots/01-dashboard.png" width="1280" height="800" alt="BloodTest Dashboard with Health score 74, four clickable KPI cards, and Active Security Findings table." loading="lazy">
+            </button>
+            <figcaption class="shot-cap"><strong>Dashboard &amp; Active Findings</strong><span>Zoom</span></figcaption>
+          </figure>
+          <figure class="shot-card">
+            <button type="button" class="shot-btn" data-zoom="/screenshots/02-finding-dialog.png" data-caption="Clickable Finding Detail Inspector">
+              <img src="/screenshots/02-finding-dialog.png" width="1280" height="800" alt="Native detail modal showing SMB File Sharing tcp:445 metadata, remediation steps, and Copy Fix button." loading="lazy">
+            </button>
+            <figcaption class="shot-cap"><strong>Clickable Finding Inspector</strong><span>Zoom</span></figcaption>
+          </figure>
+          <figure class="shot-card">
+            <button type="button" class="shot-btn" data-zoom="/screenshots/03-open-ports.png" data-caption="Open Ports &amp; LAN Exposure">
+              <img src="/screenshots/03-open-ports.png" width="1280" height="800" alt="Open Ports and LAN Exposure table listing 14 synthetic listening sockets with search and filter chips." loading="lazy">
+            </button>
+            <figcaption class="shot-cap"><strong>Open Ports &amp; LAN Exposure</strong><span>Zoom</span></figcaption>
+          </figure>
+          <figure class="shot-card">
+            <button type="button" class="shot-btn" data-zoom="/screenshots/04-outdated-apps-cves.png" data-caption="Outdated Apps &amp; Known CVEs">
+              <img src="/screenshots/04-outdated-apps-cves.png" width="1280" height="800" alt="Outdated Apps and Known CVEs table highlighting 7-Zip CVE-2024-11477 alongside up-to-date generic apps." loading="lazy">
+            </button>
+            <figcaption class="shot-cap"><strong>Outdated Apps &amp; CVEs</strong><span>Zoom</span></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="sec">
+      <div class="wrap">
+        <div class="sec-head">
+          <span class="sec-num">03 · Quick Start</span>
+          <h2>Run locally in seconds</h2>
+          <p class="sec-sub">Preview safely with <code>--demo</code> or run real read-only audits against your PC.</p>
+        </div>
+        <div class="code-panel">
+          <div class="code-bar">
+            <span>PowerShell</span>
+            <button type="button" class="btn sm" id="copy-qs">Copy commands</button>
+          </div>
+          <pre><code id="qs-code"># Launch the local dark-mode dashboard (127.0.0.1 loopback only)
+.\target\bloodtest.exe ui
+
+# Try the UI safely with 100% synthetic demo data (zero real host reads)
+.\target\bloodtest.exe ui --demo
+
+# Run read-only CLI audits (add --json for structured output)
+.\target\bloodtest.exe health
+.\target\bloodtest.exe audit-hardening
+.\target\bloodtest.exe audit-ports
+.\target\bloodtest.exe audit-autoruns
+.\target\bloodtest.exe audit-vulns
+
+# Scan a file or folder and isolate threats in the AEAD vault
+.\target\bloodtest.exe scan suspicious.ps1 --quarantine</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy" class="sec">
+      <div class="wrap two-col">
+        <div class="card prose">
+          <span class="sec-num">04 · Private by Design</span>
+          <h3>Zero telemetry, zero cloud uploads</h3>
+          <p>BloodTest has <strong>no accounts, no analytics, no ads, and no backend servers</strong>. Scans, URL checks, scam message checks, port lists, hardening posture, and CVE lookups stay strictly on your machine.</p>
+          <p>The dashboard listens exclusively on <code>127.0.0.1</code> with a strict zero-CDN Content Security Policy.</p>
+          <p><a href="/privacy/">Read the full privacy policy →</a></p>
+        </div>
+        <div class="card prose">
+          <span class="sec-num">05 · Open Source &amp; Support</span>
+          <h3>MIT License · Community Built</h3>
+          <p>Free for personal and commercial use. Inspect all 26 Blood packages, the WASM Browser Guard extension, and the build pipeline on <a href="https://github.com/499apps/bloodtest" target="_blank" rel="noopener noreferrer">github.com/499apps/bloodtest</a>.</p>
+          <p>Questions or bug reports? Open a <a href="https://github.com/499apps/bloodtest/issues" target="_blank" rel="noopener noreferrer">GitHub Issue</a> or email <a href="mailto:support@499apps.com">support@499apps.com</a>.</p>
+          <div class="status-note"><strong>Honest status:</strong> Blood <code>0.x</code> (including <code>std.crypto</code>) is early pre-alpha and unaudited. Kernel driver scaffolds require WDK compilation and EV/WHQL signing; Tier-1 CLI, daemon, Browser Guard, and local Web UI work out of the box.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-in">
+      <span>© 2026 <a href="https://499apps.com/" target="_blank" rel="noopener noreferrer">499apps</a> · MIT License</span>
+      <nav class="foot-nav" aria-label="Footer">
+        <a href="https://499apps.com/" target="_blank" rel="noopener noreferrer">499apps.com</a>
+        <a href="https://github.com/499apps/bloodtest" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="/privacy/">Privacy Policy</a>
+        <a href="mailto:support@499apps.com">support@499apps.com</a>
+      </nav>
+    </div>
+  </footer>
+
+  <dialog id="lightbox" closedby="any" aria-labelledby="lb-title">
+    <div class="lb-head">
+      <span id="lb-title">Screenshot</span>
+      <button type="button" class="lb-close" id="lb-close" aria-label="Close preview">&times;</button>
+    </div>
+    <div class="lb-body">
+      <img id="lb-img" src="" alt="">
+    </div>
+  </dialog>
+
+  <script>
+    const lb = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lb-img");
+    const lbTitle = document.getElementById("lb-title");
+    document.getElementById("lb-close").addEventListener("click", () => lb.close());
+    lb.addEventListener("close", () => { lb.returnValue = ""; });
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      let downOut = false;
+      const outside = (e) => {
+        const r = lb.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      lb.addEventListener("pointerdown", (e) => { downOut = outside(e); });
+      lb.addEventListener("pointerup", (e) => { if (downOut && outside(e)) lb.close(); downOut = false; });
+    }
+    document.querySelectorAll("[data-zoom]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        lbImg.src = btn.dataset.zoom;
+        lbImg.alt = btn.dataset.caption || "BloodTest screenshot";
+        lbTitle.textContent = btn.dataset.caption || "BloodTest screenshot";
+        lb.showModal();
+      });
+    });
+    const copyBtn = document.getElementById("copy-qs");
+    copyBtn.addEventListener("click", async () => {
+      const text = document.getElementById("qs-code").textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => { copyBtn.textContent = "Copy commands"; }, 1600);
+      } catch {
+        copyBtn.textContent = "Copy failed";
+      }
+    });
+  </script>
+</body>
+</html>
