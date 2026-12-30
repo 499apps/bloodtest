@@ -974,7 +974,7 @@ priv fn help_text() -> str {
     let out = std.bytes.Bytes.with_capacity(768u64)
     out.push_str("BloodTest ${VERSION} — 100% open-source, zero-telemetry Home PC Security Suite (Blood)\n")
     out.push_str("Usage:\n")
-    out.push_str("  bloodtest ui [--port 4991] [--max-requests N]\n")
+    out.push_str("  bloodtest ui [--port 4991] [--demo] [--max-requests N]\n")
     out.push_str("  bloodtest health [--profile home|strict] [--json]\n")
     out.push_str("  bloodtest audit-hardening [--profile home|strict] [--json]\n")
     out.push_str("  bloodtest audit-ports [--json]\n")
@@ -1137,9 +1137,98 @@ priv fn build_quarantine_json(vault_dir: str) -> str needs { std.sys.Fs } {
     out.to_str() ?? "{}"
 }
 
-priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
+    if path == "/api/health" {
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"health_score\":74,\"profile\":\"home\",\"hardening_score\":92,\"hardening_grade\":\"A\",\"hardening_failed\":1,\"listening_ports\":14,\"port_risks\":1,\"autorun_entries\":18,\"autorun_risks\":1,\"installed_apps\":12,\"vulnerabilities\":1}\n"))
+    }
+    if path == "/api/hardening" {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"profile\":\"home\",\"score\":92,\"grade\":\"A\",\"passed\":7,\"failed\":1,\"unknown\":0,\"checks\":[")
+        out.push_str("{\"id\":\"WIN-FW-PRIV\",\"ref\":\"CIS-9.1.1\",\"title\":\"Windows Firewall (Private Profile)\",\"status\":\"pass\",\"severity\":\"high\",\"home_safe\":true,\"explanation\":\"Blocks unsolicited inbound network connections on trusted home networks.\",\"fix\":\"Windows Security -> Firewall -> Private network -> On\"},")
+        out.push_str("{\"id\":\"WIN-FW-PUB\",\"ref\":\"CIS-9.3.1\",\"title\":\"Windows Firewall (Public Profile)\",\"status\":\"pass\",\"severity\":\"critical\",\"home_safe\":true,\"explanation\":\"Protects your PC on public Wi-Fi by blocking inbound traffic.\",\"fix\":\"Windows Security -> Firewall -> Public network -> On\"},")
+        out.push_str("{\"id\":\"WIN-UAC\",\"ref\":\"CIS-2.3.17.1\",\"title\":\"User Account Control (UAC)\",\"status\":\"pass\",\"severity\":\"high\",\"home_safe\":true,\"explanation\":\"Prompts before programs make system-wide administrator changes.\",\"fix\":\"Control Panel -> Change User Account Control settings -> Default\"},")
+        out.push_str("{\"id\":\"WIN-AV-RT\",\"ref\":\"CIS-18.10.43\",\"title\":\"Real-Time Antivirus Protection\",\"status\":\"pass\",\"severity\":\"critical\",\"home_safe\":true,\"explanation\":\"Intercepts malware before it executes on disk or in memory.\",\"fix\":\"Windows Security -> Virus & threat protection -> Real-time protection -> On\"},")
+        out.push_str("{\"id\":\"WIN-SMBV1\",\"ref\":\"CIS-18.4.4\",\"title\":\"SMBv1 Legacy Protocol Disabled\",\"status\":\"pass\",\"severity\":\"critical\",\"home_safe\":true,\"explanation\":\"SMBv1 is obsolete and targeted by wormable ransomware.\",\"fix\":\"Turn Windows features on or off -> Uncheck SMB 1.0/CIFS\"},")
+        out.push_str("{\"id\":\"WIN-WDIGEST\",\"ref\":\"CIS-18.4.11\",\"title\":\"WDigest Cleartext Credentials Disabled\",\"status\":\"pass\",\"severity\":\"high\",\"home_safe\":true,\"explanation\":\"Prevents plaintext passwords from being cached in LSASS memory.\",\"fix\":\"Set UseLogonCredential DWORD to 0 in WDigest key\"},")
+        out.push_str("{\"id\":\"WIN-SECBOOT\",\"ref\":\"CIS-1.1\",\"title\":\"UEFI Secure Boot Enabled\",\"status\":\"pass\",\"severity\":\"medium\",\"home_safe\":true,\"explanation\":\"Verifies bootloaders and OS kernel signatures before startup.\",\"fix\":\"Enable Secure Boot in UEFI/BIOS firmware settings\"},")
+        out.push_str("{\"id\":\"WIN-LLMNR\",\"ref\":\"CIS-18.6.4.2\",\"title\":\"LLMNR Multicast Name Resolution Disabled\",\"status\":\"fail\",\"severity\":\"medium\",\"home_safe\":true,\"explanation\":\"LLMNR broadcasts local name lookups on the LAN, enabling spoofing and credential relay attacks.\",\"fix\":\"Group Policy -> Administrative Templates -> Network -> DNS Client -> Turn off multicast name resolution -> Enabled\"}")
+        out.push_str("]}\n")
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", out.to_str() ?? "{}"))
+    }
+    if path == "/api/ports" {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"listening_ports\":14,\"exposure_findings\":[")
+        out.push_str("{\"port\":445,\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"service\":\"SMB File Sharing\",\"severity\":\"high\",\"summary\":\"Windows file sharing (SMB) is reachable from devices on your Wi-Fi/LAN.\",\"fix\":\"Block TCP 445 on Public Wi-Fi profiles and keep SMBv1 disabled.\"}")
+        out.push_str("],\"ports\":[")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"port\":445,\"pid\":4,\"scope\":\"all_interfaces\",\"risky\":true},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"192.0.2.15\",\"port\":8080,\"pid\":3120,\"scope\":\"lan_exposed\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"port\":5357,\"pid\":4,\"scope\":\"all_interfaces\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"port\":5040,\"pid\":2108,\"scope\":\"all_interfaces\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":4991,\"pid\":4812,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":5432,\"pid\":2940,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":6379,\"pid\":3004,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":3000,\"pid\":5192,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":9222,\"pid\":6140,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"::1\",\"port\":4992,\"pid\":4812,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"::1\",\"port\":5173,\"pid\":5220,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"udp\",\"bind\":\"127.0.0.1\",\"port\":5353,\"pid\":1840,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"udp\",\"bind\":\"0.0.0.0\",\"port\":1900,\"pid\":1920,\"scope\":\"all_interfaces\",\"risky\":false},")
+        out.push_str("{\"proto\":\"udp\",\"bind\":\"192.0.2.15\",\"port\":51820,\"pid\":2680,\"scope\":\"lan_exposed\",\"risky\":false}")
+        out.push_str("]}\n")
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", out.to_str() ?? "{}"))
+    }
+    if path == "/api/autoruns" {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"entries_scanned\":18,\"findings\":[")
+        out.push_str("{\"rule_id\":\"AUTO-DROPZONE\",\"name\":\"TempUpdater\",\"location\":\"HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"command\":\"powershell.exe -File C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\updater.ps1\",\"severity\":\"medium\",\"reason\":\"Startup entry runs a script directly from a user-writable temporary folder.\",\"recommendation\":\"Confirm you intentionally installed this software; otherwise remove the Run entry.\"}")
+        out.push_str("],\"entries\":[")
+        out.push_str("{\"kind\":\"registry_run\",\"location\":\"HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"name\":\"TempUpdater\",\"command\":\"powershell.exe -File C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\updater.ps1\",\"flagged\":true},")
+        out.push_str("{\"kind\":\"registry_run\",\"location\":\"HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"name\":\"WindowsSecurity\",\"command\":\"C:\\\\Windows\\\\System32\\\\SecurityHealthSystray.exe\",\"flagged\":false},")
+        out.push_str("{\"kind\":\"registry_run\",\"location\":\"HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"name\":\"WireGuard\",\"command\":\"C:\\\\Program Files\\\\WireGuard\\\\wireguard.exe /tray\",\"flagged\":false},")
+        out.push_str("{\"kind\":\"scheduled_task\",\"location\":\"\\\\System\\\\Maintenance\",\"name\":\"DiskCheck\",\"command\":\"C:\\\\Windows\\\\System32\\\\chkdsk.exe /scan\",\"flagged\":false},")
+        out.push_str("{\"kind\":\"winlogon\",\"location\":\"HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Winlogon\",\"name\":\"Shell\",\"command\":\"explorer.exe\",\"flagged\":false},")
+        out.push_str("{\"kind\":\"winlogon\",\"location\":\"HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Winlogon\",\"name\":\"Userinit\",\"command\":\"C:\\\\Windows\\\\System32\\\\userinit.exe,\",\"flagged\":false}")
+        out.push_str("]}\n")
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", out.to_str() ?? "{}"))
+    }
+    if path == "/api/vulns" {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"items_scanned\":12,\"vulnerabilities\":[")
+        out.push_str("{\"cve\":\"CVE-2024-11477\",\"item\":\"7-Zip\",\"installed\":\"23.01\",\"fixed\":\"24.07\",\"kev\":true,\"cvss_x10\":78,\"severity\":\"high\",\"summary\":\"Zstandard decompression integer underflow allows remote code execution when opening crafted archives.\",\"fix\":\"Upgrade 7-Zip to version 24.07 or newer from 7-zip.org.\"}")
+        out.push_str("],\"items\":[")
+        out.push_str("{\"name\":\"7-Zip\",\"version\":\"23.01\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":true},")
+        out.push_str("{\"name\":\"Mozilla Firefox\",\"version\":\"134.0\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"VLC media player\",\"version\":\"3.0.21\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"Git\",\"version\":\"2.47.1\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"Python\",\"version\":\"3.13.1\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"Visual Studio Code\",\"version\":\"1.96.2\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"OBS Studio\",\"version\":\"31.0.0\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"LibreOffice\",\"version\":\"24.8.4\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"WireGuard\",\"version\":\"0.5.3\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false}")
+        out.push_str("]}\n")
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", out.to_str() ?? "{}"))
+    }
+    if path == "/api/adw" {
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"findings\":[]}\n"))
+    }
+    if path == "/api/rootkit" {
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"drivers_checked\":12,\"findings\":[],\"drivers\":[\"SystemRoot\\\\System32\\\\drivers\\\\ntfs.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\tcpip.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\fltmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\ndis.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\volmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\http.sys\"]}\n"))
+    }
+    if path == "/api/quarantine" {
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"vault\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\BloodTest\\\\vault\",\"records\":[{\"id\":\"bt-demo-0001\",\"original_path\":\"C:\\\\Users\\\\demo\\\\Downloads\\\\eicar.com\",\"sha256\":\"275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f\",\"rule_id\":\"SIG-EICAR-001\",\"threat\":\"EICAR-Test-File\",\"category\":\"malware\",\"severity\":\"critical\",\"status\":\"quarantined\",\"size\":68}]}\n"))
+    }
+    Option.None
+}
+
+priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str, demo_mode: bool) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
     if req.path == "/" || req.path == "/index.html" {
         return bt_webui.http_response("200 OK", "text/html; charset=utf-8", bt_webui.dashboard_html())
+    }
+    if demo_mode {
+        match route_demo_api(req.path) {
+            Option.Some(resp) => { return resp }
+            Option.None => {}
+        }
     }
     let profile_s = bt_webui.query_param(req.query, "profile") ?? "home"
     let profile = if std.text.ascii_lower_str(profile_s) == "strict" {
@@ -1212,7 +1301,7 @@ priv fn send_all(client: std.os.Fd, data: [u8]) -> bool needs { std.sys.Net } {
     }
 }
 
-priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: bool) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     let addr = std.sys.SocketAddr.V4 {
         ip: std.sys.Ipv4Addr { addr: 0x7f000001u32 },
         port,
@@ -1245,7 +1334,7 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str) -> u8 needs 
         if n_read > 0u64 {
             let raw = std.text.from_utf8_lossy(req_buf.view_of())
             let resp = match bt_webui.parse_http_request(raw) {
-                Option.Some(req) => route_ui_request(req, vault_dir),
+                Option.Some(req) => route_ui_request(req, vault_dir, demo_mode),
                 Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
             }
             let _sent = send_all(client, resp.view_of())
@@ -1281,7 +1370,8 @@ pub fn main() -> u8 {
                 std.Overflow => 0u64
             }
             let vault_dir = parse_named_flag(args.view_of(), "--vault") ?? default_vault_dir()
-            return run_ui_server(port, max_reqs, vault_dir)
+            let demo_mode = has_flag(args.view_of(), "--demo")
+            return run_ui_server(port, max_reqs, vault_dir, demo_mode)
         }
         if cmd == "help" || cmd == "--help" || cmd == "-h" {
             let _ok = write_out_quiet(help_text())
