@@ -1139,7 +1139,7 @@ priv fn build_quarantine_json(vault_dir: str) -> str needs { std.sys.Fs } {
 
 priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     if path == "/api/health" {
-        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"health_score\":74,\"profile\":\"home\",\"hardening_score\":92,\"hardening_grade\":\"A\",\"hardening_failed\":1,\"listening_ports\":14,\"port_risks\":1,\"autorun_entries\":18,\"autorun_risks\":1,\"installed_apps\":12,\"vulnerabilities\":1}\n"))
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"health_score\":74,\"profile\":\"home\",\"hardening_score\":92,\"hardening_grade\":\"A\",\"hardening_failed\":1,\"listening_ports\":14,\"port_risks\":1,\"autorun_entries\":6,\"autorun_risks\":1,\"installed_apps\":9,\"vulnerabilities\":1}\n"))
     }
     if path == "/api/hardening" {
         let out = std.bytes.Bytes.with_capacity(2048u64)
@@ -1179,7 +1179,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     }
     if path == "/api/autoruns" {
         let out = std.bytes.Bytes.with_capacity(2048u64)
-        out.push_str("{\"entries_scanned\":18,\"findings\":[")
+        out.push_str("{\"entries_scanned\":6,\"findings\":[")
         out.push_str("{\"rule_id\":\"AUTO-DROPZONE\",\"name\":\"TempUpdater\",\"location\":\"HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"command\":\"powershell.exe -File C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\updater.ps1\",\"severity\":\"medium\",\"reason\":\"Startup entry runs a script directly from a user-writable temporary folder.\",\"recommendation\":\"Confirm you intentionally installed this software; otherwise remove the Run entry.\"}")
         out.push_str("],\"entries\":[")
         out.push_str("{\"kind\":\"registry_run\",\"location\":\"HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"name\":\"TempUpdater\",\"command\":\"powershell.exe -File C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\updater.ps1\",\"flagged\":true},")
@@ -1193,8 +1193,8 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     }
     if path == "/api/vulns" {
         let out = std.bytes.Bytes.with_capacity(2048u64)
-        out.push_str("{\"items_scanned\":12,\"vulnerabilities\":[")
-        out.push_str("{\"cve\":\"CVE-2024-11477\",\"item\":\"7-Zip\",\"installed\":\"23.01\",\"fixed\":\"24.07\",\"kev\":true,\"cvss_x10\":78,\"severity\":\"high\",\"summary\":\"Zstandard decompression integer underflow allows remote code execution when opening crafted archives.\",\"fix\":\"Upgrade 7-Zip to version 24.07 or newer from 7-zip.org.\"}")
+        out.push_str("{\"items_scanned\":9,\"vulnerabilities\":[")
+        out.push_str("{\"cve\":\"CVE-2025-0411\",\"item\":\"7-Zip\",\"installed\":\"23.01\",\"fixed\":\"24.09\",\"kev\":true,\"cvss_x10\":70,\"severity\":\"high\",\"summary\":\"7-Zip bypasses Mark-of-the-Web protection when extracting files from a crafted archive.\",\"fix\":\"Upgrade 7-Zip to version 24.09 or newer from 7-zip.org.\"}")
         out.push_str("],\"items\":[")
         out.push_str("{\"name\":\"7-Zip\",\"version\":\"23.01\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":true},")
         out.push_str("{\"name\":\"Mozilla Firefox\",\"version\":\"134.0\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
@@ -1212,7 +1212,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
         return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"findings\":[]}\n"))
     }
     if path == "/api/rootkit" {
-        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"drivers_checked\":12,\"findings\":[],\"drivers\":[\"SystemRoot\\\\System32\\\\drivers\\\\ntfs.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\tcpip.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\fltmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\ndis.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\volmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\http.sys\"]}\n"))
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"drivers_checked\":6,\"findings\":[],\"drivers\":[\"SystemRoot\\\\System32\\\\drivers\\\\ntfs.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\tcpip.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\fltmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\ndis.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\volmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\http.sys\"]}\n"))
     }
     if path == "/api/quarantine" {
         return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"vault\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\BloodTest\\\\vault\",\"records\":[{\"id\":\"bt-demo-0001\",\"original_path\":\"C:\\\\Users\\\\demo\\\\Downloads\\\\eicar.com\",\"sha256\":\"275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f\",\"rule_id\":\"SIG-EICAR-001\",\"threat\":\"EICAR-Test-File\",\"category\":\"malware\",\"severity\":\"critical\",\"status\":\"quarantined\",\"size\":68}]}\n"))
