@@ -110,3 +110,52 @@ test "path traversal IDs rejected" {
         assert err == Option.Some(VaultError.InvalidId)
     }
 }
+
+test "zero key and protected system paths are refused fail-closed" {
+    assert is_all_zero_key([0u8; 32])
+    assert !is_all_zero_key(vault_key())
+    assert is_protected_system_path("C:\\Windows\\System32\\notepad.exe")
+    assert is_protected_system_path("C:\\Program Files\\Windows Defender\\MsMpEng.exe")
+    assert is_protected_system_path("/usr/bin/sudo")
+    assert !is_protected_system_path("C:\\Users\\demo\\Downloads\\sample.txt")
+
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        std.sys.write_text("file.txt", "do not lose me")?
+        let z_err: Option<VaultError> = try {
+            let _r = quarantine_file("vault", "file.txt", sample_det(), [0u8; 32])?
+            Option.None
+        } catch {
+            std.sys.IoError { .. } => Option.None
+            e => Option.Some(e)
+        }
+        assert z_err == Option.Some(VaultError.ZeroKeyRejected)
+        assert std.sys.Fs.exists("file.txt")?
+
+        let rz_err: Option<VaultError> = try {
+            let _d = restore_file("vault", "0123abcd", [0u8; 32], Option.None)?
+            Option.None
+        } catch {
+            std.sys.IoError { .. } => Option.None
+            e => Option.Some(e)
+        }
+        assert rz_err == Option.Some(VaultError.ZeroKeyRejected)
+    }
+}
+
+test "crash at every quarantine stage leaves original intact or restorable copy" {
+    let stages = [1u8, 2u8, 3u8, 4u8]
+    for st in stages {
+        provide { std.sys.MemFs, std.sys.Random.Fixed } {
+            let content = "STAGE_SAFETY_PAYLOAD_12345"
+            std.sys.write_text("orig.ps1", content)?
+            let rec = quarantine_file_stop_at("vault", "orig.ps1", sample_det(), vault_key(), st)?
+            // Before final stage, original MUST still exist untouched!
+            assert std.sys.Fs.exists("orig.ps1")?
+            assert std.sys.Fs.read_text("orig.ps1")? == content
+            if st >= 3u8 {
+                let restored = restore_file("vault", rec.id, vault_key(), Option.Some("restored.ps1"))?
+                assert std.sys.Fs.read_text(restored)? == content
+            }
+        }
+    }
+}

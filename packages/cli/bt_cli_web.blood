@@ -1,0 +1,470 @@
+namespace bt_cli
+
+priv const UI_READ_TIMEOUT_NS: u64 = 2000000000u64
+priv const UI_MAX_REQUEST_BYTES: u64 = 20480u64
+priv const UI_MAX_HEADER_BYTES: u64 = 16384u64
+
+priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
+    if path == "/api/health" {
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"health_score\":74,\"profile\":\"home\",\"hardening_score\":92,\"hardening_grade\":\"A\",\"hardening_failed\":1,\"listening_ports\":14,\"port_risks\":1,\"autorun_entries\":6,\"autorun_risks\":1,\"installed_apps\":9,\"vulnerabilities\":1}\n"))
+    }
+    if path == "/api/hardening" {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"profile\":\"home\",\"score\":92,\"grade\":\"A\",\"passed\":7,\"failed\":1,\"unknown\":0,\"checks\":[")
+        out.push_str("{\"id\":\"WIN-FW-PRIV\",\"ref\":\"CIS-9.1.1\",\"title\":\"Windows Firewall (Private Profile)\",\"status\":\"pass\",\"severity\":\"high\",\"home_safe\":true,\"explanation\":\"Blocks unsolicited inbound network connections on trusted home networks.\",\"fix\":\"Windows Security -> Firewall -> Private network -> On\"},")
+        out.push_str("{\"id\":\"WIN-FW-PUB\",\"ref\":\"CIS-9.3.1\",\"title\":\"Windows Firewall (Public Profile)\",\"status\":\"pass\",\"severity\":\"critical\",\"home_safe\":true,\"explanation\":\"Protects your PC on public Wi-Fi by blocking inbound traffic.\",\"fix\":\"Windows Security -> Firewall -> Public network -> On\"},")
+        out.push_str("{\"id\":\"WIN-UAC\",\"ref\":\"CIS-2.3.17.1\",\"title\":\"User Account Control (UAC)\",\"status\":\"pass\",\"severity\":\"high\",\"home_safe\":true,\"explanation\":\"Prompts before programs make system-wide administrator changes.\",\"fix\":\"Control Panel -> Change User Account Control settings -> Default\"},")
+        out.push_str("{\"id\":\"WIN-AV-RT\",\"ref\":\"CIS-18.10.43\",\"title\":\"Real-Time Antivirus Protection\",\"status\":\"pass\",\"severity\":\"critical\",\"home_safe\":true,\"explanation\":\"Intercepts malware before it executes on disk or in memory.\",\"fix\":\"Windows Security -> Virus & threat protection -> Real-time protection -> On\"},")
+        out.push_str("{\"id\":\"WIN-SMBV1\",\"ref\":\"CIS-18.4.4\",\"title\":\"SMBv1 Legacy Protocol Disabled\",\"status\":\"pass\",\"severity\":\"critical\",\"home_safe\":true,\"explanation\":\"SMBv1 is obsolete and targeted by wormable ransomware.\",\"fix\":\"Turn Windows features on or off -> Uncheck SMB 1.0/CIFS\"},")
+        out.push_str("{\"id\":\"WIN-WDIGEST\",\"ref\":\"CIS-18.4.11\",\"title\":\"WDigest Cleartext Credentials Disabled\",\"status\":\"pass\",\"severity\":\"high\",\"home_safe\":true,\"explanation\":\"Prevents plaintext passwords from being cached in LSASS memory.\",\"fix\":\"Set UseLogonCredential DWORD to 0 in WDigest key\"},")
+        out.push_str("{\"id\":\"WIN-SECBOOT\",\"ref\":\"CIS-1.1\",\"title\":\"UEFI Secure Boot Enabled\",\"status\":\"pass\",\"severity\":\"medium\",\"home_safe\":true,\"explanation\":\"Verifies bootloaders and OS kernel signatures before startup.\",\"fix\":\"Enable Secure Boot in UEFI/BIOS firmware settings\"},")
+        out.push_str("{\"id\":\"WIN-LLMNR\",\"ref\":\"CIS-18.6.4.2\",\"title\":\"Turn off LLMNR multicast name resolution\",\"status\":\"fail\",\"severity\":\"medium\",\"home_safe\":true,\"explanation\":\"LLMNR broadcasts local name lookups on the LAN, enabling spoofing and credential relay attacks.\",\"fix\":\"Group Policy -> Administrative Templates -> Network -> DNS Client -> Turn off multicast name resolution -> Enabled\"}")
+        out.push_str("]}\n")
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", out.to_str() ?? "{}"))
+    }
+    if path == "/api/ports" {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"listening_ports\":14,\"exposure_findings\":[")
+        out.push_str("{\"port\":445,\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"service\":\"SMB File Sharing\",\"severity\":\"high\",\"summary\":\"Windows file sharing (SMB) is reachable from devices on your Wi-Fi/LAN.\",\"fix\":\"Block TCP 445 on Public Wi-Fi profiles and keep SMBv1 disabled.\"}")
+        out.push_str("],\"ports\":[")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"port\":445,\"pid\":4,\"scope\":\"all_interfaces\",\"risky\":true},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"192.0.2.15\",\"port\":8080,\"pid\":3120,\"scope\":\"lan_exposed\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"port\":5357,\"pid\":4,\"scope\":\"all_interfaces\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"port\":5040,\"pid\":2108,\"scope\":\"all_interfaces\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":4991,\"pid\":4812,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":5432,\"pid\":2940,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":6379,\"pid\":3004,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":3000,\"pid\":5192,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"127.0.0.1\",\"port\":9222,\"pid\":6140,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"::1\",\"port\":4992,\"pid\":4812,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"tcp\",\"bind\":\"::1\",\"port\":5173,\"pid\":5220,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"udp\",\"bind\":\"127.0.0.1\",\"port\":5353,\"pid\":1840,\"scope\":\"loopback\",\"risky\":false},")
+        out.push_str("{\"proto\":\"udp\",\"bind\":\"0.0.0.0\",\"port\":1900,\"pid\":1920,\"scope\":\"all_interfaces\",\"risky\":false},")
+        out.push_str("{\"proto\":\"udp\",\"bind\":\"192.0.2.15\",\"port\":51820,\"pid\":2680,\"scope\":\"lan_exposed\",\"risky\":false}")
+        out.push_str("]}\n")
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", out.to_str() ?? "{}"))
+    }
+    if path == "/api/autoruns" {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"entries_scanned\":6,\"findings\":[")
+        out.push_str("{\"rule_id\":\"AUTO-DROPZONE\",\"name\":\"TempUpdater\",\"location\":\"HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"command\":\"powershell.exe -File C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\updater.ps1\",\"severity\":\"medium\",\"reason\":\"Startup entry runs a script directly from a user-writable temporary folder.\",\"recommendation\":\"Confirm you intentionally installed this software; otherwise remove the Run entry.\"}")
+        out.push_str("],\"entries\":[")
+        out.push_str("{\"kind\":\"registry_run\",\"location\":\"HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"name\":\"TempUpdater\",\"command\":\"powershell.exe -File C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\updater.ps1\",\"flagged\":true},")
+        out.push_str("{\"kind\":\"registry_run\",\"location\":\"HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"name\":\"WindowsSecurity\",\"command\":\"C:\\\\Windows\\\\System32\\\\SecurityHealthSystray.exe\",\"flagged\":false},")
+        out.push_str("{\"kind\":\"registry_run\",\"location\":\"HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"name\":\"WireGuard\",\"command\":\"C:\\\\Program Files\\\\WireGuard\\\\wireguard.exe /tray\",\"flagged\":false},")
+        out.push_str("{\"kind\":\"scheduled_task\",\"location\":\"\\\\System\\\\Maintenance\",\"name\":\"DiskCheck\",\"command\":\"C:\\\\Windows\\\\System32\\\\chkdsk.exe /scan\",\"flagged\":false},")
+        out.push_str("{\"kind\":\"winlogon\",\"location\":\"HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Winlogon\",\"name\":\"Shell\",\"command\":\"explorer.exe\",\"flagged\":false},")
+        out.push_str("{\"kind\":\"winlogon\",\"location\":\"HKLM\\\\SOFTWARE\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\Winlogon\",\"name\":\"Userinit\",\"command\":\"C:\\\\Windows\\\\System32\\\\userinit.exe,\",\"flagged\":false}")
+        out.push_str("]}\n")
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", out.to_str() ?? "{}"))
+    }
+    if path == "/api/vulns" {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"items_scanned\":9,\"vulnerabilities\":[")
+        out.push_str("{\"cve\":\"CVE-2025-0411\",\"item\":\"7-Zip\",\"installed\":\"23.01\",\"fixed\":\"24.09\",\"kev\":true,\"cvss_x10\":70,\"severity\":\"high\",\"summary\":\"7-Zip bypasses Mark-of-the-Web protection when extracting files from a crafted archive.\",\"fix\":\"Upgrade 7-Zip to version 24.09 or newer from 7-zip.org.\"}")
+        out.push_str("],\"items\":[")
+        out.push_str("{\"name\":\"7-Zip\",\"version\":\"23.01\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":true},")
+        out.push_str("{\"name\":\"Mozilla Firefox\",\"version\":\"134.0\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"VLC media player\",\"version\":\"3.0.21\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"Git\",\"version\":\"2.47.1\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"Python\",\"version\":\"3.13.1\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"Visual Studio Code\",\"version\":\"1.96.2\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"OBS Studio\",\"version\":\"31.0.0\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"LibreOffice\",\"version\":\"24.8.4\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false},")
+        out.push_str("{\"name\":\"WireGuard\",\"version\":\"0.5.3\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":false}")
+        out.push_str("]}\n")
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", out.to_str() ?? "{}"))
+    }
+    if path == "/api/adw" {
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"findings\":[]}\n"))
+    }
+    if path == "/api/rootkit" {
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"drivers_checked\":6,\"findings\":[],\"drivers\":[\"SystemRoot\\\\System32\\\\drivers\\\\ntfs.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\tcpip.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\fltmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\ndis.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\volmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\http.sys\"]}\n"))
+    }
+    if path == "/api/quarantine" {
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"vault\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\BloodTest\\\\vault\",\"records\":[{\"id\":\"bt-demo-0001\",\"original_path\":\"C:\\\\Users\\\\demo\\\\Downloads\\\\eicar.com\",\"sha256\":\"275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f\",\"rule_id\":\"SIG-EICAR-001\",\"threat\":\"EICAR-Test-File\",\"category\":\"malware\",\"severity\":\"critical\",\"status\":\"quarantined\",\"size\":68}]}\n"))
+    }
+    Option.None
+}
+
+priv fn route_ui_request(
+    req: bt_webui.HttpRequest,
+    port: u16,
+    session_token: str,
+    vault_dir: str,
+    demo_mode: bool,
+    feed_opt: Option<bt_intel.VerifiedBundle>,
+) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+    // 1. Oversized headers rejected immediately.
+    if req.header_too_large {
+        return bt_webui.http_response("431 Request Header Fields Too Large", "application/json", "{\"error\":\"header_too_large\"}")
+    }
+    // 2. Strict Host allowlist blocks DNS rebinding.
+    if !bt_webui.is_valid_local_host(req.host, port) {
+        return bt_webui.http_response("403 Forbidden", "application/json", "{\"error\":\"forbidden_host\"}")
+    }
+    // 3. Strict Origin check when Origin header is present.
+    if !req.origin.is_empty() && !bt_webui.is_valid_local_origin(req.origin, port) {
+        return bt_webui.http_response("403 Forbidden", "application/json", "{\"error\":\"forbidden_origin\"}")
+    }
+    // 4. One-time URL token bootstrap -> 302 redirect setting HttpOnly SameSite=Strict cookie.
+    if req.method == "GET" && (req.path == "/" || req.path == "/index.html") {
+        match bt_webui.query_param(req.query, "token") {
+            Option.Some(qtok) => {
+                if bt_webui.constant_time_eq(qtok, session_token) {
+                    let hdr = "Location: /\r\nSet-Cookie: bt_session=${session_token}; HttpOnly; SameSite=Strict; Path=/\r\n"
+                    return bt_webui.http_response_with_headers("302 Found", "text/plain; charset=utf-8", hdr, "")
+                }
+                return bt_webui.http_response("401 Unauthorized", "application/json", "{\"error\":\"invalid_token\"}")
+            }
+            Option.None => {}
+        }
+    }
+    // 5. Require authenticated session cookie or X-BloodTest-Token on every route.
+    let cookie_tok = bt_webui.extract_cookie(req.cookie, "bt_session") ?? ""
+    let cookie_ok = !cookie_tok.is_empty() && bt_webui.constant_time_eq(cookie_tok, session_token)
+    let hdr_ok = !req.csrf_token.is_empty() && bt_webui.constant_time_eq(req.csrf_token, session_token)
+    if !cookie_ok && !hdr_ok {
+        return bt_webui.http_response("401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}")
+    }
+    if req.path == "/" || req.path == "/index.html" {
+        return bt_webui.http_response("200 OK", "text/html; charset=utf-8", bt_webui.dashboard_html_with_csrf(session_token))
+    }
+    if demo_mode {
+        match route_demo_api(req.path) {
+            Option.Some(resp) => { return resp }
+            Option.None => {}
+        }
+    }
+    let profile_s = bt_webui.query_param(req.query, "profile") ?? "home"
+    let profile = if std.text.ascii_lower_str(profile_s) == "strict" {
+        bt_hardening.HardeningProfile.Strict
+    } else {
+        bt_hardening.HardeningProfile.HomeSafe
+    }
+    if req.path == "/api/health" {
+        return bt_webui.http_response("200 OK", "application/json", build_health_json(profile, feed_opt))
+    }
+    if req.path == "/api/hardening" {
+        let rep = bt_hardening.evaluate_posture(collect_windows_posture(), profile)
+        return bt_webui.http_response("200 OK", "application/json", format_hardening_output(rep, true))
+    }
+    if req.path == "/api/ports" {
+        let ports = collect_listening_ports()
+        let findings = bt_exposure.audit_listening_ports(ports.view_of())
+        return bt_webui.http_response("200 OK", "application/json", format_ports_output(ports.view_of(), findings.view_of(), true))
+    }
+    if req.path == "/api/autoruns" {
+        let entries = collect_windows_autoruns()
+        let findings = bt_autoruns.audit_autostarts(entries.view_of())
+        return bt_webui.http_response("200 OK", "application/json", format_autoruns_output(entries.view_of(), findings.view_of(), true))
+    }
+    if req.path == "/api/vulns" {
+        let apps = collect_windows_installed_apps()
+        let key = random_or_fallback_key()
+        let db = bt_vuln.default_db(key)
+        match feed_opt {
+            Option.Some(vb) => {
+                let dummy_sig = bt_sigs.new_db(key)
+                let dummy_web = bt_web.new_db(key)
+                let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut dummy_web, mut db)
+            }
+            Option.None => {}
+        }
+        let findings = bt_vuln.audit_items(apps.view_of(), db)
+        return bt_webui.http_response("200 OK", "application/json", format_vulns_output(apps.view_of(), findings.view_of(), true))
+    }
+    if req.path == "/api/adw" {
+        return bt_webui.http_response("200 OK", "application/json", build_adw_json())
+    }
+    if req.path == "/api/rootkit" {
+        return bt_webui.http_response("200 OK", "application/json", build_rootkit_json())
+    }
+    if req.path == "/api/quarantine" {
+        return bt_webui.http_response("200 OK", "application/json", build_quarantine_json(vault_dir))
+    }
+    if req.path == "/api/check-url" {
+        let u = bt_webui.query_param(req.query, "u") ?? ""
+        let key = random_or_fallback_key()
+        let web_db = bt_web.default_db(key)
+        match feed_opt {
+            Option.Some(vb) => {
+                let dummy_sig = bt_sigs.new_db(key)
+                let dummy_vuln = bt_vuln.new_db(key)
+                let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut web_db, mut dummy_vuln)
+            }
+            Option.None => {}
+        }
+        let res = bt_web.check_url(u, web_db, Vec.new<bt_core.AllowRule>().view_of())
+        return bt_webui.http_response("200 OK", "application/json", format_result_json(res))
+    }
+    if req.path == "/api/check-scam" {
+        let m = bt_webui.query_param(req.query, "m") ?? ""
+        let res = bt_scam.analyze_message(m)
+        return bt_webui.http_response("200 OK", "application/json", format_result_json(res))
+    }
+    // 6. /api/scan accepts POST only, requires Origin matching localhost AND valid X-BloodTest-Token.
+    if req.path == "/api/scan" {
+        if req.method != "POST" {
+            return bt_webui.http_response_with_headers("405 Method Not Allowed", "application/json", "Allow: POST\r\n", "{\"error\":\"method_not_allowed\"}")
+        }
+        if req.origin.is_empty() || !bt_webui.is_valid_local_origin(req.origin, port) {
+            return bt_webui.http_response("403 Forbidden", "application/json", "{\"error\":\"origin_required\"}")
+        }
+        if !hdr_ok {
+            return bt_webui.http_response("403 Forbidden", "application/json", "{\"error\":\"csrf_token_required\"}")
+        }
+        let p = bt_webui.extract_json_string(req.body, "path") ?? ""
+        if p.is_empty() {
+            return bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"missing_path\"}")
+        }
+        let key = random_or_fallback_key()
+        let db = bt_sigs.default_db(key)
+        match feed_opt {
+            Option.Some(vb) => {
+                let dummy_web = bt_web.new_db(key)
+                let dummy_vuln = bt_vuln.new_db(key)
+                let _stats = bt_intel.apply_bundle(vb, mut db, mut dummy_web, mut dummy_vuln)
+            }
+            Option.None => {}
+        }
+        let opts = ScanOptions { as_json: true, quarantine_enabled: false, vault_dir: vault_dir.clone(), vault_key: [0u8; 32] }
+        let (_c, body) = run_scan_path_with_db(p, opts, db)
+        return bt_webui.http_response("200 OK", "application/json", body)
+    }
+    bt_webui.http_response("404 Not Found", "application/json", "{\"error\":\"not_found\"}")
+}
+
+priv fn send_all(client: std.os.Fd, data: [u8]) -> bool needs { std.sys.Net } {
+    try {
+        std.sys.Net.send(client, data)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn has_complete_http_request(raw: str) -> (bool, bool) {
+    let sep_idx: Option<u64> = try {
+        Option.Some(raw.find("\r\n\r\n")?)
+    } catch {
+        std.NotFound => try {
+            Option.Some(raw.find("\n\n")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+    }
+    match sep_idx {
+        Option.None => {
+            if raw.len() > UI_MAX_HEADER_BYTES {
+                return (true, true)
+            }
+            (false, false)
+        }
+        Option.Some(hdr_end) => {
+            if hdr_end > UI_MAX_HEADER_BYTES {
+                return (true, true)
+            }
+            let sep_len = if raw.contains("\r\n\r\n") { 4u64 } else { 2u64 }
+            let hdr_txt = raw[0u64..hdr_end].clone()
+            let lower_hdr = std.text.ascii_lower_str(hdr_txt)
+            let cl_idx: Option<u64> = try {
+                Option.Some(lower_hdr.find("content-length:")?)
+            } catch {
+                std.NotFound => Option.None
+            }
+            match cl_idx {
+                Option.None => (true, false),
+                Option.Some(ci) => {
+                    let after = lower_hdr[ci + 15u64..lower_hdr.len()]
+                    let eol_opt: Option<u64> = try {
+                        Option.Some(after.find("\n")?)
+                    } catch {
+                        std.NotFound => Option.None
+                    }
+                    let val_s = match eol_opt {
+                        Option.Some(ei) => after[0u64..ei].trim(),
+                        Option.None => after.trim(),
+                    }
+                    let expected_len = try {
+                        std.num.parse_u64(val_s)?
+                    } catch {
+                        std.Malformed { .. } => 0u64
+                        std.Overflow => 0u64
+                    }
+                    let body_len = if raw.len() > hdr_end + sep_len { raw.len() - hdr_end - sep_len } else { 0u64 }
+                    (body_len >= expected_len || raw.len() >= UI_MAX_REQUEST_BYTES, false)
+                }
+            }
+        }
+    }
+}
+
+priv fn read_client_bounded(client: std.os.Fd) -> Option<(str, bool)> needs { std.sys.Net, std.sys.Clock } {
+    let _nb = try {
+        std.sys.Net.set_nonblocking(client, true)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    let buf = std.bytes.Bytes.with_capacity(4096u64)
+    let deadline = std.sys.Clock.now() + UI_READ_TIMEOUT_NS
+    while buf.len() < UI_MAX_REQUEST_BYTES {
+        let got: i64 = try {
+            let n = std.sys.Net.recv_upto(client, mut buf, 4096u64)?
+            n.to_i64()
+        } catch {
+            std.sys.IoError { kind: std.sys.IoKind.WouldBlock, .. } => -1i64
+            std.sys.IoError { .. } => -2i64
+        }
+        if got == -2i64 || got == 0i64 {
+            break
+        }
+        if got == -1i64 {
+            if std.sys.Clock.now() >= deadline {
+                return Option.None
+            }
+            std.sys.Clock.sleep(std.time.Duration { ns: 20000000i64 })
+            continue
+        }
+        let raw_now = std.text.from_utf8_lossy(buf.view_of())
+        let (done, too_large) = has_complete_http_request(raw_now)
+        if too_large {
+            return Option.Some((raw_now, true))
+        }
+        if done {
+            return Option.Some((raw_now, false))
+        }
+    }
+    if buf.is_empty() {
+        return Option.None
+    }
+    let final_raw = std.text.from_utf8_lossy(buf.view_of())
+    let (_d, too_big) = has_complete_http_request(final_raw)
+    Option.Some((final_raw, too_big))
+}
+
+priv fn handle_ui_client(
+    move client: std.os.Fd,
+    port: u16,
+    session_token: str,
+    vault_dir: str,
+    demo_mode: bool,
+    feed_opt: Option<bt_intel.VerifiedBundle>,
+) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } {
+    defer std.sys.Net.close_quiet(move client)
+    let Option.Some((raw, too_large)) = read_client_bounded(client) else {
+        return false
+    }
+    let resp = if too_large {
+        bt_webui.http_response("431 Request Header Fields Too Large", "application/json", "{\"error\":\"header_too_large\"}")
+    } else {
+        match bt_webui.parse_http_request(raw) {
+            Option.Some(req) => route_ui_request(req, port, session_token, vault_dir, demo_mode, feed_opt),
+            Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
+        }
+    }
+    let _sent = send_all(client, resp.view_of())
+    true
+}
+
+priv fn clone_verified_bundle(vb: bt_intel.VerifiedBundle) -> bt_intel.VerifiedBundle {
+    bt_intel.VerifiedBundle {
+        version: vb.version,
+        created: vb.created.clone(),
+        pubkey_hex: vb.pubkey_hex.clone(),
+        payload: vb.payload.clone(),
+    }
+}
+
+priv fn clone_opt_bundle(opt: Option<bt_intel.VerifiedBundle>) -> Option<bt_intel.VerifiedBundle> {
+    match opt {
+        Option.Some(vb) => Option.Some(clone_verified_bundle(vb)),
+        Option.None => Option.None,
+    }
+}
+
+priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: bool, feed_opt: Option<bt_intel.VerifiedBundle>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+    // Generate a cryptographic 32-byte (64-hex) session token; fail closed if RNG fails.
+    let rnd_opt: Option<Vec<u8>> = try {
+        Option.Some(std.sys.Random.bytes(32u64)?)
+    } catch {
+        std.os.Errno { .. } => Option.None
+    }
+    let Option.Some(rnd) = rnd_opt else {
+        let _ok = write_out_quiet("error: failed to generate session token\n")
+        return 2u8
+    }
+    if rnd.len() < 32u64 {
+        let _ok = write_out_quiet("error: insufficient entropy for session token\n")
+        return 2u8
+    }
+    let session_token = std.enc.hex_str(rnd[0u64..32u64])
+
+    let addr = std.sys.SocketAddr.V4 {
+        ip: std.sys.Ipv4Addr { addr: 0x7f000001u32 },
+        port,
+    }
+    let listener_opt: Option<std.os.Fd> = try {
+        Option.Some(std.sys.Net.listen(addr, std.sys.ListenOptions { reuse_addr: true })?)
+    } catch {
+        std.sys.IoError { .. } => Option.None
+    }
+    let Option.Some(listener) = listener_opt else {
+        let _ok = write_out_quiet("error: failed to bind 127.0.0.1:${port}\n")
+        return 2u8
+    }
+    defer std.sys.Net.close_quiet(move listener)
+    let _ok = write_out_quiet("BloodTest UI listening at http://127.0.0.1:${port}/?token=${session_token} (loopback-only, authenticated session, zero telemetry, Ctrl+C to stop)\n")
+
+    let served = std.sync.Atomic.new(0u64)
+    let client_ch = std.sync.Channel.new<std.os.Fd>(32u64)
+    scope {
+        let workers = Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
+        for _w in 0u64..8u64 {
+            let worker = fork {
+                while true {
+                    let fd_opt: Option<std.os.Fd> = try {
+                        Option.Some(client_ch.recv()?)
+                    } catch {
+                        std.sync.ChannelClosed => Option.None
+                    }
+                    let Option.Some(client) = fd_opt else { break }
+                    let tok_c = session_token.clone()
+                    let vd_c = vault_dir.clone()
+                    let fb_c = clone_opt_bundle(feed_opt)
+                    if handle_ui_client(move client, port, tok_c, vd_c, demo_mode, fb_c) {
+                        let _prev = served.fetch_add(1u64, std.sync.Ordering.AcqRel)
+                    }
+                }
+            }
+            workers.push(move worker)
+        }
+        while max_requests == 0u64 || served.load(std.sync.Ordering.Acquire) < max_requests {
+            let client_opt: Option<std.os.Fd> = try {
+                Option.Some(std.sys.Net.accept(listener)?)
+            } catch {
+                std.sys.IoError { .. } => Option.None
+            }
+            let Option.Some(client) = client_opt else { break }
+            match client_ch.try_send(move client) {
+                std.Result.Ok(_) => {}
+                std.Result.Err(std.sync.SendError.Full { item }) => {
+                    std.sys.Net.close_quiet(move item)
+                }
+                std.Result.Err(std.sync.SendError.Closed { item }) => {
+                    std.sys.Net.close_quiet(move item)
+                    break
+                }
+            }
+        }
+        std.sync.Channel.close(client_ch)
+        for w in move workers {
+            let _done = std.tasks.Task.join(move w)
+        }
+    }
+    std.sync.Channel.close_drain(move client_ch) { move fd =>
+        std.sys.Net.close_quiet(move fd)
+    }
+    0u8
+}

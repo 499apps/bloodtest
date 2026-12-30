@@ -1,27 +1,74 @@
 namespace bt_webui
 
-/// Parsed HTTP/1.1 request line (method, path without query, raw query string).
+/// Parsed HTTP/1.1 request line, security headers, and optional body.
 pub struct HttpRequest {
     pub method: str,
     pub path: str,
     pub query: str,
+    pub host: str,
+    pub origin: str,
+    pub cookie: str,
+    pub csrf_token: str,
+    pub body: str,
+    pub header_too_large: bool,
 }
 
-/// Parses the first line of an HTTP/1.1 request (`GET /path?a=b HTTP/1.1`).
-/// Returns `.None` on empty, oversized, or malformed request lines.
-pub fn parse_http_request(raw: str) -> Option<HttpRequest> {
-    if raw.is_empty() || raw.len() > 16384u64 {
-        return Option.None
-    }
-    let eol_opt: Option<u64> = try {
-        Option.Some(raw.find("\n")?)
+priv const MAX_HEADER_BYTES: u64 = 16384u64
+
+priv fn find_header_end(raw: str) -> (u64, u64) {
+    let crlf_opt: Option<u64> = try {
+        Option.Some(raw.find("\r\n\r\n")?)
     } catch {
         std.NotFound => Option.None
     }
-    let first_line = match eol_opt {
-        Option.Some(idx) => raw[0u64..idx].trim(),
-        Option.None => raw.trim(),
+    match crlf_opt {
+        Option.Some(i) => (i, 4u64),
+        Option.None => {
+            let lf_opt: Option<u64> = try {
+                Option.Some(raw.find("\n\n")?)
+            } catch {
+                std.NotFound => Option.None
+            }
+            match lf_opt {
+                Option.Some(j) => (j, 2u64),
+                Option.None => (raw.len(), 0u64),
+            }
+        }
     }
+}
+
+/// Parses an HTTP/1.1 request (request line, key security headers, and body).
+/// Flags requests whose header block exceeds 16,384 bytes via `header_too_large`.
+/// Returns `.None` on empty or malformed request lines.
+pub fn parse_http_request(raw: str) -> Option<HttpRequest> {
+    if raw.is_empty() {
+        return Option.None
+    }
+    let (hdr_end, sep_len) = find_header_end(raw)
+    if hdr_end > MAX_HEADER_BYTES {
+        return Option.Some(HttpRequest {
+            method: "",
+            path: "",
+            query: "",
+            host: "",
+            origin: "",
+            cookie: "",
+            csrf_token: "",
+            body: "",
+            header_too_large: true,
+        })
+    }
+    let header_block = raw[0u64..hdr_end]
+    let body = if sep_len > 0u64 && hdr_end + sep_len <= raw.len() {
+        raw[hdr_end + sep_len..raw.len()].clone()
+    } else {
+        ""
+    }
+    let lines = header_block.lines()
+    if lines.is_empty() {
+        return Option.None
+    }
+    let first_line = lines[0u64].trim()
     let parts = first_line.split(" ")
     if parts.len() < 2u64 {
         return Option.None
@@ -30,6 +77,33 @@ pub fn parse_http_request(raw: str) -> Option<HttpRequest> {
     let target = parts[1u64].trim()
     if method.is_empty() || !target.starts_with("/") {
         return Option.None
+    }
+    let host = ""
+    let origin = ""
+    let cookie = ""
+    let csrf_token = ""
+    for i in 1u64..lines.len() {
+        let line = lines[i].trim()
+        if line.is_empty() {
+            continue
+        }
+        let col_opt: Option<u64> = try {
+            Option.Some(line.find(":")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(cidx) = col_opt else { continue }
+        let name = std.text.ascii_lower_str(line[0u64..cidx].trim())
+        let val = line[cidx + 1u64..line.len()].trim().clone()
+        if name == "host" {
+            host = val
+        } else if name == "origin" {
+            origin = val
+        } else if name == "cookie" {
+            cookie = val
+        } else if name == "x-bloodtest-token" {
+            csrf_token = val
+        }
     }
     let q_opt: Option<u64> = try {
         Option.Some(target.find("?")?)
@@ -42,6 +116,12 @@ pub fn parse_http_request(raw: str) -> Option<HttpRequest> {
                 method,
                 path: target[0u64..qidx].clone(),
                 query: target[qidx + 1u64..target.len()].clone(),
+                host,
+                origin,
+                cookie,
+                csrf_token,
+                body,
+                header_too_large: false,
             })
         }
         Option.None => {
@@ -49,9 +129,107 @@ pub fn parse_http_request(raw: str) -> Option<HttpRequest> {
                 method,
                 path: target.clone(),
                 query: "",
+                host,
+                origin,
+                cookie,
+                csrf_token,
+                body,
+                header_too_large: false,
             })
         }
     }
+}
+
+/// Constant-time string comparison for session and CSRF tokens.
+pub fn constant_time_eq(a: str, b: str) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let diff: u8 = 0u8
+    for i in 0u64..a.len() {
+        diff = diff | (a.byte(i) ^ b.byte(i))
+    }
+    diff == 0u8
+}
+
+/// Strictly accepts only `127.0.0.1:<port>` or `localhost:<port>` (case-insensitive).
+pub fn is_valid_local_host(host: str, port: u16) -> bool {
+    let h = std.text.ascii_lower_str(host.trim())
+    let p_str = "${port}"
+    h == "127.0.0.1:${p_str}" || h == "localhost:${p_str}"
+}
+
+/// Strictly accepts only `http://127.0.0.1:<port>` or `http://localhost:<port>`.
+pub fn is_valid_local_origin(origin: str, port: u16) -> bool {
+    let o = std.text.ascii_lower_str(origin.trim())
+    let p_str = "${port}"
+    o == "http://127.0.0.1:${p_str}" || o == "http://localhost:${p_str}"
+}
+
+/// Extracts a named cookie value from an HTTP `Cookie` header.
+pub fn extract_cookie(cookie_header: str, name: str) -> Option<str> {
+    if cookie_header.is_empty() || name.is_empty() {
+        return Option.None
+    }
+    let parts = cookie_header.split(";")
+    for p in parts {
+        let pair = p.trim()
+        let eq_opt: Option<u64> = try {
+            Option.Some(pair.find("=")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(idx) = eq_opt else { continue }
+        if pair[0u64..idx].trim() == name {
+            return Option.Some(pair[idx + 1u64..pair.len()].trim().clone())
+        }
+    }
+    Option.None
+}
+
+/// Extracts a string value from a simple flat JSON body such as `{"path":"README.md"}`.
+pub fn extract_json_string(body: str, key: str) -> Option<str> {
+    let needle = "\"${key}\""
+    let k_opt: Option<u64> = try {
+        Option.Some(body.find(needle)?)
+    } catch {
+        std.NotFound => Option.None
+    }
+    let Option.Some(kidx) = k_opt else { return Option.None }
+    let after_key = body[kidx + needle.len()..body.len()]
+    let col_opt: Option<u64> = try {
+        Option.Some(after_key.find(":")?)
+    } catch {
+        std.NotFound => Option.None
+    }
+    let Option.Some(cidx) = col_opt else { return Option.None }
+    let rhs = after_key[cidx + 1u64..after_key.len()].trim()
+    if rhs.is_empty() || rhs.byte(0u64) != 34u8 {
+        return Option.None
+    }
+    let out = std.bytes.Bytes.with_capacity(rhs.len())
+    let i: u64 = 1u64
+    let n = rhs.len()
+    while i < n {
+        let b = rhs.byte(i)
+        if b == 92u8 && i + 1u64 < n {
+            let nxt = rhs.byte(i + 1u64)
+            if nxt == 34u8 { out.push_byte(34u8) }
+            else if nxt == 92u8 { out.push_byte(92u8) }
+            else if nxt == 47u8 { out.push_byte(47u8) }
+            else if nxt == 110u8 { out.push_byte(10u8) }
+            else if nxt == 114u8 { out.push_byte(13u8) }
+            else if nxt == 116u8 { out.push_byte(9u8) }
+            else { out.push_byte(nxt) }
+            i = i + 2u64
+        } else if b == 34u8 {
+            return Option.Some(out.to_str() ?? "")
+        } else {
+            out.push_byte(b)
+            i = i + 1u64
+        }
+    }
+    Option.None
 }
 
 priv fn hex_val(b: u8) -> Option<u8> {
@@ -111,19 +289,26 @@ pub fn query_param(query: str, key: str) -> Option<str> {
     Option.None
 }
 
-/// Formats a strict HTTP/1.1 response with zero-CDN CSP headers.
-pub fn http_response(status: str, content_type: str, body: str) -> Vec<u8> {
+/// Formats a strict HTTP/1.1 response with optional extra headers and zero-CDN CSP.
+pub fn http_response_with_headers(status: str, content_type: str, extra_headers: str, body: str) -> Vec<u8> {
     let body_bytes = std.bytes.of_str(body)
-    let out = std.bytes.Bytes.with_capacity(256u64 + body_bytes.len())
+    let out = std.bytes.Bytes.with_capacity(256u64 + extra_headers.len() + body_bytes.len())
     out.push_str("HTTP/1.1 ")
     out.push_str(status)
     out.push_str("\r\nContent-Type: ")
     out.push_str(content_type)
     out.push_str("\r\nContent-Length: ")
     out.push_u64(body_bytes.len())
-    out.push_str("\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'\r\n\r\n")
+    out.push_str("\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'\r\n")
+    out.push_str(extra_headers)
+    out.push_str("\r\n")
     out.push_bytes(body_bytes.view_of())
     out.into_vec()
+}
+
+/// Formats a strict HTTP/1.1 response with zero-CDN CSP headers.
+pub fn http_response(status: str, content_type: str, body: str) -> Vec<u8> {
+    http_response_with_headers(status, content_type, "", body)
 }
 
 priv fn push_dashboard_css(mut out: std.bytes.Bytes) {
@@ -304,6 +489,8 @@ priv fn push_dashboard_markup(mut out: std.bytes.Bytes) {
 priv fn push_dashboard_js(mut out: std.bytes.Bytes) {
     out.push_str("<script>")
     out.push_str("const esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));")
+    out.push_str("const csrf=(document.querySelector('meta[name=\"bt-csrf\"]')?.content)||'';")
+    out.push_str("if(location.search&&location.search.indexOf('token=')!==-1){history.replaceState(null,'',location.pathname);}")
     out.push_str("const b=(t,cls)=>'<span class=\"badge b-'+esc(String(cls||t).toLowerCase())+'\">'+esc(t)+'</span>';")
     out.push_str("const titleCell=(txt,bold)=>{const inner=bold?'<strong>'+esc(txt)+'</strong>':esc(txt);return '<div class=\"cell-title\"><span class=\"cell-title-text\">'+inner+'</span><span class=\"row-cue\" aria-hidden=\"true\">&rsaquo;</span></div>';};")
     out.push_str("const sevRank=s=>{const k=String(s||'').toLowerCase();if(k==='critical'||k==='fail'||k==='malicious')return 4;if(k==='high'||k==='suspicious'||k==='risky'||k==='vulnerable'||k==='quarantined')return 3;if(k==='medium'||k==='restored')return 2;if(k==='low'||k==='unknown'||k==='skipped'||k==='purged')return 1;return 0;};")
@@ -400,21 +587,28 @@ priv fn push_dashboard_js(mut out: std.bytes.Bytes) {
     out.push_str("jget('/api/quarantine').then(d=>{const recs=d.records||[];setNavCount('nc-vault',recs.filter(x=>String(x.status).toLowerCase()==='quarantined').length);const rows=recs.map(r=>{const sl=String(r.status||'quarantined').toLowerCase();const sv=r.severity||'high';return {tags:'all '+sl,search:[r.status,sv,r.id,r.threat,r.rule_id,r.category,r.sha256,r.original_path].join(' '),cells:[{html:b(r.status)},{html:b(sv),val:sevRank(sv)},{html:esc(r.id),cls:'mono'},{html:titleCell(r.threat,true)},{html:esc(r.size),cls:'mono num',val:Number(r.size)||0},{html:esc(r.original_path),cls:'mono muted'}],detail:{title:r.threat,sub:'Quarantine Record · '+r.id,badges:[{text:r.status},{text:sv}],desc:'File encrypted in ChaCha20-Poly1305 AEAD quarantine vault.',meta:[['Record ID',r.id,true],['Original Path',r.original_path,true],['Rule ID',r.rule_id||'N/A',true],['Category',r.category||'N/A'],['Size (bytes)',r.size,true],['SHA-256',r.sha256||'N/A',true],['Vault Dir',d.vault||'',true]],commands:[{label:'Restore file from vault (CLI):',cmd:'bloodtest quarantine restore '+r.id},{label:'Permanently purge record (CLI):',cmd:'bloodtest quarantine purge '+r.id}]}};});renderTable('vault-body',{id:'tbl-vault',caption:'Encrypted Quarantine Vault',defaultSortCol:0,defaultSortDir:'descending',searchPlaceholder:'Search threat, ID, SHA-256, path...',emptyText:'Vault is empty ('+(d.vault||'default')+').',chips:[{key:'all',label:'All ('+rows.length+')'},{key:'quarantined',label:'Quarantined'},{key:'restored',label:'Restored'},{key:'purged',label:'Purged'}],cols:[{label:'Status'},{label:'Severity',type:'number'},{label:'ID'},{label:'Threat'},{label:'Size (B)',type:'number'},{label:'Original Path'}],rows});});}")
     // Scanner / URL / Scam handlers
     out.push_str("function renderDetectionTable(outId,rawId,rawWrapId,tblId,caption,d){document.getElementById(rawId).textContent=JSON.stringify(d,null,2);document.getElementById(rawWrapId).classList.remove('hide');const dets=d.detections||[];if(!dets.length){document.getElementById(outId).innerHTML='<p style=\"margin-top:8px\">'+b(d.verdict||'clean')+' Score: '+esc(d.score||0)+' — No detections triggered for <span class=\"mono\">'+esc(d.target||'')+'</span>.</p>';return;}const rows=dets.map(x=>({tags:'all '+String(x.severity||'info').toLowerCase(),search:[x.severity,x.rule_id,x.name,x.category,x.reason].join(' '),cells:[{html:b(x.severity),val:sevRank(x.severity)},{html:esc(x.rule_id),cls:'mono'},{html:titleCell(x.name,true)},{html:esc(x.category)},{html:esc(x.score),cls:'mono num',val:Number(x.score)||0},{html:esc(x.reason),cls:'muted'}],detail:{title:x.name,sub:x.rule_id+' · '+d.verdict,badges:[{text:x.severity},{text:x.category,cls:'info'}],desc:x.reason,meta:[['Target',d.target||'',true],['Rule ID',x.rule_id,true],['Category',x.category],['Score',x.score,true],['Verdict',d.verdict]],fix:'Avoid opening or interacting with this target until verified.'}}));renderTable(outId,{id:tblId,caption,defaultSortCol:0,defaultSortDir:'descending',searchPlaceholder:'Search rule, category, reason...',chips:[{key:'all',label:'All ('+rows.length+')'},{key:'critical',label:'Critical'},{key:'high',label:'High'},{key:'medium',label:'Medium'},{key:'low',label:'Low'}],cols:[{label:'Severity',type:'number'},{label:'Rule ID'},{label:'Name'},{label:'Category'},{label:'Score',type:'number'},{label:'Reason'}],rows});}")
-    out.push_str("document.getElementById('btn-scan').onclick=async()=>{const v=document.getElementById('in-scan').value;const d=await jget('/api/scan?p='+encodeURIComponent(v));document.getElementById('raw-scan').textContent=JSON.stringify(d,null,2);document.getElementById('raw-scan-wrap').classList.remove('hide');if(d.error){document.getElementById('out-scan').innerHTML='<p class=\"muted\">Error: '+esc(d.error)+'</p>';return;}const rows=(d.results||[]).map(r=>{const vt=String(r.verdict||'clean').toLowerCase();const isTh=(vt==='malicious'||vt==='suspicious');const ttag=isTh?'threat':(vt==='skipped'?'skipped':'clean');const detTxt=(r.detections||[]).map(x=>x.rule_id+': '+x.name).join('; ')||'No threats';return {tags:'all '+ttag,search:[vt,r.target,detTxt].join(' '),cells:[{html:b(vt),val:sevRank(vt)},{html:esc(r.score||0),cls:'mono num',val:Number(r.score)||0},{html:esc((r.detections||[]).length),cls:'mono num',val:(r.detections||[]).length},{html:titleCell(r.target,false),cls:'mono'}],detail:{title:r.target,sub:'File Scan Result',badges:[{text:vt}],desc:detTxt,meta:[['Target Path',r.target,true],['Verdict',vt],['Total Score',r.score||0,true],['Detections',(r.detections||[]).length,true]],fix:isTh?'Quarantine or remove this file using: bloodtest scan \"'+r.target+'\" --quarantine':'No action needed.'}};});renderTable('out-scan',{id:'tbl-scan',caption:'Malware Scan Results',defaultSortCol:0,defaultSortDir:'descending',searchPlaceholder:'Search scanned file path, verdict, detection...',emptyText:'No files scanned.',chips:[{key:'all',label:'All ('+rows.length+')'},{key:'threat',label:'Threats'},{key:'clean',label:'Clean'},{key:'skipped',label:'Skipped'}],cols:[{label:'Verdict',type:'number'},{label:'Score',type:'number'},{label:'Detections',type:'number'},{label:'Target'}],rows});};")
+    out.push_str("document.getElementById('btn-scan').onclick=async()=>{const v=document.getElementById('in-scan').value;const r=await fetch('/api/scan',{method:'POST',headers:{'Content-Type':'application/json','X-BloodTest-Token':csrf},body:JSON.stringify({path:v})});const d=await r.json();document.getElementById('raw-scan').textContent=JSON.stringify(d,null,2);document.getElementById('raw-scan-wrap').classList.remove('hide');if(d.error){document.getElementById('out-scan').innerHTML='<p class=\"muted\">Error: '+esc(d.error)+'</p>';return;}const rows=(d.results||[]).map(r=>{const vt=String(r.verdict||'clean').toLowerCase();const isTh=(vt==='malicious'||vt==='suspicious');const ttag=isTh?'threat':(vt==='skipped'?'skipped':'clean');const detTxt=(r.detections||[]).map(x=>x.rule_id+': '+x.name).join('; ')||'No threats';return {tags:'all '+ttag,search:[vt,r.target,detTxt].join(' '),cells:[{html:b(vt),val:sevRank(vt)},{html:esc(r.score||0),cls:'mono num',val:Number(r.score)||0},{html:esc((r.detections||[]).length),cls:'mono num',val:(r.detections||[]).length},{html:titleCell(r.target,false),cls:'mono'}],detail:{title:r.target,sub:'File Scan Result',badges:[{text:vt}],desc:detTxt,meta:[['Target Path',r.target,true],['Verdict',vt],['Total Score',r.score||0,true],['Detections',(r.detections||[]).length,true]],fix:isTh?'Quarantine or remove this file using: bloodtest scan \"'+r.target+'\" --quarantine':'No action needed.'}};});renderTable('out-scan',{id:'tbl-scan',caption:'Malware Scan Results',defaultSortCol:0,defaultSortDir:'descending',searchPlaceholder:'Search scanned file path, verdict, detection...',emptyText:'No files scanned.',chips:[{key:'all',label:'All ('+rows.length+')'},{key:'threat',label:'Threats'},{key:'clean',label:'Clean'},{key:'skipped',label:'Skipped'}],cols:[{label:'Verdict',type:'number'},{label:'Score',type:'number'},{label:'Detections',type:'number'},{label:'Target'}],rows});};")
     out.push_str("document.getElementById('btn-url').onclick=async()=>{const v=document.getElementById('in-url').value;const d=await jget('/api/check-url?u='+encodeURIComponent(v));renderDetectionTable('out-url','raw-url','raw-url-wrap','tbl-url','URL Guard Detections',d);};")
     out.push_str("document.getElementById('btn-scam').onclick=async()=>{const v=document.getElementById('in-scam').value;const d=await jget('/api/check-scam?m='+encodeURIComponent(v));renderDetectionTable('out-scam','raw-scam','raw-scam-wrap','tbl-scam','Scam Analysis Detections',d);};")
     out.push_str("document.getElementById('refresh').onclick=refresh;document.getElementById('profile').onchange=refresh;refresh();")
     out.push_str("</script>")
 }
 
-/// Single-file, zero-CDN, dark-mode BloodTest Home PC Security Dashboard.
-pub fn dashboard_html() -> str {
+/// Single-file, zero-CDN, dark-mode BloodTest Home PC Security Dashboard with CSRF meta token.
+pub fn dashboard_html_with_csrf(csrf_token: str) -> str {
     let out = std.bytes.Bytes.with_capacity(49152u64)
-    out.push_str("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>BloodTest — Home PC Security Suite</title><style>")
+    out.push_str("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"bt-csrf\" content=\"")
+    out.push_str(csrf_token)
+    out.push_str("\"><title>BloodTest — Home PC Security Checkup</title><style>")
     push_dashboard_css(mut out)
     out.push_str("</style></head><body>")
     push_dashboard_markup(mut out)
     push_dashboard_js(mut out)
     out.push_str("</body></html>")
     out.to_str() ?? ""
+}
+
+/// Single-file, zero-CDN, dark-mode BloodTest Home PC Security Dashboard.
+pub fn dashboard_html() -> str {
+    dashboard_html_with_csrf("")
 }

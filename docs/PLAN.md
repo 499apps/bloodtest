@@ -1,0 +1,80 @@
+# BloodTest v1.0 Engineering & Release Plan
+
+**Promise for version 1.0:**
+
+> A 5-minute security checkup for your family's PC. Private and free.
+
+BloodTest works **beside Microsoft Defender**. It does not replace it, and must never say or suggest that it does.
+
+**Priority Order (when two goals conflict):**
+1. Do no harm to the user's PC
+2. Honest claims
+3. Clarity (6th–8th grade reading level on user-facing screens)
+4. Detection quality (low false alarms first)
+5. Speed and memory efficiency
+6. Number of features
+
+**Personas:**
+- **Dana (45, family helper):** Wants a trustworthy checkup, clear remediation steps, and a private report she can review.
+- **Lou (72, parent):** Uses email, banking, and video calls. Needs plain words, calm feedback, and scam protection without scary jargon.
+- **Sam (developer):** Evaluates the Blood source code, tests, proof files, and supply chain before trusting or sharing it.
+
+---
+
+## Requirement Traceability Matrix (R1–R10)
+
+| Req | Title | Phase | Swarm Lane | Owned File Areas | Primary Tests & Proof Criteria |
+|---|---|---|---|---|---|
+| **R1** | Never lose a user's file | **0** | Safety | `packages/key-service`, `packages/quarantine`, `packages/daemon`, `packages/cli/bt_cli_scan.blood`, `packages/cli/bt_cli_quarantine.blood` | `bt_keys_tests.blood`, `bt_quarantine_tests.blood`, `bt_daemon_tests.blood`, `tests/safety-r1.test.mjs`: 1,000 random files round-trip byte-for-byte via CLI & daemon; kill/crash at every step keeps original or restorable copy; DPAPI key protection + legacy migration; default-off + protected system path & signed Microsoft binary refusal. |
+| **R2** | Lock the local dashboard | **0** | Dashboard | `packages/webui`, `packages/cli/bt_cli_web.blood` | `bt_webui_tests.blood`, `bt_cli_tests.blood`, `tests/security-r2.test.mjs`: wrong `Host` → 403, DNS rebinding → 403, missing token → 401, cross-site `POST` → 403, `GET /api/scan` → 405, 16 KB+ header → 431, 3 silent TCP clients do not stall server (timeout ≤ 2s). |
+| **R3** | One download that works | **1** | Release | `installers/`, `.github/workflows/`, `docs/SIGNING.md` | Windows installer + portable ZIP, auto-open dashboard, close stops server, normal-user install, uninstall preserves quarantine with prompt, prepared `winget` manifest (unsubmitted), `docs/SIGNING.md`. Proof: clean Win11 download-to-result < 3 min. |
+| **R4** | Useful detection from first launch | **1** | Intel | `packages/threat-intel`, `packages/engine-vuln`, `packages/intel-builder`, `scripts/fetch-cve-feed.mjs`, `licenses/FEEDS.csv` | Green 3-OS CI, stable pinned feed signing key (fail closed if secret missing), key rotation support, bundled feed + opt-out updater disclosing IP, keep last-good feed + 7-day stale warning, feed license audit, 4-part / `24.09` vs `24.9` / beta version tests, "No known threats found" wording. Proof: 0 false positives on 10,000+ clean Windows files; 25×3 app advisory comparison. |
+| **R5** | "Fix it for me", with undo | **1** (fixes 1–3), **2** (all 8) | Fixes + Dashboard | `packages/fixes/` (new), `packages/cli/bt_cli_collectors.blood`, `packages/webui` | 3 plain lines per finding (found / why / change), technical details behind "Details", journal before change, verify after, Undo button, explicit non-undoable notice on `winget` upgrades, no one-click fix-all. Proof: apply → verify → undo → verify in disposable Windows VM for all 8 fixes + UAC cancel + GPO-locked setting. |
+| **R6** | Scam Guard for parents | **3** | Browser | `browser-guard/`, `packages/wasm-guard`, `packages/engine-scam`, `packages/engine-web` | Build `bloodtest_guard.wasm` in CI & commit/package; missing WASM shows "Not protected" (never "clean"); full-page stop screen with 2-click bypass; multi-signal fake-support detection; "Is this a scam?" checker; minimal permissions (`browser-guard/PERMISSIONS.md`); remove auto cookie-banner click; unsubmitted Chrome/Edge/Firefox store kits. Proof: ≥ 200 scam texts + ≥ 1,000 normal pages/messages, held-out catch rate & < 0.5% FP rate. |
+| **R7** | Honest background protection | **4** | Safety | `packages/daemon`, `packages/key-service`, `packages/platform-api` | Long-running per-user agent watching Downloads, Desktop (recursive), and startup items via Windows change notifications; handles partial writes, renames, locks, large files, sleep/wake, full disk; max 1 non-urgent notification/day; honest On/Paused/Off/Broken state within 60s; named "Download watch" & "Startup watch". Proof: EICAR in Downloads subfolder < 5s; 8h run < 1% avg CPU & < 150 MB RAM. |
+| **R8** | A report worth sharing | **2** | Dashboard + Release | `packages/webui`, `packages/cli/bt_cli_format.blood`, report exporter | One-page HTML/PDF report (before/after score, fixed, remaining), strips username/hostname/IP/paths/serials by default, preview before save, Helper view for Dana, "Not checked" on failed checks (unknown never raises score). Proof: automated planted-PII scan finds 0 leaks. |
+| **R9** | Proof that Sam can check | **0** (honest cleanup), **5** (full) | Release | `docs/PROOF.md`, `CLAIMS.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `README.md`, `site/` | Reproducible 1-command proof doc, CI-enforced `CLAIMS.md` table, truthful `Works / Experimental / Planned` docs (27 packages), checksums + SBOM + build provenance, Blood/crypto pre-alpha warning before enabling quarantine, external security review scope doc. |
+| **R10** | Name and launch kit | **5** | Release | `docs/LAUNCH.md`, `docs/NAMES.md`, single product-name config | 5 alternative names with web/GitHub/domain conflict check (no rename performed), single config value for name, draft-only Blood post, Show HN post, 60s demo script, hard-question FAQ. |
+
+---
+
+## Paused / Experimental Modules (Not Part of v1.0 Promise)
+
+Kept in the repository for future research, removed from the main README feature table and website claims:
+- `packages/vpn-wireguard` (BYO-WireGuard config auditor — `Experimental / Paused`)
+- `packages/engine-exploit` (not wired to shipped binaries — `Experimental / Paused`)
+- `packages/engine-bruteforce` (not wired to shipped binaries — `Experimental / Paused`)
+- `packages/policy` (not wired to shipped binaries — `Experimental / Paused`)
+- `drivers/` (Windows WDK, Linux eBPF LSM, macOS EndpointSecurity scaffolds — `Experimental / Paused`)
+
+---
+
+## Phase Gates & Evidence
+
+Every gate produces `evidence/gate-N/` containing:
+- `manifest.json`: commit hash, UTC date, OS/Windows build, PC vs VM, exact commands, proof file paths.
+- Raw verbatim command/test output (not summaries).
+- Real-app screenshots (zero PII, not demo mode unless clearly noted).
+- `NOT-VERIFIED.md`: honest list of everything not or not yet verified.
+
+| Phase | Deliverables | Gate Requirement | Approval Checkpoint |
+|---|---|---|---|
+| **Phase 0: Truth & Safety** | R1, R2, `bt_cli.blood` split, F1–F13 diagnosis & honest README/docs/installer cleanup, prepared `site/public/` correction, fail-closed `intel-feed.yml` | F1–F4 before & after proof; 1,000-file & crash-stage R1 tests; R2 hostile-client tests; zero untested claims in README/site; Draft PR opened | **Notify user**; request approval to deploy website fix, enable GitHub Actions, and set `BLOODTEST_FEED_SEED_HEX` |
+| **Phase 1: The Checkup** | R3 installer + portable ZIP, R4 bundled/signed feed + version matching, R5 fixes 1–3, "Check my PC" first-run UX | Clean Win11 install → check → fix 1 → undo (< 3 min); Tester Cycle 1 | **STOP — User tries it** |
+| **Phase 2: Fix & Share** | All 8 R5 fixes + R8 private report & Helper view | All 8 fixes pass apply → verify → undo → verify in disposable Win VM; 0 PII leaks | Continue on passing proof |
+| **Phase 3: Scam Guard** | R6 WASM in CI, full-page stop screen, fake-support detector, "Is this a scam?", store drafts | Held-out ≥ 200 scam / ≥ 1,000 benign test set meets < 0.5% FP target | Continue on passing proof |
+| **Phase 4: Watch** | R7 Download watch & Startup watch agent | EICAR in Downloads subfolder < 5s; 8h run < 1% avg CPU & < 150 MB RAM | Continue on passing proof |
+| **Phase 5: Release Candidate** | R9 (`PROOF.md`, `CLAIMS.md`, SBOM, checksums, provenance), R10 name & launch kit | Fresh clone + fresh install pass everything; Tester cycles all ≥ 7/10 | **STOP — User decides on release** |
+
+---
+
+## Independent Tester Protocol (Section 8)
+
+Each cycle uses a fresh agent given only the installer and: *"Check whether this PC is safe and fix one problem."* It evaluates Dana's workflow, Lou's workflow, hostile website attack, and hostile file attack, scoring 1–10 with evidence and listing the 5 worst problems. Repeat until all scores ≥ 7 and zero data-loss or misleading faults remain (escalate after 3 cycles if unresolved). A 1-page script for testing with 10 non-technical humans will be authored before v1.0 release.
+
+## Governance (Section 9)
+
+- All development happens on working branches with Draft PRs (never direct pushes to `main`).
+- Never deploy the website, merge to `main`, create secrets, submit to stores/`winget`, spend money, or contact external parties without explicit user approval.
+- Never download or run live malware. Never disable Defender or SmartScreen.
+- Every push to the public repo is scanned for PII, secrets, and legacy trademark strings beforehand.

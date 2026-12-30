@@ -1,0 +1,207 @@
+namespace bt_cli
+
+priv enum FeedLoadResult {
+    None,
+    Loaded(bt_intel.VerifiedBundle),
+    Failed,
+}
+
+priv fn load_verified_feed_from_args(args: [str], min_version: u64) -> FeedLoadResult needs { std.sys.Fs, std.sys.Stdio } {
+    let feed_opt = parse_named_flag(args, "--feed")
+    let pub_opt = parse_named_flag(args, "--pubkey")
+    match (feed_opt, pub_opt) {
+        (Option.Some(feed_path), Option.Some(pub_hex)) => {
+            let Option.Some(pk) = bt_intel.decode_hex_32(pub_hex) else {
+                let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
+                return FeedLoadResult.Failed
+            }
+            let feed_txt = try {
+                std.sys.Fs.read_text(feed_path)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    let _ok = write_out_quiet("error: failed to read feed '${feed_path}'\n")
+                    return FeedLoadResult.Failed
+                }
+                std.Malformed { .. } => {
+                    let _ok = write_out_quiet("error: feed '${feed_path}' is not valid UTF-8\n")
+                    return FeedLoadResult.Failed
+                }
+            }
+            let trusted = Vec.new<[u8; 32]>()
+            trusted.push(pk)
+            try {
+                let verified = bt_intel.verify_bundle(feed_txt, trusted.view_of(), min_version)?
+                FeedLoadResult.Loaded(verified)
+            } catch {
+                e => {
+                    let _ok = write_out_quiet("error: feed verification failed: ${bt_intel.bundle_error_name(e)}\n")
+                    FeedLoadResult.Failed
+                }
+            }
+        }
+        (Option.Some(_), Option.None) | (Option.None, Option.Some(_)) => {
+            let _ok = write_out_quiet("error: --feed and --pubkey must be specified together\n")
+            FeedLoadResult.Failed
+        }
+        (Option.None, Option.None) => FeedLoadResult.None,
+    }
+}
+
+priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.Random, std.sys.Process, std.sys.Stdio } {
+    if args.len() < 2u64 {
+        let _ok = write_out_quiet("error: feed requires subcommand: test-sign <out> | verify <file> --pubkey <64-hex> [--json] | sync --url <https-url> --out <file> --pubkey <64-hex> [--min-version <N>]\n")
+        return 2u8
+    }
+    let sub = args[1u64]
+    if sub == "sync" {
+        let Option.Some(feed_url) = parse_named_flag(args, "--url") else {
+            let _ok = write_out_quiet("error: feed sync requires --url <https-url>\n")
+            return 2u8
+        }
+        if !feed_url.starts_with("https://") {
+            let _ok = write_out_quiet("error: feed sync requires an https:// URL (refusing insecure transport)\n")
+            return 2u8
+        }
+        let Option.Some(out_path) = parse_named_flag(args, "--out") else {
+            let _ok = write_out_quiet("error: feed sync requires --out <file.btfeed>\n")
+            return 2u8
+        }
+        let Option.Some(pub_hex) = parse_named_flag(args, "--pubkey") else {
+            let _ok = write_out_quiet("error: feed sync requires --pubkey <64-hex>\n")
+            return 2u8
+        }
+        let Option.Some(pk) = bt_intel.decode_hex_32(pub_hex) else {
+            let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
+            return 2u8
+        }
+        let min_ver = parse_u64_flag(args, "--min-version", 0u64)
+        let curl_args = Vec.new<str>()
+        curl_args.push("-fsSL")
+        curl_args.push("--proto")
+        curl_args.push("=https")
+        curl_args.push("--max-time")
+        curl_args.push("30")
+        curl_args.push(feed_url.clone())
+        let Option.Some(feed_txt) = run_readonly_cmd("curl", move curl_args) else {
+            let _ok = write_out_quiet("error: failed to download static feed from '${feed_url}'\n")
+            return 2u8
+        }
+        let trusted = Vec.new<[u8; 32]>()
+        trusted.push(pk)
+        let verified = try {
+            bt_intel.verify_bundle(feed_txt, trusted.view_of(), min_ver)?
+        } catch {
+            e => {
+                let _ok = write_out_quiet("error: downloaded feed verification failed (fail-closed): ${bt_intel.bundle_error_name(e)}\n")
+                return 2u8
+            }
+        }
+        let key = random_or_fallback_key()
+        let t_sig = bt_sigs.new_db(key)
+        let t_web = bt_web.new_db(key)
+        let t_vuln = bt_vuln.new_db(key)
+        let stats = bt_intel.apply_bundle(verified, mut t_sig, mut t_web, mut t_vuln)
+        let wrote = try {
+            std.sys.Fs.write_durable(out_path, std.bytes.of_str(feed_txt).view_of(), std.os.SyncMode.Stable)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if !wrote {
+            let _ok = write_out_quiet("error: failed to write verified feed to '${out_path}'\n")
+            return 2u8
+        }
+        let msg = if as_json {
+            "{\"synced\":true,\"out\":\"${json_escape(out_path)}\",\"version\":${verified.version},\"created\":\"${json_escape(verified.created)}\",\"pubkey\":\"${verified.pubkey_hex}\",\"hashes\":${stats.hashes_added},\"patterns\":${stats.patterns_added},\"domains\":${stats.domains_added},\"advisories\":${stats.advisories_added}}\n"
+        } else {
+            "synced: ${out_path} (version=${verified.version} created=${verified.created} hashes=${stats.hashes_added} patterns=${stats.patterns_added} domains=${stats.domains_added} advisories=${stats.advisories_added})\n"
+        }
+        if !write_out_quiet(msg) { return 2u8 }
+        return 0u8
+    }
+    if args.len() < 3u64 {
+        let _ok = write_out_quiet("error: feed ${sub} requires a <file> argument\n")
+        return 2u8
+    }
+    let file_path = args[2u64]
+    if sub == "test-sign" {
+        let rnd_opt: Option<Vec<u8>> = try {
+            Option.Some(std.sys.Random.bytes(32u64)?)
+        } catch {
+            std.os.Errno { .. } => { Option.None }
+        }
+        let Option.Some(rnd) = rnd_opt else {
+            let _ok = write_out_quiet("error: failed to generate Ed25519 seed\n")
+            return 2u8
+        }
+        if rnd.len() < 32u64 {
+            let _ok = write_out_quiet("error: insufficient random bytes\n")
+            return 2u8
+        }
+        let seed = [0u8; 32]
+        for i in 0u64..32u64 {
+            seed[i] = rnd[i]
+        }
+        let pubkey = std.crypto.ed25519_public(seed)
+        let bundle = bt_intel.sign_bundle(seed, 1u64, "2026-12-30T00:00:00Z", bt_intel.sample_community_payload())
+        let wrote = try {
+            std.sys.Fs.write(file_path, std.bytes.of_str(bundle))?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if !wrote {
+            let _ok = write_out_quiet("error: failed to write '${file_path}'\n")
+            return 2u8
+        }
+        let msg = "signed: ${file_path}\npubkey: ${std.enc.hex_str(pubkey)}\n"
+        if !write_out_quiet(msg) { return 2u8 }
+        return 0u8
+    }
+    if sub == "verify" {
+        let Option.Some(pub_hex) = parse_named_flag(args, "--pubkey") else {
+            let _ok = write_out_quiet("error: feed verify requires --pubkey <64-hex>\n")
+            return 2u8
+        }
+        let Option.Some(pk) = bt_intel.decode_hex_32(pub_hex) else {
+            let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
+            return 2u8
+        }
+        let feed_txt = try {
+            std.sys.Fs.read_text(file_path)?
+        } catch {
+            std.sys.IoError { .. } => {
+                let _ok = write_out_quiet("error: failed to read '${file_path}'\n")
+                return 2u8
+            }
+            std.Malformed { .. } => {
+                let _ok = write_out_quiet("error: '${file_path}' is not valid UTF-8\n")
+                return 2u8
+            }
+        }
+        let trusted = Vec.new<[u8; 32]>()
+        trusted.push(pk)
+        let verified = try {
+            bt_intel.verify_bundle(feed_txt, trusted.view_of(), 0u64)?
+        } catch {
+            e => {
+                let _ok = write_out_quiet("error: verification failed: ${bt_intel.bundle_error_name(e)}\n")
+                return 2u8
+            }
+        }
+        let key = random_or_fallback_key()
+        let t_sig = bt_sigs.new_db(key)
+        let t_web = bt_web.new_db(key)
+        let t_vuln = bt_vuln.new_db(key)
+        let stats = bt_intel.apply_bundle(verified, mut t_sig, mut t_web, mut t_vuln)
+        let msg = if as_json {
+            "{\"verified\":true,\"version\":${verified.version},\"created\":\"${json_escape(verified.created)}\",\"pubkey\":\"${verified.pubkey_hex}\",\"hashes\":${stats.hashes_added},\"patterns\":${stats.patterns_added},\"domains\":${stats.domains_added},\"advisories\":${stats.advisories_added}}\n"
+        } else {
+            "verified: version=${verified.version} created=${verified.created} pubkey=${verified.pubkey_hex} hashes=${stats.hashes_added} patterns=${stats.patterns_added} domains=${stats.domains_added} advisories=${stats.advisories_added}\n"
+        }
+        if !write_out_quiet(msg) { return 2u8 }
+        return 0u8
+    }
+    let _ok = write_out_quiet("error: unknown feed subcommand '${sub}'\n")
+    2u8
+}

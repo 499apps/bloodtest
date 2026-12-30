@@ -1,15 +1,14 @@
+# EXPERIMENTAL / MANUAL ONLY — do not enable as a background daemon yet.
+# Background Download/Startup watch is Planned for Phase 4 (R7).
+# Never pass --quarantine on /home.
 [Unit]
-Description=BloodTest Real-Time Endpoint Security Daemon
-After=local-fs.target network.target
+Description=BloodTest Manual Folder Sweep (Experimental, oneshot, read-only)
+After=local-fs.target
 
 [Service]
-Type=simple
-ExecStart=/usr/local/bin/bloodtest-daemon --once --watch /home --vault /var/lib/bloodtest/vault --quarantine
-Restart=on-failure
+Type=oneshot
+ExecStart=/usr/local/bin/bloodtest-daemon --once --watch /tmp/bloodtest-watch --vault /var/lib/bloodtest/vault
 NoNewPrivileges=true
 ProtectSystem=strict
 PrivateTmp=true
 ReadWritePaths=/var/lib/bloodtest
-
-[Install]
-WantedBy=multi-user.target

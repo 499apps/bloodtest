@@ -3,7 +3,7 @@ namespace bt_daemon
 priv const VERSION: str = "1.0.0-rc1"
 priv const MAX_FILE_BYTES: u64 = 67108864u64
 
-/// Configuration for a daemon protection sweep.
+/// Configuration for a manual daemon folder sweep.
 pub struct DaemonConfig {
     pub watch_dir: str,
     pub vault_dir: str,
@@ -12,7 +12,7 @@ pub struct DaemonConfig {
     pub sip_key: std.crypto.SipKey,
 }
 
-/// Summary of one real-time protection sweep.
+/// Summary of one manual sweep pass.
 @derive(Copy, Eq, Show)
 pub struct SweepReport {
     pub files_scanned: u64,
@@ -21,10 +21,11 @@ pub struct SweepReport {
     pub canary_intact: bool,
 }
 
-/// Runs a single real-time protection sweep on `cfg.watch_dir`:
+/// Runs a single manual sweep on `cfg.watch_dir`:
 /// 1. Ensures ransomware canary exists and verifies its integrity.
 /// 2. Scans regular files via `bt_sigs` + `bt_inspect`.
-/// 3. Quarantines malicious files when `cfg.quarantine_enabled` is true.
+/// 3. Quarantines malicious files ONLY when `cfg.quarantine_enabled` is true, key is non-zero,
+///    and the path is not a protected system path.
 /// 4. Writes a structured JSONL sweep summary to `<vault_dir>/daemon.jsonl`.
 pub fn run_single_pass(cfg: DaemonConfig) -> SweepReport needs { std.sys.Fs, std.sys.Random } {
     let canary_ok = true
@@ -80,12 +81,16 @@ pub fn run_single_pass(cfg: DaemonConfig) -> SweepReport needs { std.sys.Fs, std
                 let res = bt_core.aggregate_result(full_path, move hits, false)
                 if res.verdict == bt_core.VerdictKind.Malicious || res.verdict == bt_core.VerdictKind.Suspicious {
                     threats = threats + 1u64
-                    if cfg.quarantine_enabled && res.verdict == bt_core.VerdictKind.Malicious && !res.detections.is_empty() {
+                    if cfg.quarantine_enabled
+                        && !bt_quarantine.is_all_zero_key(cfg.vault_key)
+                        && !bt_quarantine.is_protected_system_path(full_path)
+                        && res.verdict == bt_core.VerdictKind.Malicious
+                        && !res.detections.is_empty() {
                         let q_ok = try {
                             let _rec = bt_quarantine.quarantine_file(cfg.vault_dir, full_path, res.detections[0u64], cfg.vault_key)?
                             true
                         } catch {
-                            bt_quarantine.VaultError.InvalidId | bt_quarantine.VaultError.NotFound | bt_quarantine.VaultError.CorruptHeader | bt_quarantine.VaultError.DecryptFailed | bt_quarantine.VaultError.HashMismatch | bt_quarantine.VaultError.RandomFailed => false
+                            bt_quarantine.VaultError.InvalidId | bt_quarantine.VaultError.NotFound | bt_quarantine.VaultError.CorruptHeader | bt_quarantine.VaultError.DecryptFailed | bt_quarantine.VaultError.HashMismatch | bt_quarantine.VaultError.RandomFailed | bt_quarantine.VaultError.ZeroKeyRejected | bt_quarantine.VaultError.ProtectedSystemFile | bt_quarantine.VaultError.VerifyFailed => false
                             std.sys.IoError { .. } => false
                         }
                         if q_ok {
@@ -148,7 +153,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.is_empty() || args[0u64] == "version" || args[0u64] == "--version" {
-            let _ok = write_line("bloodtest-daemon ${VERSION} (ipc=v${bt_ipc.PROTOCOL_VERSION}, shields=5, telemetry=none)\n")
+            let _ok = write_line("bloodtest-daemon ${VERSION} (ipc=v${bt_ipc.PROTOCOL_VERSION}, mode=manual-sweep, telemetry=none)\n")
             return 0u8
         }
         if has_flag(args.view_of(), "--once") {
@@ -158,24 +163,27 @@ pub fn main() -> u8 {
             }
             let vault_dir = parse_flag(args.view_of(), "--vault") ?? std.path.join(watch_dir, ".bt-vault")
             let do_q = has_flag(args.view_of(), "--quarantine")
+            if do_q && !has_flag(args.view_of(), "--yes") {
+                let _ok = write_line("error: --quarantine is off by default; pass --yes to explicitly confirm moving detected files to the vault\n")
+                return 2u8
+            }
             let sip_key = try {
                 std.crypto.SipKey.random()?
             } catch {
                 std.os.Errno { .. } => std.crypto.SipKey.from_bytes([0x42u8; 16])
             }
-            let vault_key = [0u8; 32]
-            if do_q {
-                let rnd_opt: Option<Vec<u8>> = try {
-                    Option.Some(std.sys.Random.bytes(32u64)?)
+            // Shared fail-closed key service (R1): never generate ephemeral keys or fall back to zero.
+            let vault_key = if do_q {
+                try {
+                    bt_keys.load_or_create_vault_key(vault_dir)?
                 } catch {
-                    std.os.Errno { .. } => Option.None
-                }
-                match rnd_opt {
-                    Option.Some(r) if r.len() >= 32u64 => {
-                        for i in 0u64..32u64 { vault_key[i] = r[i] }
+                    e => {
+                        let _ok = write_line("error: failed to load/create vault key (${bt_keys.key_error_name(e)}); refusing to quarantine\n")
+                        return 2u8
                     }
-                    _ => {}
                 }
+            } else {
+                [0u8; 32]
             }
             let rep = run_single_pass(DaemonConfig {
                 watch_dir,
@@ -189,7 +197,7 @@ pub fn main() -> u8 {
             if !write_line(msg) { return 2u8 }
             return if rep.threats_found == 0u64 && rep.canary_intact { 0u8 } else { 1u8 }
         }
-        let _ok = write_line("Usage: bloodtest-daemon version | --once --watch <dir> [--vault <dir>] [--quarantine]\n")
+        let _ok = write_line("Usage: bloodtest-daemon version | --once --watch <dir> [--vault <dir>] [--quarantine --yes]\n")
         2u8
     }
 }

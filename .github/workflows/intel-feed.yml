@@ -41,6 +41,10 @@ jobs:
           BLOODTEST_FEED_SEED_HEX: ${{ secrets.BLOODTEST_FEED_SEED_HEX }}
         run: |
           set -euo pipefail
+          if [ -z "${BLOODTEST_FEED_SEED_HEX:-}" ]; then
+            echo "error: BLOODTEST_FEED_SEED_HEX secret is missing; refusing to publish feed with an ephemeral key" >&2
+            exit 1
+          fi
           blood load .
           blood build bt_feedbuild.main -o target/bloodtest-feedbuild
           blood build bt_cli.main -o target/bloodtest
@@ -48,20 +52,16 @@ jobs:
           FEED_VERSION=$(date -u +%Y%m%d%H)
           FEED_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-          SEED_ARGS=()
-          if [ -n "${BLOODTEST_FEED_SEED_HEX:-}" ]; then
-            SEED_FILE=$(mktemp)
-            chmod 600 "$SEED_FILE"
-            trap 'rm -f "$SEED_FILE"' EXIT
-            printf '%s' "$BLOODTEST_FEED_SEED_HEX" > "$SEED_FILE"
-            SEED_ARGS=(--seed-file "$SEED_FILE")
-          fi
+          SEED_FILE=$(mktemp)
+          chmod 600 "$SEED_FILE"
+          trap 'rm -f "$SEED_FILE"' EXIT
+          printf '%s' "$BLOODTEST_FEED_SEED_HEX" > "$SEED_FILE"
 
           ./target/bloodtest-feedbuild \
             --payload target/community.payload.txt \
             --version "$FEED_VERSION" \
             --created "$FEED_CREATED" \
-            "${SEED_ARGS[@]}" \
+            --seed-file "$SEED_FILE" \
             --out target/community.btfeed | tee target/community.build.log
 
           awk '/^pubkey:/ {print $2}' target/community.build.log > target/community.btfeed.pub

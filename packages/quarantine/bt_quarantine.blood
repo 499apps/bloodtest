@@ -28,6 +28,9 @@ pub enum VaultError {
     DecryptFailed,
     HashMismatch,
     RandomFailed,
+    ZeroKeyRejected,
+    ProtectedSystemFile,
+    VerifyFailed,
 }
 
 /// Stable error identifier.
@@ -39,7 +42,44 @@ pub fn vault_error_name(e: VaultError) -> str {
         VaultError.DecryptFailed => "decrypt_failed",
         VaultError.HashMismatch => "hash_mismatch",
         VaultError.RandomFailed => "random_failed",
+        VaultError.ZeroKeyRejected => "zero_key_rejected",
+        VaultError.ProtectedSystemFile => "protected_system_file",
+        VaultError.VerifyFailed => "verify_failed",
     }
+}
+
+/// Returns true iff every byte in `key` is zero.
+pub fn is_all_zero_key(key: [u8; 32]) -> bool {
+    for i in 0u64..32u64 {
+        if key[i] != 0u8 {
+            return false
+        }
+    }
+    true
+}
+
+/// Guardrail refusing quarantine on protected OS system paths (case-insensitive).
+pub fn is_protected_system_path(path: str) -> bool {
+    let norm = std.text.ascii_lower_str(path.replace("\\", "/"))
+    if norm.contains("/windows/system32/")
+        || norm.contains("/windows/syswow64/")
+        || norm.contains("/windows/winsxs/")
+        || norm.contains("/windows/servicing/")
+        || norm.contains("/program files/windows defender/")
+        || norm.contains("/programdata/microsoft/windows defender/")
+        || norm.ends_with("/ntoskrnl.exe")
+        || norm.ends_with("/hal.dll")
+        || norm.ends_with("/pagefile.sys")
+        || norm.ends_with("/hiberfil.sys")
+        || norm.ends_with("/swapfile.sys")
+        || norm.starts_with("/bin/")
+        || norm.starts_with("/sbin/")
+        || norm.starts_with("/usr/bin/")
+        || norm.starts_with("/usr/sbin/")
+        || norm.starts_with("/system/library/") {
+        return true
+    }
+    false
 }
 
 /// Metadata record persisted alongside each encrypted quarantine blob.
@@ -195,16 +235,79 @@ priv fn meta_path(vault_dir: str, id: str) -> str {
     std.path.join(std.path.join(vault_dir, "meta"), "${id}.btqm")
 }
 
-/// Crash-safe quarantine:
-/// 1. Reads original file without following symlinks (bounded 64 MiB).
-/// 2. Encrypts payload with ChaCha20-Poly1305 AEAD bound to record AAD.
-/// 3. Writes encrypted blob and metadata FIRST, then removes the original file.
-pub fn quarantine_file(
+/// Verifies an encrypted blob + metadata on disk by reading both back, decrypting
+/// with `key`, and asserting exact SHA-256 identity against `expected_sha256`.
+pub fn verify_stored_entry(
+    vault_dir: str,
+    id: str,
+    key: [u8; 32],
+    expected_sha256: str,
+) -> bool needs { std.sys.Fs } {
+    if is_all_zero_key(key) || !is_safe_id(id) {
+        return false
+    }
+    let mp = meta_path(vault_dir, id)
+    let bp = blob_path(vault_dir, id)
+    let meta_txt = try {
+        std.sys.Fs.read_text(mp)?
+    } catch {
+        std.sys.IoError { .. } => { return false }
+        std.Malformed { .. } => { return false }
+    }
+    let Option.Some(rec) = parse_meta(meta_txt) else { return false }
+    if rec.sha256 != expected_sha256 {
+        return false
+    }
+    let blob_vec = try {
+        std.sys.Fs.read(bp)?
+    } catch {
+        std.sys.IoError { .. } => { return false }
+    }
+    let blob = blob_vec.view_of()
+    if blob.len() < 32u64 {
+        return false
+    }
+    if blob[0u64] != 66u8 || blob[1u64] != 84u8 || blob[2u64] != 81u8 || blob[3u64] != 49u8 {
+        return false
+    }
+    let nonce = [0u8; 12]
+    for i in 0u64..12u64 {
+        nonce[i] = blob[4u64 + i]
+    }
+    let sealed = blob[16u64..blob.len()]
+    let aad = build_aad(AadMeta { id: rec.id.clone(), original_path: rec.original_path.clone(), sha256: rec.sha256.clone(), rule_id: rec.rule_id.clone() })
+    let plain = std.bytes.Bytes.with_capacity(sealed.len())
+    let open_ok = try {
+        std.crypto.chacha20_poly1305_open(key, nonce, aad.view_of(), sealed, mut plain)?
+        true
+    } catch {
+        std.crypto.AeadOpenError.BadTag | std.crypto.AeadOpenError.InputTooLong => false
+    }
+    if !open_ok {
+        return false
+    }
+    bt_sigs.sha256_hex(plain.view_of()) == expected_sha256
+}
+
+/// Crash-safe quarantine with optional `stop_stage` for fault-injection testing:
+/// - `stop_stage == 1`: stop before writing blob (original untouched).
+/// - `stop_stage == 2`: stop after durable blob write (original untouched).
+/// - `stop_stage == 3`: stop after durable metadata write (original untouched).
+/// - `stop_stage == 4`: stop after read-back decrypt + SHA-256 verification (original untouched).
+/// - `stop_stage == 0`: full atomic completion — removes original ONLY after verify passes.
+pub fn quarantine_file_stop_at(
     vault_dir: str,
     file_path: str,
     det: bt_core.Detection,
     key: [u8; 32],
+    stop_stage: u8,
 ) -> QuarantineRecord needs { std.sys.Fs, std.sys.Random } fails { VaultError, std.sys.IoError } {
+    if is_all_zero_key(key) {
+        fail VaultError.ZeroKeyRejected
+    }
+    if is_protected_system_path(file_path) {
+        fail VaultError.ProtectedSystemFile
+    }
     std.sys.Fs.make_dir_all(std.path.join(vault_dir, "blobs"))?
     std.sys.Fs.make_dir_all(std.path.join(vault_dir, "meta"))?
 
@@ -239,7 +342,7 @@ pub fn quarantine_file(
     let rec = QuarantineRecord {
         id: id.clone(),
         original_path: file_path.clone(),
-        sha256,
+        sha256: sha256.clone(),
         size: plain_view.len(),
         rule_id: det.rule_id.clone(),
         threat_name: det.name.clone(),
@@ -248,12 +351,43 @@ pub fn quarantine_file(
         status: VaultStatus.Quarantined,
     }
     let meta_bytes = encode_meta(rec)
+    if stop_stage == 1u8 {
+        return rec
+    }
 
-    // Write encrypted blob and metadata BEFORE removing original file.
-    std.sys.Fs.write(blob_path(vault_dir, id), blob.into_vec())?
-    std.sys.Fs.write(meta_path(vault_dir, id), meta_bytes)?
+    // Durable write: blob -> flush -> meta -> flush -> read-back verify -> remove original.
+    std.sys.Fs.write_durable(blob_path(vault_dir, id), blob.view_of(), std.os.SyncMode.Stable)?
+    if stop_stage == 2u8 {
+        return rec
+    }
+    std.sys.Fs.write_durable(meta_path(vault_dir, id), meta_bytes.view_of(), std.os.SyncMode.Stable)?
+    if stop_stage == 3u8 {
+        return rec
+    }
+    if !verify_stored_entry(vault_dir, id, key, sha256) {
+        fail VaultError.VerifyFailed
+    }
+    if stop_stage == 4u8 {
+        return rec
+    }
     std.sys.Fs.remove(file_path)?
     rec
+}
+
+/// Crash-safe quarantine:
+/// 1. Rejects all-zero keys and protected OS system paths.
+/// 2. Reads original file without following symlinks (bounded 64 MiB).
+/// 3. Encrypts payload with ChaCha20-Poly1305 AEAD bound to record AAD.
+/// 4. Durably writes encrypted blob and metadata (`SyncMode.Stable`).
+/// 5. Reads both back from disk, decrypts, and confirms SHA-256 matches original.
+/// 6. ONLY THEN removes the original file.
+pub fn quarantine_file(
+    vault_dir: str,
+    file_path: str,
+    det: bt_core.Detection,
+    key: [u8; 32],
+) -> QuarantineRecord needs { std.sys.Fs, std.sys.Random } fails { VaultError, std.sys.IoError } {
+    quarantine_file_stop_at(vault_dir, file_path, det, key, 0u8)?
 }
 
 /// Lists all valid quarantine metadata records inside `vault_dir`.
@@ -298,6 +432,9 @@ pub fn restore_file(
     key: [u8; 32],
     dest_override: Option<str>,
 ) -> str needs { std.sys.Fs } fails { VaultError, std.sys.IoError } {
+    if is_all_zero_key(key) {
+        fail VaultError.ZeroKeyRejected
+    }
     if !is_safe_id(id) {
         fail VaultError.InvalidId
     }

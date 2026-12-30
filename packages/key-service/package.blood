@@ -1,0 +1,12 @@
+/// Unified vault master-key service shared by `bt_cli` and `bt_daemon`.
+/// Uses Windows DPAPI (`CurrentUser` scope) via stdin-piped PowerShell (never CLI args)
+/// with durable writes, read-back verification, fail-closed errors, and safe legacy migration.
+Package {
+    name: "bt_keys"
+    src: "."
+    caps: [.Fs, .Env, .Random, .Process]
+    deps: [
+        Dep { name: "bt_core" }
+        Dep { name: "bt_intel" }
+    ]
+}

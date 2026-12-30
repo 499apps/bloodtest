@@ -1,0 +1,3 @@
+ok: check
+packages/webui/bt_webui.blood:293:1: advice lint[swappable_str_params] (bt_webui.http_response_with_headers): function `bt_webui.http_response_with_headers` takes 4 consecutive `str` parameters; adjacent strings are easy to transpose at call sites | fix: group related string arguments into a named struct or wrap distinct roles in newtypes
+

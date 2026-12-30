@@ -4,7 +4,9 @@
 
 # BloodTest
 
-**Free and open-source malware and security tool — zero telemetry, local-first, written in [Blood](https://github.com/anomalyco/blood).**
+**A 5-minute security checkup for your family's PC. Private and free.**
+
+BloodTest works **beside Microsoft Defender**. It does **not** replace Microsoft Defender or act as real-time antivirus.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg?style=flat-square)](LICENSE)
 [![Language: Blood](https://img.shields.io/badge/Built%20with-Blood%200.0.28-ef4444.svg?style=flat-square)](https://github.com/anomalyco/blood)
@@ -12,7 +14,7 @@
 [![Website](https://img.shields.io/badge/Site-bloodtest.499apps.com-f59e0b.svg?style=flat-square)](https://bloodtest.499apps.com/)
 [![CI](https://github.com/499apps/bloodtest/actions/workflows/ci.yml/badge.svg)](https://github.com/499apps/bloodtest/actions/workflows/ci.yml)
 
-[Features](#security-pillars) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Architecture](#architecture) · [Product Page](https://bloodtest.499apps.com/)
+[What Works Today](#honest-status-table) · [Screenshots](#screenshots) · [Quick Start](#quick-start) · [Roadmap](docs/ROADMAP.md) · [Plan](docs/PLAN.md) · [Decisions](docs/DECISIONS.md)
 
 </div>
 
@@ -22,11 +24,11 @@
   <img src="docs/assets/01-dashboard.png" alt="BloodTest Home PC Security Dashboard showing health score gauge, clickable KPI cards, and searchable Active Security Findings table" width="100%" />
 </p>
 
-**BloodTest** brings together anti-malware scanning, software vulnerability auditing, open-port exposure checks, OS hardening posture, persistence hunting, and an encrypted quarantine vault inside a single fast, memory-safe, zero-telemetry **26-package Blood workspace** — with a crisp dark-mode dashboard served strictly on `127.0.0.1`.
+**BloodTest** is a free, MIT-licensed, zero-telemetry PC security checkup tool built in [Blood](https://github.com/anomalyco/blood). Windows 11 x64 is the v1.0 target (Linux and macOS build and run core tests in development, without claiming desktop support).
 
 ## Screenshots
 
-> All screenshots below were captured from `bloodtest ui --demo` using 100% synthetic sample data (`192.0.2.15`, generic open-source apps, zero personal data).
+> Captured from `bloodtest ui --demo` using 100% synthetic sample data (`192.0.2.15`, generic open-source apps, zero personal data).
 
 <table>
   <tr>
@@ -36,7 +38,7 @@
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/02-finding-dialog.png" alt="Finding Detail Inspector Dialog" width="100%" /><br />
-      <sub><strong>Detail Inspector</strong> — Native modal with metadata grid, Copy Fix, and tab jump</sub>
+      <sub><strong>Detail Inspector</strong> — 7-Zip CVE-2025-0411 modal with metadata grid, Copy Fix, and tab jump</sub>
     </td>
   </tr>
   <tr>
@@ -51,37 +53,49 @@
   </tr>
 </table>
 
-## Security Pillars
+## Honest Status Table
 
-| Pillar | Focus / Open-Source Scope | BloodTest Module(s) |
+Every component is labeled **`Works`**, **`Experimental`**, or **`Planned`**. See [docs/DECISIONS.md](docs/DECISIONS.md) for the Phase 0 fault audit (F1–F13).
+
+| Area | Status | What It Actually Does Today |
 |---|---|---|
-| **Interactive Security Dashboard UI** | Localhost dark-mode UI (zero CDN, strict CSP) | `bt_webui` + `bloodtest ui` (`http://127.0.0.1:4991/`) |
-| **Browser Guard Extension (`wasm32`)** | WebExtension (Chromium MV3 + Firefox) | `bt_wasm_guard` + `browser-guard/` |
-| **Anti-Malware & Heuristics** | ClamAV-compatible signatures + PE/script heuristics | `bt_sigs` (SHA-256, wildcards, EICAR, `.hsb`/`.ndb`), `bt_inspect` |
-| **Real-Time Shields & Daemon** | 5 real-time shields + background sweep daemon | `bt_daemon`, `bt_ransom` (canary + entropy + CoW), `bt_exploit`, `bt_bruteforce`, `bt_web`, `bt_ipc` |
-| **Encrypted Quarantine Vault** | ChaCha20-Poly1305 AEAD, SHA-256-verified restore | `bt_quarantine` |
-| **Signed Threat-Intel Feeds** | Ed25519 `.btfeed` + Clean-Corpus Zero-FP Gate | `bt_intel` + `bt_feedbuild` |
-| **Continuous Software CVEs** | Installed Windows apps + CISA KEV + lockfiles | `bt_vuln` (`requirements.txt`, `go.mod`, `Cargo.lock`, `package-lock.json`) |
-| **Open Ports & LAN Exposure** | Loopback vs LAN/all-interfaces (`netstat -ano`) | `bt_exposure` |
-| **OS Hardening Posture** | `HomeSafe` & `Strict` profiles (CIS references) | `bt_hardening` |
-| **Persistence & Autostart Hunter** | Run/RunOnce/Winlogon/AppInit/IFEO/Tasks/LOLBins | `bt_autoruns` |
-| **Adware & Rootkit Audit** | HOSTS hijack + proxy + PUPs + kernel driver paths | `bt_adw`, `bt_rootkit` |
-| **Policy, Scam Guard & Privacy VPN** | Argon2id Tamper PIN, offline scam check, BYO-WireGuard | `bt_policy`, `bt_scam`, `bt_vpn` |
-| **Tier-2 Kernel Ring-0 Scaffolds** | Windows Minifilter / WFP / eBPF / EndpointSecurity | `drivers/abi-gen` → `bt_driver_abi.h`, WDK, eBPF LSM, EndpointSecurity |
+| **Localhost Dashboard (`bloodtest ui`)** | **Works** | Zero-CDN dark-mode UI on `127.0.0.1` only. Strict `Host`/`Origin` checks, random session token cookie (`HttpOnly; SameSite=Strict`), CSRF-protected `POST /api/scan`, 16 KB header limit, non-blocking concurrent reader with 2s timeout. |
+| **OS Hardening Audit (`audit-hardening`)** | **Works** | Read-only Windows registry posture checks under `HomeSafe` and `Strict` profiles with CIS references and manual fix guidance. |
+| **Open Ports Audit (`audit-ports`)** | **Works** | Classifies listening sockets from `netstat -ano` as loopback, LAN-exposed, or all-interfaces. |
+| **Startup / Autoruns Audit (`audit-autoruns`)** | **Works** | Reads Run/RunOnce, Winlogon, AppInit, and scheduled tasks and flags suspicious entries. |
+| **Adware & Driver Path Audit (`audit-adw`, `audit-rootkit`)** | **Works** | Checks HOSTS entries, proxy override, known PUP names, and kernel driver image paths in user-writable folders. |
+| **Outdated Apps & Lockfiles (`audit-vulns`)** | **Works (limited DB)** | Built-in list currently has **11 curated advisories** plus parsers for `requirements.txt`, `go.mod`, `Cargo.lock`, and `package-lock.json`. Bundled real-time feed + automatic opt-out updater are **Planned (Phase 1)**. |
+| **File Scan (`scan`)** | **Works (limited sigs)** | Built-in signatures detect the harmless **EICAR test file** plus basic PE/script heuristics (`bt_inspect`), with optional signed `.btfeed` layers. Says **"no known threats found"** — never "safe". Does **not** replace Microsoft Defender. |
+| **Quarantine Vault (`quarantine`)** | **Works (Phase 0 hardened)** | **Off by default.** Shared DPAPI-protected key service (`bt_keys`, `CurrentUser` on Windows, `0600` elsewhere), durable write + read-back decrypt + SHA-256 verification **before** removing the original, protected system path & signed Microsoft binary refusal, per-file prompt unless `--yes`. |
+| **Signed Threat-Intel Feeds (`feed`)** | **Works (manual)** | Ed25519 `.btfeed` verify/sync tooling and `scripts/fetch-cve-feed.mjs` exist. Automated publishing requires enabling GitHub Actions and setting `BLOODTEST_FEED_SEED_HEX` (currently fail-closed). |
+| **URL & Scam Check (`check-url`, `check-scam`)** | **Works (minimal list)** | Built-in web list currently contains **4 `.invalid` test domains**; real licensed feeds are **Planned (Phase 1/3)**. Scam text checker runs locally with offline heuristics. |
+| **Manual Sweep Daemon (`bloodtest-daemon`)** | **Experimental** | Only implements `--once --watch <dir>` on a flat folder (skips subfolders). Shares `bt_keys` and requires `--yes` for quarantine. Continuous background watch is **Planned (Phase 4)**. |
+| **Browser Guard (`browser-guard/`)** | **Experimental** | Badge-only prototype; `bloodtest_guard.wasm` is not yet built in CI. Full-page stop screen, multi-signal fake-support detection, and store kits are **Planned (Phase 3)**. |
+| **One-Click Fixes with Undo (`R5`)** | **Planned** | Phase 1 (fixes 1–3) & Phase 2 (all 8 fixes). |
+| **Windows Installer & Portable ZIP (`R3`)** | **Planned** | Phase 1. |
+| **Shareable Private Report (`R8`)** | **Planned** | Phase 2. |
+
+### Paused / Experimental Modules (Not Part of v1.0 Promise)
+
+Kept in the repository for future research, not called by shipped workflows:
+- `packages/vpn-wireguard` (`audit-vpn`) — BYO-WireGuard config auditor
+- `packages/engine-exploit` — not wired into shipped binaries
+- `packages/engine-bruteforce` — not wired into shipped binaries
+- `packages/policy` — not wired into shipped binaries
+- `drivers/` — Windows WDK, Linux eBPF LSM, and macOS EndpointSecurity scaffolds (require WDK + EV/WHQL signing)
 
 ## Quick Start
 
 ```powershell
-# Launch the interactive dark-mode local dashboard (strictly 127.0.0.1 loopback)
+# Launch the local authenticated dashboard (127.0.0.1 loopback only)
+# Copy the one-time http://127.0.0.1:4991/?token=... URL printed on startup.
 .\target\bloodtest.exe ui
-# Open http://127.0.0.1:4991/ in your browser
 
-# Try the dashboard safely with 100% synthetic demo data (zero real host data)
+# Try the dashboard safely with 100% synthetic demo data (zero real host reads)
 .\target\bloodtest.exe ui --demo
 
-# CLI health score & audits (add --json to any audit for structured output)
+# Read-only CLI audits (add --json for structured output)
 .\target\bloodtest.exe health
-.\target\bloodtest.exe health --profile strict
 .\target\bloodtest.exe audit-hardening
 .\target\bloodtest.exe audit-ports
 .\target\bloodtest.exe audit-autoruns
@@ -91,37 +105,29 @@
 .\target\bloodtest.exe audit-rootkit
 .\target\bloodtest.exe check-url https://phishing.test.invalid/login
 .\target\bloodtest.exe check-scam "URGENT: Windows Defender alert! Call support now"
-.\target\bloodtest.exe audit-vpn my-tunnel.conf
 
-# File scan + encrypted quarantine + signed threat-intel feeds
+# File scan & quarantine (quarantine is OFF by default; asks per file unless --yes)
 .\target\bloodtest.exe scan README.md
-.\target\bloodtest.exe scan suspicious.ps1 --quarantine --vault C:\path\to\vault
-.\target\bloodtest.exe quarantine list --vault C:\path\to\vault
-.\target\bloodtest.exe feed test-sign community.btfeed
-.\target\bloodtest.exe feed verify community.btfeed --pubkey <64-hex>
-
-# Background protection daemon & feed builder
-.\target\bloodtest-daemon.exe --once --watch C:\path\to\watch --quarantine
-.\target\bloodtest-feedbuild.exe --out community.btfeed
+.\target\bloodtest.exe scan suspicious.ps1 --quarantine
+.\target\bloodtest.exe quarantine list
+.\target\bloodtest.exe quarantine restore <id> --to C:\path\to\restored.file
 ```
 
 ## Build & Verify from Source
 
 ```powershell
-blood check
-blood lint
-blood test --all-reaching   # 67/67 passed (including 7 fuzz/property suites)
-blood build bt_cli.main -o bloodtest.exe
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test-all.ps1
 ```
 
-## Architecture & Browser Guard
+This runs `blood check`, `blood lint`, `blood test --all-reaching`, builds `bloodtest.exe`, `bloodtest-daemon.exe`, and `bloodtest-feedbuild.exe`, and runs the R1 safety, R2 localhost security, CVE feed pipeline, backend/CLI E2E, and headless Chromium UI/UX/WCAG tests.
 
-- **Pure, least-privilege core**: Every detection, CVE, exposure, hardening, and persistence engine compiles with `caps: []` — statically forbidden from touching the filesystem, network, processes, or environment.
-- **Browser Guard (`wasm32`)**: `browser-guard/` ships a Manifest V3 Chromium/Firefox extension backed by `bt_wasm_guard` compiled to WebAssembly (`bloodtest_guard.wasm`).
-- **Full architecture notes**: See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Product page & privacy policy**: [bloodtest.499apps.com](https://bloodtest.499apps.com/) · [bloodtest.499apps.com/privacy](https://bloodtest.499apps.com/privacy/)
+## Architecture & Honest Disclaimer
 
-> **Honest Status:** Blood `0.x` (including `std.crypto`) is early pre-alpha and unaudited. Windows kernel drivers under `drivers/` are scaffolds requiring WDK compilation and EV/WHQL attestation signing for public distribution; the Tier-1 user-mode CLI, daemon, Browser Guard, and local Web UI work out of the box with zero signing fees.
+- **Workspace:** 27 Blood packages (`workspace.blood`), with pure detection/parsing/vault/UI logic compiled under `caps: []`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Product page & privacy policy:** [bloodtest.499apps.com](https://bloodtest.499apps.com/) · [bloodtest.499apps.com/privacy](https://bloodtest.499apps.com/privacy/)
+- **Planning & fault audit:** [docs/PLAN.md](docs/PLAN.md) · [docs/DECISIONS.md](docs/DECISIONS.md) · [docs/ROADMAP.md](docs/ROADMAP.md)
+
+> **Honest Disclaimer:** Blood `0.x` (including `std.crypto`) is early pre-alpha and **unaudited**. BloodTest is **not** a replacement for Microsoft Defender. Only turn on quarantine if you understand this risk and keep backups of important files.
 
 ## License
 

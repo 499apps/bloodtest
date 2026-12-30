@@ -1,0 +1,324 @@
+namespace bt_keys
+
+/// Typed fail-closed errors returned by the unified vault key service.
+@derive(Copy, Eq, Show)
+pub enum KeyError {
+    NotFound,
+    RandomFailed,
+    ZeroKeyRejected,
+    InvalidKeyFormat,
+    ProtectFailed,
+    UnprotectFailed,
+    VerifyMismatch,
+    IoError,
+}
+
+/// Stable lowercase error name for CLI/JSON reporting.
+pub fn key_error_name(e: KeyError) -> str {
+    match e {
+        KeyError.NotFound => "not_found",
+        KeyError.RandomFailed => "random_failed",
+        KeyError.ZeroKeyRejected => "zero_key_rejected",
+        KeyError.InvalidKeyFormat => "invalid_key_format",
+        KeyError.ProtectFailed => "protect_failed",
+        KeyError.UnprotectFailed => "unprotect_failed",
+        KeyError.VerifyMismatch => "verify_mismatch",
+        KeyError.IoError => "io_error",
+    }
+}
+
+/// Returns true iff every byte in `key` is zero.
+pub fn is_all_zero(key: [u8; 32]) -> bool {
+    for i in 0u64..32u64 {
+        if key[i] != 0u8 {
+            return false
+        }
+    }
+    true
+}
+
+/// Constant-time comparison for two 32-byte keys.
+pub fn keys_equal(a: [u8; 32], b: [u8; 32]) -> bool {
+    let diff: u8 = 0u8
+    for i in 0u64..32u64 {
+        diff = diff | (a[i] ^ b[i])
+    }
+    diff == 0u8
+}
+
+/// Returns true when running on Windows (`OS=Windows_NT`).
+pub fn is_windows() -> bool needs { std.sys.Env } {
+    match std.sys.Env.var("OS") {
+        Option.Some(os_name) => std.text.ascii_lower_str(os_name) == "windows_nt",
+        Option.None => false,
+    }
+}
+
+priv fn protected_key_name(on_windows: bool) -> str {
+    if on_windows { "vault.key.dpapi" } else { "vault.key.v2" }
+}
+
+priv fn run_powershell_stdin(script: str, stdin_text: str) -> str needs { std.sys.Process } fails { KeyError } {
+    let base = std.sys.command("powershell.exe")
+    let args = Vec.new<str>()
+    args.push("-NoProfile")
+    args.push("-NonInteractive")
+    args.push("-Command")
+    args.push(script.clone())
+    let cmd = std.sys.Command {
+        program: base.program,
+        args: move args,
+        cwd: base.cwd,
+        env: base.env,
+        stdout: base.stdout,
+        stderr: base.stderr,
+        timeout_ns: 15000000000u64,
+        raw_win_args: base.raw_win_args,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Pipe,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        own_group: false,
+        reset_sigpipe: false,
+        detached: false,
+    }
+    let child = try {
+        std.sys.spawn_io(cmd, opts)?
+    } catch {
+        std.sys.IoError { .. } => { fail KeyError.ProtectFailed }
+    }
+    try {
+        child.write_all(std.bytes.of_str(stdin_text).view_of())?
+    } catch {
+        std.sys.IoError { .. } => {
+            child.abort()
+            fail KeyError.ProtectFailed
+        }
+    }
+    child.close_stdin()
+    let out = try {
+        child.close()?
+    } catch {
+        std.sys.IoError { .. } => { fail KeyError.ProtectFailed }
+    }
+    match out.status {
+        std.sys.Exit.Code { code: 0u8 } => out.stdout.trim().clone(),
+        _ => { fail KeyError.ProtectFailed }
+    }
+}
+
+priv fn dpapi_protect(key: [u8; 32]) -> str needs { std.sys.Process } fails { KeyError } {
+    if is_all_zero(key) {
+        fail KeyError.ZeroKeyRejected
+    }
+    let hex_key = std.enc.hex_str(key)
+    let ps = "Add-Type -AssemblyName System.Security; $$h=[Console]::In.ReadToEnd().Trim(); if($$h.Length -ne 64){exit 2}; $$b=New-Object byte[] 32; for($$i=0;$$i -lt 32;$$i++){$$b[$$i]=[Convert]::ToByte($$h.Substring($$i*2,2),16)}; $$e=[Text.Encoding]::UTF8.GetBytes('BloodTestVaultKeyV1'); $$p=[Security.Cryptography.ProtectedData]::Protect($$b,$$e,[Security.Cryptography.DataProtectionScope]::CurrentUser); [Console]::Out.Write([Convert]::ToBase64String($$p))"
+    let b64 = run_powershell_stdin(ps, hex_key)?
+    if b64.is_empty() {
+        fail KeyError.ProtectFailed
+    }
+    b64
+}
+
+priv fn dpapi_unprotect(b64_blob: str) -> [u8; 32] needs { std.sys.Process } fails { KeyError } {
+    let trimmed = b64_blob.trim()
+    if trimmed.is_empty() {
+        fail KeyError.UnprotectFailed
+    }
+    let ps = "Add-Type -AssemblyName System.Security; $$s=[Console]::In.ReadToEnd().Trim(); if([string]::IsNullOrEmpty($$s)){exit 2}; $$p=[Convert]::FromBase64String($$s); $$e=[Text.Encoding]::UTF8.GetBytes('BloodTestVaultKeyV1'); $$b=[Security.Cryptography.ProtectedData]::Unprotect($$p,$$e,[Security.Cryptography.DataProtectionScope]::CurrentUser); [Console]::Out.Write(([BitConverter]::ToString($$b) -replace '-','').ToLowerInvariant())"
+    let hex_out = try {
+        run_powershell_stdin(ps, trimmed)?
+    } catch {
+        _ => { fail KeyError.UnprotectFailed }
+    }
+    let Option.Some(key) = bt_intel.decode_hex_32(hex_out) else {
+        fail KeyError.UnprotectFailed
+    }
+    if is_all_zero(key) {
+        fail KeyError.ZeroKeyRejected
+    }
+    key
+}
+
+priv fn encode_key_for_platform(key: [u8; 32], on_windows: bool) -> str needs { std.sys.Process } fails { KeyError } {
+    if is_all_zero(key) {
+        fail KeyError.ZeroKeyRejected
+    }
+    if on_windows {
+        dpapi_protect(key)?
+    } else {
+        "BTK2:${std.enc.hex_str(key)}\n"
+    }
+}
+
+priv fn decode_key_for_platform(blob: str, on_windows: bool) -> [u8; 32] needs { std.sys.Process } fails { KeyError } {
+    if on_windows {
+        dpapi_unprotect(blob)?
+    } else {
+        let t = blob.trim()
+        if !t.starts_with("BTK2:") {
+            fail KeyError.InvalidKeyFormat
+        }
+        let Option.Some(key) = bt_intel.decode_hex_32(t[5u64..t.len()]) else {
+            fail KeyError.InvalidKeyFormat
+        }
+        if is_all_zero(key) {
+            fail KeyError.ZeroKeyRejected
+        }
+        key
+    }
+}
+
+priv fn chmod_owner_only(path: str) needs { std.sys.Process } {
+    let base = std.sys.command("chmod")
+    let args = Vec.new<str>()
+    args.push("600")
+    args.push(path.clone())
+    let cmd = std.sys.Command {
+        program: base.program,
+        args: move args,
+        cwd: base.cwd,
+        env: base.env,
+        stdout: base.stdout,
+        stderr: base.stderr,
+        timeout_ns: 5000000000u64,
+        raw_win_args: base.raw_win_args,
+    }
+    let _res: bool = try {
+        let _out = std.sys.Process.run(cmd)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+        std.sys.Nonzero { .. } => false
+    }
+}
+
+priv fn persist_and_verify(vault_dir: str, prot_path: str, key: [u8; 32], on_windows: bool) needs { std.sys.Fs, std.sys.Process } fails { KeyError } {
+    if is_all_zero(key) {
+        fail KeyError.ZeroKeyRejected
+    }
+    let encoded = encode_key_for_platform(key, on_windows)?
+    try {
+        std.sys.Fs.make_dir_all(vault_dir)?
+        std.sys.Fs.write_durable(prot_path, std.bytes.of_str(encoded).view_of(), std.os.SyncMode.Stable)?
+    } catch {
+        std.sys.IoError { .. } => { fail KeyError.IoError }
+    }
+    if !on_windows {
+        chmod_owner_only(prot_path)
+    }
+    // Mandatory read-back verification before trusting or deleting legacy key.
+    let read_back = try {
+        std.sys.Fs.read_text(prot_path)?
+    } catch {
+        std.sys.IoError { .. } => { fail KeyError.IoError }
+        std.Malformed { .. } => { fail KeyError.UnprotectFailed }
+    }
+    let recovered = decode_key_for_platform(read_back, on_windows)?
+    if !keys_equal(key, recovered) {
+        fail KeyError.VerifyMismatch
+    }
+}
+
+/// Migrates a plain-text hex legacy `vault.key` to a protected key format (`BTK2:` or DPAPI),
+/// verifying read-back byte equality BEFORE removing the legacy plain-text file.
+pub fn migrate_legacy_key_with_mode(vault_dir: str, on_windows: bool) -> Option<[u8; 32]> needs { std.sys.Fs, std.sys.Process } fails { KeyError } {
+    let legacy_path = std.path.join(vault_dir, "vault.key")
+    let exists = try {
+        std.sys.Fs.exists(legacy_path)?
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !exists {
+        return Option.None
+    }
+    let legacy_txt = try {
+        std.sys.Fs.read_text(legacy_path)?
+    } catch {
+        std.sys.IoError { .. } => { fail KeyError.IoError }
+        std.Malformed { .. } => { fail KeyError.InvalidKeyFormat }
+    }
+    let Option.Some(key) = bt_intel.decode_hex_32(legacy_txt) else {
+        fail KeyError.InvalidKeyFormat
+    }
+    if is_all_zero(key) {
+        fail KeyError.ZeroKeyRejected
+    }
+    let prot_path = std.path.join(vault_dir, protected_key_name(on_windows))
+    persist_and_verify(vault_dir, prot_path, key, on_windows)?
+    try {
+        std.sys.Fs.remove(legacy_path)?
+    } catch {
+        std.sys.IoError { .. } => { fail KeyError.IoError }
+    }
+    Option.Some(key)
+}
+
+/// Loads an existing vault key (migrating plain-text `vault.key` safely if present).
+/// Fails closed with `KeyError.NotFound` if no key exists (never invents a new key on restore!).
+pub fn load_existing_vault_key(vault_dir: str) -> [u8; 32] needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { KeyError } {
+    let on_win = is_windows()
+    let prot_path = std.path.join(vault_dir, protected_key_name(on_win))
+    let has_prot = try {
+        std.sys.Fs.exists(prot_path)?
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if has_prot {
+        let blob = try {
+            std.sys.Fs.read_text(prot_path)?
+        } catch {
+            std.sys.IoError { .. } => { fail KeyError.IoError }
+            std.Malformed { .. } => { fail KeyError.UnprotectFailed }
+        }
+        return decode_key_for_platform(blob, on_win)?
+    }
+    match migrate_legacy_key_with_mode(vault_dir, on_win)? {
+        Option.Some(k) => k,
+        Option.None => { fail KeyError.NotFound }
+    }
+}
+
+/// Loads the vault key (migrating plain-text `vault.key` if present), or creates, protects,
+/// durably persists, and reads back a new random 32-byte key.
+/// Never falls back to an all-zero key.
+pub fn load_or_create_vault_key(vault_dir: str) -> [u8; 32] needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process } fails { KeyError } {
+    let on_win = is_windows()
+    let prot_path = std.path.join(vault_dir, protected_key_name(on_win))
+    let has_prot = try {
+        std.sys.Fs.exists(prot_path)?
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if has_prot {
+        let blob = try {
+            std.sys.Fs.read_text(prot_path)?
+        } catch {
+            std.sys.IoError { .. } => { fail KeyError.IoError }
+            std.Malformed { .. } => { fail KeyError.UnprotectFailed }
+        }
+        return decode_key_for_platform(blob, on_win)?
+    }
+    match migrate_legacy_key_with_mode(vault_dir, on_win)? {
+        Option.Some(k) => { return k }
+        Option.None => {}
+    }
+    let rnd = try {
+        std.sys.Random.bytes(32u64)?
+    } catch {
+        std.os.Errno { .. } => { fail KeyError.RandomFailed }
+    }
+    if rnd.len() < 32u64 {
+        fail KeyError.RandomFailed
+    }
+    let key = [0u8; 32]
+    for i in 0u64..32u64 {
+        key[i] = rnd[i]
+    }
+    if is_all_zero(key) {
+        fail KeyError.ZeroKeyRejected
+    }
+    persist_and_verify(vault_dir, prot_path, key, on_win)?
+    key
+}

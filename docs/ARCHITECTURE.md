@@ -2,73 +2,66 @@
 
 ## Design Principles
 
-1. **Unified Home PC Defense-in-Depth**: Combines free and open-source anti-malware and real-time shields, ClamAV second-opinion signatures, Wazuh-style CVE monitoring, OSV-Scanner/Trivy dependency auditing, OpenVAS/Nmap local exposure scanning, HardeningKitty CIS/STIG posture scoring, and Sysinternals Autoruns persistence hunting under one zero-telemetry roof.
-2. **Zero-GC Memory Safety & Least Privilege**: Every detection, vulnerability, exposure, hardening, and persistence engine runs with `caps: []` in Blood—the compiler statically forbids filesystem, network, process, environment, or clock access inside parsers and rule evaluators.
-3. **Windows-First, Cross-Platform Core**: Core logic is OS-agnostic Blood; live read-only collectors live in `bt_cli` (and future `platform-*` / `daemon` packages behind `service` traits in `packages/platform-api`).
-4. **Deterministic Testability**: Every OS boundary can be substituted via `provide { ... }` layers (`std.sys.MemFs`, mock `ProcessProbe`, mock `PersistenceProbe`, mock `FirewallControl`) for fuzzing, property testing, and `pkg/verify` model checking.
-5. **Privilege Separation**: Unprivileged UI/TUI/CLI processes communicate with the privileged daemon strictly via versioned, peer-authenticated local IPC.
-6. **Single Source of ABI Truth**: Tier-2 kernel driver structs are defined once in Blood (`@repr(C) @derive(abi.C)`) and exported as C11 headers via `drivers/abi-gen`.
+1. **Works Beside Microsoft Defender**: BloodTest is a free, zero-telemetry PC security checkup tool. It complements Microsoft Defender with read-only posture checks, exposure visibility, software CVE checks, scam checks, and opt-in quarantine — it never claims to replace Defender or act as real-time antivirus.
+2. **Zero-GC Memory Safety & Least Privilege**: Core detection, vulnerability, exposure, hardening, persistence, vault, and UI-parsing packages compile with `caps: []` in Blood — statically forbidden from touching filesystem, network, process, environment, or clock APIs.
+3. **Windows 11 x64 First**: Live collectors and DPAPI key protection target Windows 11 x64. Core packages remain OS-agnostic Blood and compile/test on Linux and macOS CI.
+4. **Deterministic Testability**: OS boundaries sit behind `provide { ... }` layers (`std.sys.MemFs`, `std.sys.Random.Fixed`, mock probes) so parsers and safety logic can be unit-tested and fuzzed deterministically.
+5. **Fail-Closed Local Security**:
+   - Vault keys go through a single shared service (`bt_keys`: Windows DPAPI `CurrentUser` via stdin-piped PowerShell, durable writes, read-back verification, zero-key rejection, safe legacy migration).
+   - Quarantine durably writes blob + metadata, reads both back, decrypts, verifies SHA-256, and only then removes the original.
+   - Local Web UI binds `127.0.0.1` only, validates `Host` and `Origin`, requires a random session token (`HttpOnly; SameSite=Strict` cookie + CSRF header on `POST /api/scan`), caps headers at 16 KB, and serves clients concurrently via `PoolTasks` + `Channel<std.os.Fd>` with a 2-second non-blocking read timeout.
 
-## Workspace Layout (12 Packages)
+## Workspace Layout (27 Packages in `workspace.blood`)
 
 ```text
 bloodtest/
-├── workspace.blood                  # Pinned toolchain + 12 workspace members
+├── workspace.blood                  # Pinned Blood 0.0.28 + 27 workspace members
 ├── packages/
-│   ├── core-types/      (bt_core, caps: [])      # Severity, Verdict, Detection, AllowRule
-│   ├── platform-api/    (bt_platform, caps: [])  # OS service traits + deterministic mocks
-│   ├── engine-signatures/(bt_sigs, caps: [])     # SHA-256/pattern engine, entropy, ClamAV .hsb/.ndb
-│   ├── engine-inspect/  (bt_inspect, caps: [])   # File magic, PE32/PE32+, script/VSS heuristics
-│   ├── engine-web/      (bt_web, caps: [])       # URL normalizer, domain filter, phishing heuristics
-│   ├── engine-vuln/     (bt_vuln, caps: [])      # SemVer, CVE/KEV DB, npm/Cargo/PyPI/Go lockfile parsers
-│   ├── engine-exposure/ (bt_exposure, caps: [])  # Loopback/LAN scope classifier, netstat parser, port risk scorer
-│   ├── engine-hardening/(bt_hardening, caps: []) # HomeSafe & Strict OS posture checks + CIS refs + fix hints
-│   ├── engine-autoruns/ (bt_autoruns, caps: [])  # Persistence audit, LOLBin/IFEO/masquerade, reg + schtasks parsers
-│   ├── threat-intel/    (bt_intel, caps: [])     # Ed25519 `.btfeed` signer, fail-closed verifier, multi-DB loader
-│   ├── quarantine/      (bt_quarantine, caps: [])# ChaCha20-Poly1305 AEAD vault, crash-safe quarantine/restore/purge
-│   └── cli/             (bt_cli)                 # Live Windows collectors + health/audit/scan/quarantine/feed CLI
+│   ├── core-types/        (bt_core, caps: [])        # Works — Severity, Verdict, Detection, AllowRule
+│   ├── platform-api/      (bt_platform, caps: [])    # Works — OS service traits + deterministic mocks
+│   ├── engine-signatures/ (bt_sigs, caps: [])        # Works (EICAR built-in; optional signed feeds)
+│   ├── engine-inspect/    (bt_inspect, caps: [])     # Works — Magic bytes, PE32/PE32+, script heuristics
+│   ├── engine-web/        (bt_web, caps: [])         # Works (4 .invalid built-in; real feeds Planned)
+│   ├── engine-vuln/       (bt_vuln, caps: [])        # Works (11 built-in CVEs + lockfile parsers)
+│   ├── engine-exposure/   (bt_exposure, caps: [])    # Works — Loopback/LAN scope, netstat parser
+│   ├── engine-hardening/  (bt_hardening, caps: [])   # Works — HomeSafe & Strict posture checks
+│   ├── engine-autoruns/   (bt_autoruns, caps: [])    # Works — Run/Winlogon/AppInit/Tasks audit
+│   ├── engine-adware/     (bt_adw, caps: [])         # Works — HOSTS/proxy/PUP name checks
+│   ├── engine-ransomware/ (bt_ransom, caps: [])      # Experimental — Canary file helper
+│   ├── engine-rootkit/    (bt_rootkit, caps: [])     # Works — Driver path drop-zone check
+│   ├── engine-scam/       (bt_scam, caps: [])        # Works — Offline scam text heuristics
+│   ├── threat-intel/      (bt_intel, caps: [])       # Works — Ed25519 .btfeed signer & verifier
+│   ├── key-service/       (bt_keys, Fs/Env/Rnd/Proc) # Works — Unified DPAPI / protected vault key service
+│   ├── quarantine/        (bt_quarantine, caps: [])  # Works — ChaCha20-Poly1305 verified vault
+│   ├── webui/             (bt_webui, caps: [])       # Works — Zero-CDN HTML/CSS/JS + strict HTTP/R2 helpers
+│   ├── intel-builder/     (bt_feedbuild)             # Works — Zero-FP Gate + .btfeed compiler
+│   ├── cli/               (bt_cli, 7 split modules)  # Works — CLI & authenticated 127.0.0.1 dashboard
+│   ├── daemon/            (bt_daemon)                # Experimental — Manual --once flat-folder sweep
+│   ├── ipc/               (bt_ipc, caps: [])         # Experimental — IPC framing types
+│   ├── wasm-guard/        (bt_wasm_guard)            # Experimental — wasm32 wrapper (CI build Planned Phase 3)
+│   ├── vpn-wireguard/     (bt_vpn, caps: [])         # Paused / Experimental
+│   ├── engine-exploit/    (bt_exploit, caps: [])     # Paused / Experimental (not wired)
+│   ├── engine-bruteforce/ (bt_bruteforce, caps: [])  # Paused / Experimental (not wired)
+│   └── policy/            (bt_policy, caps: [])      # Paused / Experimental (not wired)
+└── drivers/
+    ├── abi-gen/           (bt_abi_gen)               # Paused / Experimental — C11 ABI header generator
+    ├── windows/           # Paused / Experimental WDK scaffolds (unbuilt, unsigned)
+    ├── linux-ebpf/        # Paused / Experimental eBPF LSM scaffold
+    └── macos-es/          # Paused / Experimental EndpointSecurity scaffold
 ```
 
-### Target v1.0 Additions (Phases 2–7)
+## Split CLI Package Layout (`packages/cli/`)
 
-```text
-packages/
-├── engine-heuristics/     # Structural scoring, pure-Blood GBDT ML, PUP/PUM, Adware/PUP Cleaner, Rootkit
-├── engine-ransomware/     # Canary files, entropy/velocity state machine, CoW rollback
-├── engine-exploit/        # Shielded app profiles, mitigations, injection/LOLBin detector
-├── engine-bruteforce/     # Auth log parser, sliding-window IP blocker, firewall sync
-├── quarantine/            # Encrypted vault, transactional rollback journal
-├── threat-intel/          # TUF Ed25519 + Merkle verifier (AV + ClamAV + CVE/OSV + Web feeds)
-├── ipc/                   # Length-prefixed binary IPC (Named Pipes / UDS + peer auth)
-├── platform-windows/      # ETW, WFP BFE, AMSI, WinVerifyTrust, Registry/Tasks/WMI/SCM/WSC
-├── platform-linux/        # fanotify, procfs, nftables, libbpf bridge, systemd, journald
-├── platform-macos/        # FSEvents, pf, EndpointSecurity/NE bridge, launchd
-├── daemon/                # Privileged service: shields, scheduler, Play Mode, Tamper PIN
-├── gui/                   # Native GPU desktop app (pkg/ui) + tray + notifications
-├── wasm-guard/            # wasm32 @export wrapper of engine-web for Browser Guard
-└── vpn-wireguard/         # Optional modular BYO-WireGuard client + kill switch
-drivers/
-├── abi-gen/               # Blood pkg/abi -> C11 header generator
-├── windows/               # fs_minifilter.sys, net_wfp.sys, proc_guard.sys, elam.sys
-├── linux-ebpf/            # CO-RE eBPF LSM & tracepoints
-└── macos-es/              # Thin EndpointSecurity / NetworkExtension bridge
-browser-guard/             # Chromium MV3 + Firefox WebExtension
-intel-pipeline/            # Automated open-feed compiler & Ed25519 signer
-installers/                # MSIX/InnoSetup, DMG/PKG, DEB/RPM/AppImage
-```
+- `bt_cli.blood` — Entry point (`main`), `VERSION`, `help_text`, generic flag helpers
+- `bt_cli_format.blood` — `json_escape` and text/JSON output formatters
+- `bt_cli_collectors.blood` — Read-only Windows collectors (`reg.exe`, `netstat.exe`, `schtasks.exe`, lockfiles)
+- `bt_cli_scan.blood` — File walker, `run_scan_path_with_db`, `cmd_scan` (DPAPI key, MS signature guard, per-file prompt)
+- `bt_cli_quarantine.blood` — `quarantine list | restore [--all] | purge` (via `bt_keys`)
+- `bt_cli_feed.blood` — `feed test-sign | verify | sync` (HTTPS static download, fail-closed Ed25519 verify)
+- `bt_cli_web.blood` — Demo routes, authenticated request router (R2), concurrent `PoolTasks` server
 
-## Multi-Stage Detection Pipeline
+## Known Limitations (Honest Status)
 
-```text
-Input (File / Memory / Stream)
-  -> Stage 0: Fast Path (allow-list, signature trust cache, clean inode/mtime cache, hash index + ClamAV HSB)
-  -> Stage 1: Format & Container Unpacking (bounded depth/ratio, zip-bomb proof)
-  -> Stage 2: Pattern Engine (SIMD Aho-Corasick + ClamAV NDB + Blood YARA VM)
-  -> Stage 3: Heuristics & Offline Local ML (PE/ELF/Mach-O structural + GBDT)
-  -> Stage 4: Optional Opt-In Cloud Lookup (STRICTLY OFF BY DEFAULT, k-anonymity only)
-```
-
-## Tier-1 vs. Tier-2 Real-Time Protection
-
-- **Tier 1 (Zero-Driver)**: Works immediately for any open-source user with no paid signing certificates. Uses OS-native user-mode monitoring and filtering (`ReadDirectoryChangesW`/ETW/WFP/AMSI on Windows, `fanotify`/`nftables` on Linux, FSEvents/`pf` on macOS).
-- **Tier 2 (Kernel Ring-0)**: Full synchronous pre-create/pre-write, handle-stripping self-protection, and kernel WFP/eBPF/ES parity using thin auditable C drivers sharing `pkg/abi` structs with the Blood daemon.
+- Blood `0.x` (including `std.crypto`) is early pre-alpha and **unaudited**.
+- Built-in detection signatures cover EICAR plus basic PE/script heuristics until Phase 1 ships a bundled, license-audited signed feed.
+- Windows kernel drivers under `drivers/` are unbuilt scaffolds requiring WDK compilation and EV/WHQL signing.

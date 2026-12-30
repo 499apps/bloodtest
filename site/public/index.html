@@ -5,20 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#090d14">
-  <title>BloodTest — Free and Open-Source Malware &amp; Security Tool</title>
-  <meta name="description" content="BloodTest is a free and open-source malware and security tool written in Blood. Zero telemetry, localhost-only dashboard, CVE checks, open-port audits, CIS hardening, and encrypted quarantine.">
+  <title>BloodTest — A 5-Minute Security Checkup for Your Family's PC</title>
+  <meta name="description" content="A free, MIT-licensed, zero-telemetry PC security checkup that works beside Microsoft Defender. Built in Blood, served on 127.0.0.1 only.">
   <link rel="canonical" href="https://bloodtest.499apps.com/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="BloodTest by 499apps">
-  <meta property="og:title" content="BloodTest — Free and Open-Source Malware &amp; Security Tool">
-  <meta property="og:description" content="MIT open-source, zero-telemetry malware and security tool written in Blood. Localhost dashboard, anti-malware heuristics, CVE checks, open-port audits, CIS hardening, and AEAD quarantine.">
+  <meta property="og:title" content="BloodTest — A 5-Minute Security Checkup for Your Family's PC">
+  <meta property="og:description" content="Free, private, MIT open-source PC security checkup that works beside Microsoft Defender. Zero telemetry, localhost-only authenticated dashboard.">
   <meta property="og:url" content="https://bloodtest.499apps.com/">
   <meta property="og:image" content="https://bloodtest.499apps.com/screenshots/01-dashboard.png">
-  <meta property="og:image:width" content="1280">
-  <meta property="og:image:height" content="800">
+  <meta property="og:image:width" content="1024">
+  <meta property="og:image:height" content="640">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="BloodTest — Free and Open-Source Malware &amp; Security Tool">
-  <meta name="twitter:description" content="MIT open-source, zero-telemetry malware and security tool written in Blood.">
+  <meta name="twitter:title" content="BloodTest — A 5-Minute Security Checkup for Your Family's PC">
+  <meta name="twitter:description" content="Free, private, MIT open-source PC security checkup that works beside Microsoft Defender.">
   <meta name="twitter:image" content="https://bloodtest.499apps.com/screenshots/01-dashboard.png">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <style>
@@ -94,7 +94,7 @@
     }
     .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px rgba(34, 197, 94, 0.8); }
     h1 {
-      font-size: clamp(34px, 4.6vw, 56px); line-height: 1.06;
+      font-size: clamp(32px, 4.4vw, 52px); line-height: 1.08;
       letter-spacing: -0.03em; font-weight: 800; margin-bottom: 16px;
     }
     .lead { font-size: 17px; color: var(--muted); line-height: 1.6; max-width: 54ch; }
@@ -196,7 +196,6 @@
     .foot-nav { display: flex; flex-wrap: wrap; gap: 18px; }
     .foot-nav a { text-decoration: none; }
     .foot-nav a:hover { color: var(--text); }
-    /* Native modal lightbox (Modern Web Guidance) */
     dialog {
       background: var(--panel); color: var(--text); border: 1px solid var(--border-strong);
       border-radius: 14px; padding: 0; max-width: min(1160px, calc(100vw - 32px));
@@ -241,7 +240,7 @@
         <span class="brand-by">by 499apps</span>
       </a>
       <nav class="pnav" aria-label="Primary">
-        <a href="#features">Features</a>
+        <a href="#features">What Works</a>
         <a href="#screenshots" class="hide-sm">Screenshots</a>
         <a href="#quickstart" class="hide-sm">Quick Start</a>
         <a href="/privacy/">Privacy</a>
@@ -255,15 +254,15 @@
       <div class="wrap hero-grid">
         <div>
           <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Free &amp; MIT Open Source · Zero Telemetry</p>
-          <h1>Free and open-source malware and security tool.</h1>
-          <p class="lead">BloodTest unites anti-malware scanning, software CVE checks, open-port exposure audits, CIS hardening, persistence hunting, and an encrypted quarantine vault inside a fast 26-package <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener noreferrer">Blood</a> workspace — served strictly on <code>127.0.0.1</code>.</p>
+          <h1>A 5-minute security checkup for your family's PC. Private and free.</h1>
+          <p class="lead">BloodTest works <strong>beside Microsoft Defender</strong> — it does not replace it. Check open ports, startup items, Windows security settings, and outdated apps in a locked localhost dashboard written in <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener noreferrer">Blood</a>.</p>
           <ul class="tags" aria-label="Highlights">
             <li>Zero Telemetry</li>
-            <li>Localhost UI</li>
-            <li>Anti-Malware</li>
-            <li>CVE &amp; Port Audits</li>
-            <li>CIS Hardening</li>
-            <li>Written in Blood</li>
+            <li>Beside Defender</li>
+            <li>Localhost Auth</li>
+            <li>Port &amp; Startup Audits</li>
+            <li>Windows Posture</li>
+            <li>MIT Open Source</li>
           </ul>
           <div class="cta">
             <a class="btn primary" href="#quickstart">Quick Start</a>
@@ -272,7 +271,7 @@
           </div>
         </div>
         <button type="button" class="hero-shot" data-zoom="/screenshots/01-dashboard.png" data-caption="BloodTest Dashboard (synthetic demo data)" aria-label="Zoom BloodTest Dashboard screenshot">
-          <img src="/screenshots/01-dashboard.png" width="1280" height="800" alt="BloodTest Dashboard showing health gauge 74, four clickable KPI cards, and searchable Active Security Findings table using synthetic demo data.">
+          <img src="/screenshots/01-dashboard.png" width="1024" height="640" alt="BloodTest Dashboard showing health gauge 74, four clickable KPI cards, and searchable Active Security Findings table using synthetic demo data.">
         </button>
       </div>
     </section>
@@ -280,34 +279,34 @@
     <section id="features" class="sec">
       <div class="wrap">
         <div class="sec-head">
-          <span class="sec-num">01 · Security Pillars</span>
-          <h2>Defense-in-depth without telemetry or bloat</h2>
-          <p class="sec-sub">Every parsing, detection, CVE, exposure, hardening, and persistence engine compiles with <code>caps: []</code> — statically prevented by Blood from touching the network or filesystem.</p>
+          <span class="sec-num">01 · Honest Status</span>
+          <h2>What works today — and what is still planned</h2>
+          <p class="sec-sub">Core engines compile with <code>caps: []</code> in Blood so they cannot touch your network or files. We do not claim features that are not yet shipped and tested.</p>
         </div>
         <div class="cards">
           <article class="card">
-            <h3>Interactive localhost dashboard</h3>
-            <p>Single-file, zero-CDN dark-mode UI bound strictly to <code>127.0.0.1</code> with clickable findings, native detail modals, live search, filter chips, and accessible sortable tables.</p>
+            <h3>Locked localhost dashboard</h3>
+            <p><strong>Works.</strong> Single-file, zero-CDN UI bound to <code>127.0.0.1</code> with strict <code>Host</code>/<code>Origin</code> checks, a random session cookie (<code>HttpOnly; SameSite=Strict</code>), CSRF-protected scan requests, and slow-client timeouts.</p>
           </article>
           <article class="card">
-            <h3>Anti-malware &amp; heuristics</h3>
-            <p>SHA-256, wildcard, EICAR, and ClamAV-compatible <code>.hsb</code>/<code>.ndb</code> signature scanning paired with pure-Blood PE32/PE32+ and script/VSS heuristics.</p>
+            <h3>Windows posture &amp; open ports</h3>
+            <p><strong>Works.</strong> Read-only checks for Firewall, UAC, Defender status, SMBv1, Remote Desktop, AutoRun, and LLMNR, plus <code>netstat</code> socket classification for loopback vs LAN exposure.</p>
           </article>
           <article class="card">
-            <h3>Outdated apps &amp; CISA KEV CVEs</h3>
-            <p>Audits installed Windows software and lockfiles (<code>requirements.txt</code>, <code>go.mod</code>, <code>Cargo.lock</code>, <code>package-lock.json</code>) against known vulnerabilities and KEV advisories.</p>
+            <h3>Startup items, adware &amp; driver paths</h3>
+            <p><strong>Works.</strong> Lists Run/RunOnce, Winlogon, AppInit, and scheduled tasks, inspects HOSTS/proxy settings, and checks kernel driver paths outside system folders.</p>
           </article>
           <article class="card">
-            <h3>Open ports &amp; CIS hardening</h3>
-            <p>Classifies every listening socket as loopback, LAN-exposed, or all-interfaces, and scores OS settings under <code>HomeSafe</code> and <code>Strict</code> profiles with plain-English fixes.</p>
+            <h3>Outdated apps &amp; file scanning</h3>
+            <p><strong>Works (limited baseline).</strong> Built-in checks currently ship 11 CVE advisories and EICAR + basic PE/script heuristics. Bundled signed feeds and broader app coverage are planned for Phase 1.</p>
           </article>
           <article class="card">
-            <h3>Autoruns, adware &amp; rootkit audits</h3>
-            <p>Inspects Run/RunOnce, Winlogon, AppInit, and scheduled tasks, detects HOSTS/proxy hijacks and PUPs, and checks loaded kernel driver image paths.</p>
+            <h3>Opt-in DPAPI quarantine vault</h3>
+            <p><strong>Works (off by default).</strong> Wraps the vault key with Windows DPAPI, verifies read-back decryption and SHA-256 before removing the original, and refuses system files and signed Microsoft binaries.</p>
           </article>
           <article class="card">
-            <h3>Encrypted vault &amp; signed feeds</h3>
-            <p>Isolates threats using ChaCha20-Poly1305 AEAD encryption with SHA-256-verified restore, Ed25519-signed <code>.btfeed</code> bundles, and a <code>wasm32</code> Browser Guard extension.</p>
+            <h3>Installer, fixes &amp; Scam Guard</h3>
+            <p><strong>Planned.</strong> A one-click Windows installer, plain-English fixes with Undo, a full-page Browser Guard stop screen, and a Download/Startup watcher are on the v1.0 roadmap.</p>
           </article>
         </div>
       </div>
@@ -317,31 +316,31 @@
       <div class="wrap">
         <div class="sec-head">
           <span class="sec-num">02 · Screenshots</span>
-          <h2>Zero-PII live interface preview</h2>
-          <p class="sec-sub">Captured directly from <code>bloodtest ui --demo</code> using 100% synthetic sample data (RFC 5737 <code>192.0.2.15</code>, generic open-source apps, zero personal information). Click any image to zoom.</p>
+          <h2>Zero-PII demo interface preview</h2>
+          <p class="sec-sub">Captured from <code>bloodtest ui --demo</code> using 100% synthetic sample data (RFC 5737 <code>192.0.2.15</code>, generic open-source apps, zero personal information). Click any image to zoom.</p>
         </div>
         <div class="shots">
           <figure class="shot-card">
             <button type="button" class="shot-btn" data-zoom="/screenshots/01-dashboard.png" data-caption="Dashboard &amp; Active Security Findings">
-              <img src="/screenshots/01-dashboard.png" width="1280" height="800" alt="BloodTest Dashboard with Health score 74, four clickable KPI cards, and Active Security Findings table." loading="lazy">
+              <img src="/screenshots/01-dashboard.png" width="1024" height="640" alt="BloodTest Dashboard with Health score 74, four clickable KPI cards showing 1 risk, 1 alert, 1 CVE, and Active Security Findings table." loading="lazy">
             </button>
             <figcaption class="shot-cap"><strong>Dashboard &amp; Active Findings</strong><span>Zoom</span></figcaption>
           </figure>
           <figure class="shot-card">
             <button type="button" class="shot-btn" data-zoom="/screenshots/02-finding-dialog.png" data-caption="Clickable Finding Detail Inspector">
-              <img src="/screenshots/02-finding-dialog.png" width="1280" height="800" alt="Native detail modal showing SMB File Sharing tcp:445 metadata, remediation steps, and Copy Fix button." loading="lazy">
+              <img src="/screenshots/02-finding-dialog.png" width="1024" height="640" alt="Native detail modal showing 7-Zip CVE-2025-0411 CISA KEV metadata, CVSS 7.0, remediation steps, and Copy Fix button." loading="lazy">
             </button>
             <figcaption class="shot-cap"><strong>Clickable Finding Inspector</strong><span>Zoom</span></figcaption>
           </figure>
           <figure class="shot-card">
             <button type="button" class="shot-btn" data-zoom="/screenshots/03-open-ports.png" data-caption="Open Ports &amp; LAN Exposure">
-              <img src="/screenshots/03-open-ports.png" width="1280" height="800" alt="Open Ports and LAN Exposure table listing 14 synthetic listening sockets with search and filter chips." loading="lazy">
+              <img src="/screenshots/03-open-ports.png" width="1024" height="640" alt="Open Ports and LAN Exposure table listing 14 synthetic listening sockets with search and filter chips." loading="lazy">
             </button>
             <figcaption class="shot-cap"><strong>Open Ports &amp; LAN Exposure</strong><span>Zoom</span></figcaption>
           </figure>
           <figure class="shot-card">
             <button type="button" class="shot-btn" data-zoom="/screenshots/04-outdated-apps-cves.png" data-caption="Outdated Apps &amp; Known CVEs">
-              <img src="/screenshots/04-outdated-apps-cves.png" width="1280" height="800" alt="Outdated Apps and Known CVEs table highlighting 7-Zip CVE-2025-0411 alongside up-to-date generic apps." loading="lazy">
+              <img src="/screenshots/04-outdated-apps-cves.png" width="1024" height="640" alt="Outdated Apps and Known CVEs table highlighting 7-Zip CVE-2025-0411 alongside up-to-date generic apps." loading="lazy">
             </button>
             <figcaption class="shot-cap"><strong>Outdated Apps &amp; CVEs</strong><span>Zoom</span></figcaption>
           </figure>
@@ -354,14 +353,15 @@
         <div class="sec-head">
           <span class="sec-num">03 · Quick Start</span>
           <h2>Run locally in seconds</h2>
-          <p class="sec-sub">Preview safely with <code>--demo</code> or run real read-only audits against your PC.</p>
+          <p class="sec-sub">Preview safely with <code>--demo</code> or run real read-only audits against your PC. A double-click installer is planned for Phase 1.</p>
         </div>
         <div class="code-panel">
           <div class="code-bar">
             <span>PowerShell</span>
             <button type="button" class="btn sm" id="copy-qs">Copy commands</button>
           </div>
-          <pre><code id="qs-code"># Launch the local dark-mode dashboard (127.0.0.1 loopback only)
+          <pre><code id="qs-code"># Launch the authenticated localhost dashboard (127.0.0.1 only)
+# Open the one-time http://127.0.0.1:4991/?token=... URL printed at startup.
 .\target\bloodtest.exe ui
 
 # Try the UI safely with 100% synthetic demo data (zero real host reads)
@@ -374,8 +374,8 @@
 .\target\bloodtest.exe audit-autoruns
 .\target\bloodtest.exe audit-vulns
 
-# Scan a file or folder and isolate threats in the AEAD vault
-.\target\bloodtest.exe scan suspicious.ps1 --quarantine</code></pre>
+# Quarantine is OFF by default and asks before moving each file
+.\target\bloodtest.exe scan README.md</code></pre>
         </div>
       </div>
     </section>
@@ -385,16 +385,16 @@
         <div class="card prose">
           <span class="sec-num">04 · Private by Design</span>
           <h3>Zero telemetry, zero cloud uploads</h3>
-          <p>BloodTest has <strong>no accounts, no analytics, no ads, and no backend servers</strong>. Scans, URL checks, scam message checks, port lists, hardening posture, and CVE lookups stay strictly on your machine.</p>
-          <p>The dashboard listens exclusively on <code>127.0.0.1</code> with a strict zero-CDN Content Security Policy.</p>
+          <p>BloodTest has <strong>no accounts, no analytics, no ads, and no backend servers</strong>. Scans, URL checks, scam message checks, port lists, hardening posture, and CVE lookups stay on your machine.</p>
+          <p>If you choose to download an optional signed threat-intel feed, that plain HTTPS download reveals your IP address to the feed host (GitHub Releases or Cloudflare) and uploads nothing about your PC.</p>
           <p><a href="/privacy/">Read the full privacy policy →</a></p>
         </div>
         <div class="card prose">
           <span class="sec-num">05 · Open Source &amp; Support</span>
           <h3>MIT License · Community Built</h3>
-          <p>Free for personal and commercial use. Inspect all 26 Blood packages, the WASM Browser Guard extension, and the build pipeline on <a href="https://github.com/499apps/bloodtest" target="_blank" rel="noopener noreferrer">github.com/499apps/bloodtest</a>.</p>
+          <p>Free for personal and commercial use. Inspect the source, roadmap, fault audit, and test suites on <a href="https://github.com/499apps/bloodtest" target="_blank" rel="noopener noreferrer">github.com/499apps/bloodtest</a>.</p>
           <p>Questions or bug reports? Open a <a href="https://github.com/499apps/bloodtest/issues" target="_blank" rel="noopener noreferrer">GitHub Issue</a> or email <a href="mailto:support@499apps.com">support@499apps.com</a>.</p>
-          <div class="status-note"><strong>Honest status:</strong> Blood <code>0.x</code> (including <code>std.crypto</code>) is early pre-alpha and unaudited. Kernel driver scaffolds require WDK compilation and EV/WHQL signing; Tier-1 CLI, daemon, Browser Guard, and local Web UI work out of the box.</div>
+          <div class="status-note"><strong>Honest status:</strong> Blood <code>0.x</code> (including <code>std.crypto</code>) is early pre-alpha and unaudited. BloodTest works <em>beside</em> Microsoft Defender and does not replace it. Kernel driver scaffolds and Browser Guard are experimental and not part of the current checkup promise.</div>
         </div>
       </div>
     </section>

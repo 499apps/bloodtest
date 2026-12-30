@@ -1,5 +1,5 @@
-/// BloodTest root workspace: 26 packages — pure-Blood security engines (`caps: []`),
-/// local Web UI, WASM Browser Guard, kernel ABI generator, feed builder, daemon, and CLI.
+/// BloodTest root workspace: 27 packages — pure-Blood security engines (`caps: []`),
+/// local Web UI, WASM Browser Guard, kernel ABI generator, feed builder, key service, daemon, and CLI.
 Workspace {
     toolchain: "0.0.28"
     members: [
@@ -22,6 +22,7 @@ Workspace {
         "packages/vpn-wireguard",
         "packages/ipc",
         "packages/threat-intel",
+        "packages/key-service",
         "packages/quarantine",
         "packages/webui",
         "packages/wasm-guard",

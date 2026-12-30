@@ -1,0 +1,61 @@
+{
+  "blood_toolchain": "0.0.28",
+  "os": "Microsoft Windows NT 10.0.26300.0",
+  "proofs": [
+    {
+      "command": "node bt-repro-phase0.mjs (commit 4d64dd4)",
+      "name": "before-f1-f3-f4",
+      "path": "evidence/gate-0/before/f1-f3-f4-repro.txt"
+    },
+    {
+      "command": "git ls-files browser-guard/wasm/ + packages/daemon/bt_daemon_tests.blood",
+      "name": "before-f2-f11",
+      "path": "evidence/gate-0/before/f2-f11-evidence.txt"
+    },
+    {
+      "command": "gh api repos/499apps/bloodtest/actions/permissions",
+      "name": "before-f12",
+      "path": "evidence/gate-0/before/f12-actions-permissions.json"
+    },
+    {
+      "command": "blood check && blood lint",
+      "name": "blood-check-lint",
+      "path": "evidence/gate-0/blood-check-lint.txt"
+    },
+    {
+      "command": "blood test --all-reaching",
+      "name": "blood-test",
+      "path": "evidence/gate-0/blood-test.txt"
+    },
+    {
+      "command": "node --test tests/safety-r1.test.mjs",
+      "name": "safety-r1",
+      "path": "evidence/gate-0/safety-r1.txt"
+    },
+    {
+      "command": "node --test tests/security-r2.test.mjs",
+      "name": "security-r2",
+      "path": "evidence/gate-0/security-r2.txt"
+    },
+    {
+      "command": "node --test tests/cve-feed.test.mjs",
+      "name": "cve-feed",
+      "path": "evidence/gate-0/cve-feed.txt"
+    },
+    {
+      "command": "node --test tests/backend.test.mjs",
+      "name": "backend",
+      "path": "evidence/gate-0/backend.txt"
+    },
+    {
+      "command": "node --test tests/ui-ux.test.mjs",
+      "name": "ui-ux",
+      "path": "evidence/gate-0/ui-ux.txt"
+    }
+  ],
+  "base_commit": "4d64dd4076927f48e499a72edf788ee1ebd3ec87",
+  "host_type": "developer-windows-pc (no disposable VM used; no OS settings modified)",
+  "gate": "gate-0",
+  "date_utc": "2026-12-30T22:13:53Z",
+  "branch": "phase0/truth-and-safety"
+}

@@ -45,18 +45,30 @@ function runCli(bin, args, opts = {}) {
   });
 }
 
-async function waitForServer(url, timeoutMs = 8000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const r = await fetch(url);
-      if (r.status === 200) return;
-    } catch {
-      // retry until ready
-    }
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  throw new Error(`Timed out waiting for ${url}`);
+function startUiServer(bin, port, maxReqs = 40) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(bin, ["ui", "--demo", "--port", String(port), "--max-requests", String(maxReqs)], {
+      cwd: ROOT,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    const timer = setTimeout(() => {
+      proc.kill();
+      reject(new Error(`Timed out waiting for BloodTest UI startup token. Output: ${out}`));
+    }, 8000);
+    proc.stdout.on("data", (d) => {
+      out += d.toString("utf8");
+      const m = out.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=([0-9a-f]{64})/i);
+      if (m) {
+        clearTimeout(timer);
+        resolve({ proc, token: m[1] });
+      }
+    });
+    proc.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
 }
 
 function readPngSize(filePath) {
@@ -93,20 +105,21 @@ test("version parity across CLI source, daemon source, Web UI badge, and CLI out
   assert.ok(res.stdout.includes("telemetry=none"));
 });
 
-test("live demo HTTP server: headers, JS syntax, cross-endpoint consistency, zero-PII, and CVE integrity", async () => {
+test("live demo HTTP server: auth, headers, JS syntax, cross-endpoint consistency, zero-PII, and CVE integrity", async () => {
   const bin = findBinary();
   const port = await getFreePort();
   const base = `http://127.0.0.1:${port}`;
-  const proc = spawn(bin, ["ui", "--demo", "--port", String(port), "--max-requests", "40"], {
-    cwd: ROOT,
-    stdio: "ignore",
-  });
+  const { proc, token } = await startUiServer(bin, port, 40);
+  const authHeaders = { Cookie: `bt_session=${token}` };
 
   try {
-    await waitForServer(`${base}/api/health`);
+    // Bootstrap one-time token URL -> 302 cookie redirect
+    const bootResp = await fetch(`${base}/?token=${token}`, { redirect: "manual" });
+    assert.equal(bootResp.status, 302);
+    assert.ok(bootResp.headers.get("set-cookie")?.includes(`bt_session=${token}`));
 
     // HTML + security headers + JS syntax check
-    const htmlResp = await fetch(`${base}/`);
+    const htmlResp = await fetch(`${base}/`, { headers: authHeaders });
     assert.equal(htmlResp.status, 200);
     assert.equal(htmlResp.headers.get("x-content-type-options"), "nosniff");
     assert.equal(htmlResp.headers.get("cache-control"), "no-store");
@@ -132,7 +145,7 @@ test("live demo HTTP server: headers, JS syntax, cross-endpoint consistency, zer
     ];
     const data = {};
     for (const ep of endpoints) {
-      const r = await fetch(`${base}${ep}`);
+      const r = await fetch(`${base}${ep}`, { headers: authHeaders });
       assert.equal(r.status, 200, `${ep} failed`);
       assert.equal(r.headers.get("x-content-type-options"), "nosniff");
       assert.equal(r.headers.get("cache-control"), "no-store");
@@ -204,24 +217,35 @@ test("live demo HTTP server: headers, JS syntax, cross-endpoint consistency, zer
       assert.ok(rec.rule_id && rec.category && rec.severity);
     }
 
-    // Functional endpoints: check-url, check-scam, scan, 404
-    const badUrl = await (await fetch(`${base}/api/check-url?u=${encodeURIComponent("https://phishing.test.invalid/login")}`)).json();
+    // Functional endpoints: check-url, check-scam, POST scan, 404
+    const badUrl = await (await fetch(`${base}/api/check-url?u=${encodeURIComponent("https://phishing.test.invalid/login")}`, { headers: authHeaders })).json();
     assert.ok(["malicious", "suspicious"].includes(badUrl.verdict));
-    const goodUrl = await (await fetch(`${base}/api/check-url?u=${encodeURIComponent("https://example.com")}`)).json();
+    const goodUrl = await (await fetch(`${base}/api/check-url?u=${encodeURIComponent("https://example.com")}`, { headers: authHeaders })).json();
     assert.equal(goodUrl.verdict, "clean");
 
-    const badScam = await (await fetch(`${base}/api/check-scam?m=${encodeURIComponent("URGENT Windows Defender alert call Microsoft Support buy gift card")}`)).json();
+    const badScam = await (await fetch(`${base}/api/check-scam?m=${encodeURIComponent("URGENT Windows Defender alert call Microsoft Support buy gift card")}`, { headers: authHeaders })).json();
     assert.ok(["malicious", "suspicious"].includes(badScam.verdict));
-    const goodScam = await (await fetch(`${base}/api/check-scam?m=${encodeURIComponent("Hey, see you at lunch tomorrow at noon.")}`)).json();
+    const goodScam = await (await fetch(`${base}/api/check-scam?m=${encodeURIComponent("Hey, see you at lunch tomorrow at noon.")}`, { headers: authHeaders })).json();
     assert.equal(goodScam.verdict, "clean");
 
-    const scanMissing = await fetch(`${base}/api/scan`);
+    const scanGet = await fetch(`${base}/api/scan`, { headers: authHeaders });
+    assert.equal(scanGet.status, 405);
+
+    const scanMissing = await fetch(`${base}/api/scan`, {
+      method: "POST",
+      headers: { ...authHeaders, Origin: base, "X-BloodTest-Token": token, "Content-Type": "application/json" },
+      body: "{}",
+    });
     assert.equal(scanMissing.status, 400);
 
-    const scanOk = await (await fetch(`${base}/api/scan?p=README.md`)).json();
+    const scanOk = await (await fetch(`${base}/api/scan`, {
+      method: "POST",
+      headers: { ...authHeaders, Origin: base, "X-BloodTest-Token": token, "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "README.md" }),
+    })).json();
     assert.equal(scanOk.threats, 0);
 
-    const notFound = await fetch(`${base}/api/does-not-exist`);
+    const notFound = await fetch(`${base}/api/does-not-exist`, { headers: authHeaders });
     assert.equal(notFound.status, 404);
   } finally {
     proc.kill();
@@ -254,7 +278,7 @@ test("CLI E2E: help, scan, URL/scam checks, encrypted quarantine round-trip, and
     const eicar = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
     fs.writeFileSync(samplePath, eicar, "utf8");
 
-    const qRes = runCli(bin, ["scan", samplePath, "--quarantine", "--vault", vaultDir, "--json"]);
+    const qRes = runCli(bin, ["scan", samplePath, "--quarantine", "--yes", "--vault", vaultDir, "--json"]);
     assert.equal(qRes.status, 1, qRes.stdout + qRes.stderr);
     const qJson = JSON.parse(qRes.stdout);
     assert.equal(qJson.threats, 1);

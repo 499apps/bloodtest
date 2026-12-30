@@ -1,0 +1,471 @@
+namespace bt_cli
+
+priv const MAX_LOCKFILE_BYTES: u64 = 8388608u64
+priv const MAX_LOCKFILE_WALK_DEPTH: u32 = 8u32
+priv const CMD_TIMEOUT_NS: u64 = 10000000000u64
+
+/// Runs a bounded, read-only child command and returns its captured stdout on exit 0.
+priv fn run_readonly_cmd(program: str, move args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let base = std.sys.command(program)
+    let cmd = std.sys.Command {
+        program: base.program,
+        args: move args,
+        cwd: base.cwd,
+        env: base.env,
+        stdout: base.stdout,
+        stderr: base.stderr,
+        timeout_ns: CMD_TIMEOUT_NS,
+        raw_win_args: base.raw_win_args,
+    }
+    try {
+        let out = std.sys.Process.run(cmd)?
+        Option.Some(out.stdout)
+    } catch {
+        std.sys.IoError { .. } => { Option.None }
+        std.sys.Nonzero { .. } => { Option.None }
+    }
+}
+
+/// Queries a single Windows registry value via read-only `reg.exe query <key> /v <value>`.
+priv fn reg_query_value_text(key_path: str, value_name: str) -> Option<str> needs { std.sys.Process } {
+    let args = Vec.new<str>()
+    args.push("query")
+    args.push(key_path.clone())
+    args.push("/v")
+    args.push(value_name.clone())
+    run_readonly_cmd("reg.exe", move args)
+}
+
+/// Parses a `REG_DWORD` value from `reg.exe query` output (e.g. `0x1` -> `Some(1)`).
+priv fn parse_reg_dword(text: str, value_name: str) -> Option<u64> {
+    let target_lower = std.text.ascii_lower_str(value_name)
+    for line in text.lines() {
+        let trimmed = line.trim()
+        let lower = std.text.ascii_lower_str(trimmed)
+        if !lower.starts_with(target_lower) {
+            continue
+        }
+        let idx_opt: Option<u64> = try {
+            Option.Some(lower.find("0x")?)
+        } catch {
+            std.NotFound => { Option.None }
+        }
+        match idx_opt {
+            Option.Some(idx) => {
+                let hex_part = lower[idx + 2u64..lower.len()].trim()
+                let val: u64 = 0u64
+                let saw = false
+                for i in 0u64..hex_part.len() {
+                    let b = hex_part.byte(i)
+                    let nib: Option<u64> = if b >= 48u8 && b <= 57u8 {
+                        Option.Some((b - 48u8).to_u64())
+                    } else if b >= 97u8 && b <= 102u8 {
+                        Option.Some((b - 87u8).to_u64())
+                    } else {
+                        Option.None
+                    }
+                    match nib {
+                        Option.Some(n) => {
+                            saw = true
+                            val = (val << 4u64) | n
+                        }
+                        Option.None => { break }
+                    }
+                }
+                if saw {
+                    return Option.Some(val)
+                }
+            }
+            Option.None => {}
+        }
+    }
+    Option.None
+}
+
+priv fn reg_dword_eq(key_path: str, value_name: str, expected: u64) -> Option<bool> needs { std.sys.Process } {
+    let Option.Some(txt) = reg_query_value_text(key_path, value_name) else { return Option.None }
+    let Option.Some(v) = parse_reg_dword(txt, value_name) else { return Option.None }
+    Option.Some(v == expected)
+}
+
+priv fn reg_dword_ne(key_path: str, value_name: str, forbidden: u64) -> Option<bool> needs { std.sys.Process } {
+    let Option.Some(txt) = reg_query_value_text(key_path, value_name) else { return Option.None }
+    let Option.Some(v) = parse_reg_dword(txt, value_name) else { return Option.None }
+    Option.Some(v != forbidden)
+}
+
+/// Collects a read-only snapshot of key Windows security posture registry settings.
+priv fn collect_windows_posture() -> bt_hardening.OsPostureSnapshot needs { std.sys.Process } {
+    let fw_priv = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile", "EnableFirewall", 1u64)
+    let fw_pub = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\PublicProfile", "EnableFirewall", 1u64)
+    let uac = reg_dword_eq("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", "EnableLUA", 1u64)
+    let def_raw = reg_dword_eq("HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection", "DisableRealtimeMonitoring", 0u64)
+    let def_reg = match def_raw {
+        Option.Some(v) => Option.Some(v),
+        Option.None => reg_dword_eq("HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Real-Time Protection", "DisableRealtimeMonitoring", 0u64),
+    }
+    let realtime_av = match def_reg {
+        Option.Some(v) => Option.Some(v),
+        Option.None => {
+            let sc_args = Vec.new<str>()
+            sc_args.push("query")
+            sc_args.push("WinDefend")
+            match run_readonly_cmd("sc.exe", move sc_args) {
+                Option.Some(txt) => Option.Some(txt.contains("RUNNING")),
+                Option.None => Option.None<bool>,
+            }
+        }
+    }
+    let smbv1 = match reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", "SMB1", 0u64) {
+        Option.Some(v) => Option.Some(v),
+        Option.None => Option.Some(true),
+    }
+    let rdp_off = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server", "fDenyTSConnections", 1u64)
+    let rdp_nla = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp", "UserAuthentication", 1u64)
+    let wdigest = match reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\WDigest", "UseLogonCredential", 0u64) {
+        Option.Some(v) => Option.Some(v),
+        Option.None => Option.Some(true),
+    }
+    let autorun = reg_dword_ne("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer", "NoDriveTypeAutoRun", 0u64)
+    let llmnr = reg_dword_eq("HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient", "EnableMulticast", 0u64)
+    let ps_log = reg_dword_eq("HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging", "EnableScriptBlockLogging", 1u64)
+    let secboot = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State", "UEFISecureBootEnabled", 1u64)
+
+    bt_hardening.OsPostureSnapshot {
+        firewall_private_on: fw_priv,
+        firewall_public_on: fw_pub,
+        uac_enabled: uac,
+        realtime_av_on: realtime_av,
+        smbv1_disabled: smbv1,
+        rdp_disabled: rdp_off,
+        rdp_nla_required: rdp_nla,
+        wdigest_disabled: wdigest,
+        autorun_disabled: autorun,
+        llmnr_disabled: llmnr,
+        powershell_scriptblock_log: ps_log,
+        secure_boot_on: secboot,
+    }
+}
+
+/// Collects local listening ports via read-only `netstat.exe -ano`.
+priv fn collect_listening_ports() -> Vec<bt_exposure.ListeningPort> needs { std.sys.Process } {
+    let args = Vec.new<str>()
+    args.push("-ano")
+    match run_readonly_cmd("netstat.exe", move args) {
+        Option.Some(txt) => bt_exposure.parse_netstat_windows(txt),
+        Option.None => Vec.new<bt_exposure.ListeningPort>(),
+    }
+}
+
+/// Collects Windows Run/RunOnce/Winlogon persistence entries via read-only `reg.exe query`.
+priv fn collect_windows_autoruns() -> Vec<bt_autoruns.AutostartEntry> needs { std.sys.Process } {
+    let entries = Vec.new<bt_autoruns.AutostartEntry>()
+    let keys = [
+        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run",
+        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+        "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce",
+    ]
+    for k in keys {
+        let args = Vec.new<str>()
+        args.push("query")
+        args.push(k.clone())
+        match run_readonly_cmd("reg.exe", move args) {
+            Option.Some(txt) => {
+                let parsed = bt_autoruns.parse_reg_run_output(k, bt_autoruns.PersistenceKind.RegistryRun, txt)
+                for item in move parsed {
+                    entries.push(move item)
+                }
+            }
+            Option.None => {}
+        }
+    }
+    let wl_key = "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon"
+    let wl_args = Vec.new<str>()
+    wl_args.push("query")
+    wl_args.push(wl_key.clone())
+    match run_readonly_cmd("reg.exe", move wl_args) {
+        Option.Some(txt) => {
+            let parsed = bt_autoruns.parse_reg_run_output(wl_key, bt_autoruns.PersistenceKind.Winlogon, txt)
+            for item in move parsed {
+                if item.name == "Shell" || item.name == "Userinit" {
+                    entries.push(move item)
+                }
+            }
+        }
+        Option.None => {}
+    }
+    let ai_key = "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows"
+    let ai_args = Vec.new<str>()
+    ai_args.push("query")
+    ai_args.push(ai_key.clone())
+    ai_args.push("/v")
+    ai_args.push("AppInit_DLLs")
+    match run_readonly_cmd("reg.exe", move ai_args) {
+        Option.Some(txt) => {
+            let parsed = bt_autoruns.parse_reg_run_output(ai_key, bt_autoruns.PersistenceKind.AppInit, txt)
+            for item in move parsed {
+                entries.push(move item)
+            }
+        }
+        Option.None => {}
+    }
+    let st_args = Vec.new<str>()
+    st_args.push("/query")
+    st_args.push("/fo")
+    st_args.push("csv")
+    st_args.push("/nh")
+    st_args.push("/v")
+    match run_readonly_cmd("schtasks.exe", move st_args) {
+        Option.Some(txt) => {
+            let tasks = bt_autoruns.parse_schtasks_csv(txt)
+            for t in move tasks {
+                entries.push(move t)
+            }
+        }
+        Option.None => {}
+    }
+    entries
+}
+
+/// Extracts `DisplayName` + `DisplayVersion` pairs from recursive `reg.exe query /s` output.
+priv fn parse_uninstall_reg_output(text: str, mut out: Vec<bt_vuln.InstalledItem>) {
+    let cur_name = ""
+    let cur_ver = ""
+    for line in text.lines() {
+        let trimmed = line.trim()
+        if trimmed.starts_with("HKEY_") {
+            if !cur_name.is_empty() && !cur_ver.is_empty() {
+                out.push(bt_vuln.InstalledItem {
+                    name: cur_name.clone(),
+                    version: cur_ver.clone(),
+                    ecosystem: bt_vuln.Ecosystem.WindowsApp,
+                    source: "windows_registry",
+                })
+            }
+            cur_name = ""
+            cur_ver = ""
+            continue
+        }
+        let marker = "    REG_SZ    "
+        let idx_opt: Option<u64> = try {
+            Option.Some(trimmed.find(marker)?)
+        } catch {
+            std.NotFound => { Option.None }
+        }
+        match idx_opt {
+            Option.Some(idx) => {
+                let field = trimmed[0u64..idx].trim()
+                let val = trimmed[idx + marker.len()..trimmed.len()].trim().clone()
+                if field == "DisplayName" {
+                    cur_name = val
+                } else if field == "DisplayVersion" {
+                    cur_ver = val
+                }
+            }
+            Option.None => {}
+        }
+    }
+    if !cur_name.is_empty() && !cur_ver.is_empty() {
+        out.push(bt_vuln.InstalledItem {
+            name: cur_name,
+            version: cur_ver,
+            ecosystem: bt_vuln.Ecosystem.WindowsApp,
+            source: "windows_registry",
+        })
+    }
+}
+
+/// Collects installed Windows desktop applications from HKLM/HKCU Uninstall registry keys.
+priv fn collect_windows_installed_apps() -> Vec<bt_vuln.InstalledItem> needs { std.sys.Process } {
+    let out = Vec.new<bt_vuln.InstalledItem>()
+    let roots = [
+        "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+    ]
+    for r in roots {
+        let args = Vec.new<str>()
+        args.push("query")
+        args.push(r.clone())
+        args.push("/s")
+        match run_readonly_cmd("reg.exe", move args) {
+            Option.Some(txt) => {
+                parse_uninstall_reg_output(txt, mut out)
+            }
+            Option.None => {}
+        }
+    }
+    out
+}
+
+/// Recursively collects dependency lockfiles (`requirements.txt`, `go.mod`, `Cargo.lock`, `package-lock.json`).
+pub fn collect_lockfile_items(dir: str, depth: u32, mut out: Vec<bt_vuln.InstalledItem>) needs { std.sys.Fs } {
+    if depth > MAX_LOCKFILE_WALK_DEPTH {
+        return
+    }
+    let st_opt: Option<std.sys.Stat> = try {
+        Option.Some(std.sys.Fs.lstat(dir)?)
+    } catch {
+        std.sys.IoError { .. } => { Option.None }
+    }
+    let Option.Some(st) = st_opt else { return }
+    match st.kind {
+        std.sys.FileKind.File => {
+            let lower = std.text.ascii_lower_str(dir)
+            let is_req = lower.ends_with("requirements.txt")
+            let is_go = lower.ends_with("go.mod")
+            let is_cargo = lower.ends_with("cargo.lock")
+            let is_npm = lower.ends_with("package-lock.json")
+            if !is_req && !is_go && !is_cargo && !is_npm {
+                return
+            }
+            let data_opt: Option<std.bytes.Bytes> = try {
+                Option.Some(std.sys.Fs.read_regular_bounded_nofollow(dir, MAX_LOCKFILE_BYTES)?)
+            } catch {
+                std.sys.IoError { .. } => { Option.None }
+            }
+            let Option.Some(bytes) = data_opt else { return }
+            let text = std.text.from_utf8_lossy(bytes.view_of())
+            let parsed = if is_req {
+                bt_vuln.parse_requirements_txt(text)
+            } else if is_go {
+                bt_vuln.parse_go_mod(text)
+            } else if is_cargo {
+                bt_vuln.parse_cargo_lock(text)
+            } else {
+                bt_vuln.parse_package_lock_json(text)
+            }
+            for item in move parsed {
+                out.push(move item)
+            }
+        }
+        std.sys.FileKind.Dir => {
+            let entries_opt: Option<Vec<std.sys.DirEntry>> = try {
+                Option.Some(std.sys.Fs.list(dir)?)
+            } catch {
+                std.sys.IoError { .. } => { Option.None }
+            }
+            let Option.Some(entries) = entries_opt else { return }
+            for e in entries {
+                if e.name == "node_modules" || e.name == ".git" || e.name == "target" {
+                    continue
+                }
+                let child = std.path.join(dir, e.name)
+                match e.kind {
+                    std.sys.FileKind.File | std.sys.FileKind.Dir => {
+                        collect_lockfile_items(child, depth + 1u32, mut out)
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn build_health_json(profile: bt_hardening.HardeningProfile, feed_opt: Option<bt_intel.VerifiedBundle>) -> str needs { std.sys.Process, std.sys.Random } {
+    let snap = collect_windows_posture()
+    let hard = bt_hardening.evaluate_posture(snap, profile)
+    let ports = collect_listening_ports()
+    let port_findings = bt_exposure.audit_listening_ports(ports.view_of())
+    let auto_entries = collect_windows_autoruns()
+    let auto_findings = bt_autoruns.audit_autostarts(auto_entries.view_of())
+    let apps = collect_windows_installed_apps()
+    let key = random_or_fallback_key()
+    let vdb = bt_vuln.default_db(key)
+    match feed_opt {
+        Option.Some(vb) => {
+            let dummy_sig = bt_sigs.new_db(key)
+            let dummy_web = bt_web.new_db(key)
+            let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut dummy_web, mut vdb)
+        }
+        Option.None => {}
+    }
+    let vuln_findings = bt_vuln.audit_items(apps.view_of(), vdb)
+    let score = compute_health_score(hard.score, port_findings.len(), auto_findings.len(), vuln_findings.len())
+    "{\"health_score\":${score},\"profile\":\"${bt_hardening.profile_name(profile)}\",\"hardening_score\":${hard.score},\"hardening_grade\":\"${hard.grade}\",\"hardening_failed\":${hard.failed},\"listening_ports\":${ports.len()},\"port_risks\":${port_findings.len()},\"autorun_entries\":${auto_entries.len()},\"autorun_risks\":${auto_findings.len()},\"installed_apps\":${apps.len()},\"vulnerabilities\":${vuln_findings.len()}}\n"
+}
+
+priv fn build_adw_json() -> str needs { std.sys.Fs, std.sys.Process } {
+    let hosts_opt: Option<str> = try {
+        Option.Some(std.sys.Fs.read_text("C:\\Windows\\System32\\drivers\\etc\\hosts")?)
+    } catch {
+        std.sys.IoError { .. } => Option.None
+        std.Malformed { .. } => Option.None
+    }
+    let findings = match hosts_opt {
+        Option.Some(hosts_txt) => bt_adw.audit_hosts_file(hosts_txt),
+        Option.None => Vec.new<bt_adw.AdwFinding>(),
+    }
+    let proxy_on = reg_dword_eq("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "ProxyEnable", 1u64) ?? false
+    if proxy_on {
+        let psrv = reg_query_value_text("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "ProxyServer") ?? ""
+        for pf in move bt_adw.audit_proxy_config(true, psrv) {
+            findings.push(move pf)
+        }
+    }
+    let apps = collect_windows_installed_apps()
+    let app_names = Vec.with_capacity<str>(apps.len())
+    for a in apps {
+        app_names.push(a.name.clone())
+    }
+    for pup in move bt_adw.audit_pup_names(app_names.view_of()) {
+        findings.push(move pup)
+    }
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"findings\":[")
+    for i in 0u64..findings.len() {
+        if i > 0u64 { out.push_str(",") }
+        let f = findings[i]
+        out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"category\":\"${bt_core.category_name(f.category)}\",\"location\":\"${json_escape(f.location)}\",\"name\":\"${json_escape(f.name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\",\"fix\":\"${json_escape(f.fix_hint)}\"}")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? "{}"
+}
+
+priv fn build_rootkit_json() -> str needs { std.sys.Process } {
+    let args_r = Vec.new<str>()
+    args_r.push("query")
+    args_r.push("HKLM\\SYSTEM\\CurrentControlSet\\Services")
+    args_r.push("/s")
+    args_r.push("/v")
+    args_r.push("ImagePath")
+    let raw_txt = run_readonly_cmd("reg.exe", move args_r) ?? ""
+    let driver_paths = Vec.new<str>()
+    for line in raw_txt.lines() {
+        let l = line.trim()
+        if l.contains(".sys") {
+            let pos_opt: Option<u64> = try {
+                Option.Some(l.find("REG_EXPAND_SZ")?)
+            } catch {
+                std.NotFound => try {
+                    Option.Some(l.find("REG_SZ")?)
+                } catch {
+                    std.NotFound => Option.None
+                }
+            }
+            match pos_opt {
+                Option.Some(idx) => driver_paths.push(l[idx..l.len()].trim().clone()),
+                Option.None => {}
+            }
+        }
+    }
+    let findings = bt_rootkit.audit_driver_paths(driver_paths.view_of())
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"drivers_checked\":${driver_paths.len()},\"findings\":[")
+    for i in 0u64..findings.len() {
+        if i > 0u64 { out.push_str(",") }
+        let f = findings[i]
+        out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"target\":\"${json_escape(f.target)}\",\"reason\":\"${json_escape(f.reason)}\"}")
+    }
+    out.push_str("],\"drivers\":[")
+    for i in 0u64..driver_paths.len() {
+        if i > 0u64 { out.push_str(",") }
+        out.push_str("\"")
+        out.push_str(json_escape(driver_paths[i]))
+        out.push_str("\"")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? "{}"
+}
