@@ -70,3 +70,33 @@ test "fuzz parse_semver and lockfile parsers" (seed: u64, mut random: std.Tape) 
     let c = parse_cargo_lock(s)
     assert c.len() <= 96u64
 }
+
+test "default_db advisory integrity and CVE-2024-11477 is not marked CISA KEV" {
+    let db = default_db(test_key())
+    let items = Vec.new<InstalledItem>()
+    items.push(InstalledItem { name: "chrome", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "firefox", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "7-zip", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "winrar", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "vlc", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "adobe-acrobat", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "openssl", version: "0.0.1", ecosystem: Ecosystem.System, source: "test" })
+    items.push(InstalledItem { name: "express", version: "0.0.1", ecosystem: Ecosystem.Npm, source: "test" })
+    items.push(InstalledItem { name: "cryptography", version: "0.0.1", ecosystem: Ecosystem.PyPi, source: "test" })
+    items.push(InstalledItem { name: "h2", version: "0.0.1", ecosystem: Ecosystem.Cargo, source: "test" })
+
+    let findings = audit_items(items.view_of(), db)
+    assert findings.len() == 10u64
+    let saw_7zip = false
+    for f in findings {
+        assert f.cve_id.starts_with("CVE-")
+        assert f.cvss_x10 >= 1u32 && f.cvss_x10 <= 100u32
+        assert !f.summary.is_empty()
+        assert !f.fix_hint.is_empty()
+        if f.cve_id == "CVE-2024-11477" {
+            assert !f.cisa_kev
+            saw_7zip = true
+        }
+    }
+    assert saw_7zip
+}

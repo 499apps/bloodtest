@@ -43,4 +43,59 @@ test "http_response includes security headers and dashboard_html has zero extern
     assert !html.contains("aria-modal")
     assert !html.contains("cdn.")
     assert !html.contains("googleapis")
+    assert !html.contains("malwarebytes")
+    assert !html.contains("adwcleaner")
+    assert !html.contains("vela")
+
+    // Verify all 8 tab sections and 4 clickable KPI cards
+    assert html.contains("id=\"tab-dash\"")
+    assert html.contains("id=\"tab-hard\"")
+    assert html.contains("id=\"tab-ports\"")
+    assert html.contains("id=\"tab-auto\"")
+    assert html.contains("id=\"tab-vulns\"")
+    assert html.contains("id=\"tab-scan\"")
+    assert html.contains("id=\"tab-adw\"")
+    assert html.contains("id=\"tab-vault\"")
+    assert html.contains("id=\"kc-hard\"")
+    assert html.contains("id=\"kc-ports\"")
+    assert html.contains("id=\"kc-auto\"")
+    assert html.contains("id=\"kc-vulns\"")
+
+    // Verify Modern Web Guidance fallbacks and sorting primitives
+    assert html.contains("closedBy")
+    assert html.contains("returnValue")
+    assert html.contains("moveBefore")
+    assert html.contains("Intl.Collator")
+}
+
+test "parse_http_request rejects oversized and malformed lines and handles LF-only" {
+    assert parse_http_request("GET not-a-path HTTP/1.1\r\n").is_none()
+    assert parse_http_request("GET /ok HTTP/1.1\nHost: 127.0.0.1\n\n") is .Some(_)
+    let empty_q = parse_http_request("GET /api/health HTTP/1.1\r\n\r\n")
+    assert empty_q is .Some(_)
+    let Option.Some(r) = empty_q else { return }
+    assert r.path == "/api/health"
+    assert r.query.is_empty()
+
+    let big = std.bytes.Bytes.with_capacity(16400u64)
+    big.push_str("GET /")
+    for _i in 0u64..16390u64 {
+        big.push_byte(97u8)
+    }
+    big.push_str(" HTTP/1.1")
+    assert parse_http_request(big.to_str() ?? "").is_none()
+}
+
+test "url_decode and query_param handle plus, percent-encoding, and malformed escapes" {
+    assert url_decode("hello+world") == "hello world"
+    assert url_decode("https%3A%2F%2Fexample.com%2Fa%20b") == "https://example.com/a b"
+    assert url_decode("bad%ZZesc") == "bad%ZZesc"
+    assert url_decode("trailing%") == "trailing%"
+    assert url_decode("") == ""
+
+    assert query_param("a=1&msg=hello+world&empty=", "msg") == Option.Some("hello world")
+    assert query_param("a=1&msg=hello+world&empty=", "empty") == Option.Some("")
+    assert query_param("", "a").is_none()
+    assert query_param("a=1", "").is_none()
+    assert query_param("flagonly", "flagonly").is_none()
 }

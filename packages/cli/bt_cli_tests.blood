@@ -73,3 +73,152 @@ test "collect_lockfile_items parses requirements.txt and Cargo.lock via MemFs" {
         assert findings.len() == 2u64
     }
 }
+
+test "json_escape escapes quotes, backslashes, whitespace, and control chars" {
+    assert json_escape("a\"b\\c\nd\re\tf") == "a\\\"b\\\\c\\nd\\re\\tf"
+    let ctrl = std.bytes.Bytes.with_capacity(4u64)
+    ctrl.push_byte(1u8)
+    ctrl.push_byte(12u8)
+    ctrl.push_byte(120u8)
+    assert json_escape(ctrl.to_str() ?? "") == "??x"
+    assert json_escape("") == ""
+}
+
+test "compute_health_score penalizes risks and saturates at zero" {
+    assert compute_health_score(100u32, 0u64, 0u64, 0u64) == 100u32
+    assert compute_health_score(92u32, 1u64, 1u64, 1u64) == 62u32
+    assert compute_health_score(50u32, 10u64, 10u64, 10u64) == 0u32
+    assert compute_health_score(100u32, 100u64, 100u64, 100u64) == 0u32
+}
+
+test "formatters emit additive full-inventory JSON and readable text" {
+    let ports = Vec.new<bt_exposure.ListeningPort>()
+    ports.push(bt_exposure.ListeningPort { proto: "tcp", bind_addr: "0.0.0.0", port: 445u16, pid: 4u32, scope: bt_exposure.BindScope.AllInterfaces })
+    ports.push(bt_exposure.ListeningPort { proto: "tcp", bind_addr: "127.0.0.1", port: 4991u16, pid: 100u32, scope: bt_exposure.BindScope.Loopback })
+    let p_findings = bt_exposure.audit_listening_ports(ports.view_of())
+    let p_json = format_ports_output(ports.view_of(), p_findings.view_of(), true)
+    assert p_json.contains("\"listening_ports\":2")
+    assert p_json.contains("\"ports\":[")
+    assert p_json.contains("\"risky\":true")
+    assert p_json.contains("\"risky\":false")
+    assert format_ports_output(ports.view_of(), p_findings.view_of(), false).contains("Open Port & LAN Exposure Audit")
+
+    let snap = bt_hardening.OsPostureSnapshot {
+        firewall_private_on: Option.Some(true),
+        firewall_public_on: Option.Some(true),
+        uac_enabled: Option.Some(true),
+        realtime_av_on: Option.Some(false),
+        smbv1_disabled: Option.Some(true),
+        rdp_disabled: Option.Some(true),
+        rdp_nla_required: Option.Some(true),
+        wdigest_disabled: Option.Some(true),
+        autorun_disabled: Option.Some(true),
+        llmnr_disabled: Option.Some(true),
+        powershell_scriptblock_log: Option.Some(true),
+        secure_boot_on: Option.Some(true),
+    }
+    let rep = bt_hardening.evaluate_posture(snap, bt_hardening.HardeningProfile.HomeSafe)
+    let h_json = format_hardening_output(rep, true)
+    assert h_json.contains("\"severity\":")
+    assert h_json.contains("\"explanation\":")
+    assert h_json.contains("\"status\":\"fail\"")
+
+    let entries = Vec.new<bt_autoruns.AutostartEntry>()
+    entries.push(bt_autoruns.AutostartEntry {
+        kind: bt_autoruns.PersistenceKind.RegistryRun,
+        location: "HKCU\\Run",
+        name: "SuspiciousTask",
+        command: "powershell.exe -File C:\\Users\\demo\\AppData\\Local\\Temp\\x.ps1",
+        signed_publisher: Option.None,
+    })
+    let a_findings = bt_autoruns.audit_autostarts(entries.view_of())
+    let a_json = format_autoruns_output(entries.view_of(), a_findings.view_of(), true)
+    assert a_json.contains("\"entries_scanned\":1")
+    assert a_json.contains("\"entries\":[")
+    assert a_json.contains("\"recommendation\":")
+    assert a_json.contains("\"flagged\":true")
+
+    let items = Vec.new<bt_vuln.InstalledItem>()
+    items.push(bt_vuln.InstalledItem { name: "7-Zip", version: "23.01", ecosystem: bt_vuln.Ecosystem.WindowsApp, source: "test" })
+    let vdb = bt_vuln.default_db(test_key())
+    let v_findings = bt_vuln.audit_items(items.view_of(), vdb)
+    let v_json = format_vulns_output(items.view_of(), v_findings.view_of(), true)
+    assert v_json.contains("\"items_scanned\":1")
+    assert v_json.contains("\"items\":[")
+    assert v_json.contains("\"cvss_x10\":")
+    assert v_json.contains("\"summary\":")
+    assert v_json.contains("\"vulnerable\":true")
+}
+
+test "route_demo_api serves all 8 consistent zero-PII routes with CVE-2025-0411" {
+    let routes = [
+        "/api/health",
+        "/api/hardening",
+        "/api/ports",
+        "/api/autoruns",
+        "/api/vulns",
+        "/api/adw",
+        "/api/rootkit",
+        "/api/quarantine",
+    ]
+    for r in routes {
+        let resp_opt = route_demo_api(r)
+        assert resp_opt is .Some(_)
+        let Option.Some(resp_bytes) = resp_opt else { return }
+        let resp = std.text.from_utf8_lossy(resp_bytes.view_of())
+        assert resp.starts_with("HTTP/1.1 200 OK\r\n")
+        assert resp.contains("Content-Type: application/json")
+    }
+    assert route_demo_api("/api/unknown").is_none()
+
+    let Option.Some(h_bytes) = route_demo_api("/api/health") else { return }
+    let h = std.text.from_utf8_lossy(h_bytes.view_of())
+    assert h.contains("\"installed_apps\":9")
+    assert h.contains("\"autorun_entries\":6")
+    assert h.contains("\"listening_ports\":14")
+
+    let Option.Some(v_bytes) = route_demo_api("/api/vulns") else { return }
+    let v = std.text.from_utf8_lossy(v_bytes.view_of())
+    assert v.contains("\"items_scanned\":9")
+    assert v.contains("\"cve\":\"CVE-2025-0411\"")
+    assert v.contains("\"fixed\":\"24.09\"")
+    assert v.contains("\"kev\":true")
+    assert v.contains("\"cvss_x10\":70")
+    assert !v.contains("CVE-2024-11477")
+
+    let Option.Some(a_bytes) = route_demo_api("/api/autoruns") else { return }
+    assert std.text.from_utf8_lossy(a_bytes.view_of()).contains("\"entries_scanned\":6")
+
+    let Option.Some(rk_bytes) = route_demo_api("/api/rootkit") else { return }
+    assert std.text.from_utf8_lossy(rk_bytes.view_of()).contains("\"drivers_checked\":6")
+}
+
+test "route_ui_request handles HTML, URL, scam, scan, missing params, and 404" {
+    provide { std.sys.Host } {
+        let root_resp = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/", query: "" }, "vault", true).view_of())
+        assert root_resp.starts_with("HTTP/1.1 200 OK\r\n")
+        assert root_resp.contains("Content-Security-Policy:")
+        assert root_resp.contains("BloodTest")
+
+        let url_bad = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/check-url", query: "u=https%3A%2F%2Fphishing.test.invalid%2Flogin" }, "vault", true).view_of())
+        assert url_bad.starts_with("HTTP/1.1 200 OK\r\n")
+        assert url_bad.contains("malicious") || url_bad.contains("suspicious")
+
+        let url_ok = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/check-url", query: "u=https%3A%2F%2Fexample.com" }, "vault", true).view_of())
+        assert url_ok.contains("\"verdict\":\"clean\"")
+
+        let scam_bad = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/check-scam", query: "m=URGENT+Windows+Defender+alert+call+Microsoft+Support+gift+card" }, "vault", true).view_of())
+        assert scam_bad.starts_with("HTTP/1.1 200 OK\r\n")
+        assert scam_bad.contains("suspicious") || scam_bad.contains("malicious")
+
+        let scan_missing = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/scan", query: "" }, "vault", true).view_of())
+        assert scan_missing.starts_with("HTTP/1.1 400 Bad Request\r\n")
+
+        let scan_ok = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/scan", query: "p=README.md" }, "vault", true).view_of())
+        assert scan_ok.starts_with("HTTP/1.1 200 OK\r\n")
+        assert scan_ok.contains("\"threats\":0")
+
+        let nf = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/does-not-exist", query: "" }, "vault", true).view_of())
+        assert nf.starts_with("HTTP/1.1 404 Not Found\r\n")
+    }
+}

@@ -57,8 +57,15 @@ jobs:
           pwsh -NoProfile -ExecutionPolicy Bypass -File $tmp -Version $env:BLOOD_VERSION -NoPathUpdate -SkipDoctor
           "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Verify toolchain
-        run: blood --version
+        run: |
+          blood --version
+          node --version
 
       - name: Load, check, lint, test, and build (Linux / macOS)
         if: runner.os != 'Windows'
@@ -72,6 +79,8 @@ jobs:
           blood build bt_cli.main -o target/bloodtest
           blood build bt_daemon.main -o target/bloodtest-daemon
           blood build bt_feedbuild.main -o target/bloodtest-feedbuild
+          BLOODTEST_BIN=target/bloodtest node --test tests/backend.test.mjs
+          BLOODTEST_BIN=target/bloodtest node --test tests/ui-ux.test.mjs
 
       - name: Load, check, lint, test, and build (Windows)
         if: runner.os == 'Windows'
@@ -91,3 +100,6 @@ jobs:
           Copy-Item -Force $c target\bloodtest.exe
           Copy-Item -Force $d target\bloodtest-daemon.exe
           Copy-Item -Force $f target\bloodtest-feedbuild.exe
+          $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
+          node --test tests/backend.test.mjs
+          node --test tests/ui-ux.test.mjs
