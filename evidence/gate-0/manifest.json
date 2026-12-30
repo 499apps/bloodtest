@@ -51,6 +51,16 @@
       "command": "node --test tests/ui-ux.test.mjs",
       "name": "ui-ux",
       "path": "evidence/gate-0/ui-ux.txt"
+    },
+    {
+      "command": "Cloudflare Workers Static Assets deploy + HTTPS live checks on bloodtest.499apps.com",
+      "name": "website-deploy",
+      "path": "evidence/gate-0/website-deploy.txt"
+    },
+    {
+      "command": "gh api repos/499apps/bloodtest/branches/main/protection",
+      "name": "main-protection",
+      "path": "evidence/gate-0/main-protection.json"
     }
   ],
   "base_commit": "4d64dd4076927f48e499a72edf788ee1ebd3ec87",

@@ -1,0 +1,17 @@
+PASS GET / status — HTTP 200
+PASS GET / headline
+PASS GET / beside Defender
+PASS GET / no legacy trademark
+PASS GET / no overclaims
+PASS GET / CSP header — default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'
+PASS GET / nosniff
+PASS GET /privacy/ status — HTTP 200
+PASS GET /privacy/ IP disclosure
+PASS GET /privacy/ no legacy trademark
+PASS GET /screenshots/01-dashboard.png status — HTTP 200
+PASS GET /screenshots/01-dashboard.png content-type — image/png
+PASS GET /screenshots/01-dashboard.png bytes — 164852 bytes
+PASS GET /does-not-exist-check 404 — HTTP 404
+deployed_worker=bloodtest-site
+worker_etag=2d8f7032f4a52160d99b44685734bf0be853d5bb54216eb68387d0fb2271d6c0
+modified_on=2026-12-30T22:24:57.952245Z
