@@ -61,6 +61,11 @@
       "command": "gh api repos/499apps/bloodtest/branches/main/protection",
       "name": "main-protection",
       "path": "evidence/gate-0/main-protection.json"
+    },
+    {
+      "command": "gh run view 52863399116 -R 499apps/bloodtest (ubuntu-latest, macos-15, windows-latest)",
+      "name": "ci-3os-green",
+      "path": "evidence/gate-0/ci-run.txt"
     }
   ],
   "base_commit": "4d64dd4076927f48e499a72edf788ee1ebd3ec87",
