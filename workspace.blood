@@ -1,4 +1,4 @@
-/// BloodTest root workspace: pure-Blood security engines (`caps: []`) plus CLI entry.
+/// BloodTest root workspace: pure-Blood security engines (`caps: []`) plus CLI and daemon entries.
 Workspace {
     toolchain: "0.0.28"
     members: [
@@ -11,8 +11,18 @@ Workspace {
         "packages/engine-exposure",
         "packages/engine-hardening",
         "packages/engine-autoruns",
+        "packages/engine-adwcleaner",
+        "packages/engine-ransomware",
+        "packages/engine-exploit",
+        "packages/engine-bruteforce",
+        "packages/engine-rootkit",
+        "packages/policy",
+        "packages/engine-scam",
+        "packages/vpn-wireguard",
+        "packages/ipc",
         "packages/threat-intel",
         "packages/quarantine",
+        "packages/daemon",
         "packages/cli",
     ]
 }

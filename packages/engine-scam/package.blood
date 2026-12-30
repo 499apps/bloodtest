@@ -1,0 +1,10 @@
+/// Pure-Blood offline Scam Guard & privacy-preserving k-anonymity breach helpers.
+/// Zero capabilities (`caps: []`); never sends raw emails or passwords anywhere.
+Package {
+    name: "bt_scam"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "bt_core" }
+    ]
+}

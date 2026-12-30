@@ -1,0 +1,39 @@
+namespace bt_rootkit
+
+priv fn test_key() -> std.crypto.SipKey {
+    std.crypto.SipKey.from_bytes([
+        0x71u8, 0x72u8, 0x73u8, 0x74u8, 0x75u8, 0x76u8, 0x77u8, 0x78u8,
+        0x81u8, 0x82u8, 0x83u8, 0x84u8, 0x85u8, 0x86u8, 0x87u8, 0x88u8,
+    ])
+}
+
+test "rootkit cross-view file, PID, driver, and ADS checks" {
+    let raw = Vec.new<str>()
+    raw.push("C:\\Windows\\System32\\kernel32.dll")
+    raw.push("C:\\Windows\\System32\\hidden.sys")
+    let api = Vec.new<str>()
+    api.push("C:\\Windows\\System32\\kernel32.dll")
+    let file_hits = diff_file_views(raw.view_of(), api.view_of(), test_key())
+    assert file_hits.len() == 1u64
+    assert file_hits[0u64].rule_id == "ROOTKIT-HIDDEN-FILE"
+
+    let hp = [4u32, 100u32, 9999u32]
+    let ap = [4u32, 100u32]
+    let pid_hits = diff_process_views(hp, ap)
+    assert pid_hits.len() == 1u64
+    assert pid_hits[0u64].rule_id == "ROOTKIT-HIDDEN-PID"
+
+    let drv = Vec.new<str>()
+    drv.push("C:\\Windows\\System32\\drivers\\ntfs.sys")
+    drv.push("C:\\Users\\bob\\AppData\\Local\\Temp\\rk.sys")
+    let drv_hits = audit_driver_paths(drv.view_of())
+    assert drv_hits.len() == 1u64
+    assert drv_hits[0u64].rule_id == "ROOTKIT-SUSPICIOUS-DRIVER"
+
+    let ads = Vec.new<str>()
+    ads.push("readme.txt:Zone.Identifier")
+    ads.push("readme.txt:dropper.exe")
+    let ads_hits = audit_ads_streams(ads.view_of())
+    assert ads_hits.len() == 1u64
+    assert ads_hits[0u64].rule_id == "ROOTKIT-ADS-PAYLOAD"
+}

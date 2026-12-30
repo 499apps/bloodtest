@@ -1,0 +1,113 @@
+namespace bt_scam
+
+/// Analyzes suspicious emails, SMS, web popups, or chat messages offline for scam patterns.
+pub fn analyze_message(text: str) -> bt_core.ScanResult {
+    let lower = std.text.ascii_lower_str(text)
+    let hits = Vec.new<bt_core.Detection>()
+
+    let tech_support = (lower.contains("microsoft support") || lower.contains("windows defender") || lower.contains("apple support"))
+        && (lower.contains("infected") || lower.contains("virus") || lower.contains("call") || lower.contains("anydesk") || lower.contains("teamviewer"))
+    if tech_support {
+        hits.push(bt_core.Detection {
+            rule_id: "SCAM-TECH-SUPPORT",
+            name: "Scam.TechSupportImpersonation",
+            category: bt_core.ThreatCategory.Scam,
+            severity: bt_core.Severity.High,
+            score: 85u32,
+            reason: "Impersonates tech support with virus urgency or remote-access tool request",
+        })
+    }
+
+    let remote_access_urgent = (lower.contains("anydesk") || lower.contains("teamviewer") || lower.contains("ultraviewer"))
+        && (lower.contains("urgent") || lower.contains("immediately") || lower.contains("suspended") || lower.contains("refund"))
+    if remote_access_urgent {
+        hits.push(bt_core.Detection {
+            rule_id: "SCAM-REMOTE-ACCESS",
+            name: "Scam.RemoteAccessCoercion",
+            category: bt_core.ThreatCategory.Scam,
+            severity: bt_core.Severity.High,
+            score: 80u32,
+            reason: "Urges installing remote-access software under threat or refund pretext",
+        })
+    }
+
+    let otp_theft = (lower.contains("do not share this code") || lower.contains("verification code") || lower.contains("one-time passcode"))
+        && (lower.contains("send me") || lower.contains("reply with") || lower.contains("read back"))
+    if otp_theft {
+        hits.push(bt_core.Detection {
+            rule_id: "SCAM-OTP-PHISH",
+            name: "Scam.OtpTheftAttempt",
+            category: bt_core.ThreatCategory.Phishing,
+            severity: bt_core.Severity.Critical,
+            score: 95u32,
+            reason: "Requests sharing a one-time security code (account takeover risk)",
+        })
+    }
+
+    let crypto_scam = lower.contains("seed phrase")
+        || lower.contains("12-word")
+        || lower.contains("24-word")
+        || (lower.contains("send btc") && lower.contains("double"))
+    if crypto_scam {
+        hits.push(bt_core.Detection {
+            rule_id: "SCAM-CRYPTO-DRAIN",
+            name: "Scam.CryptoSeedOrDoubler",
+            category: bt_core.ThreatCategory.Scam,
+            severity: bt_core.Severity.Critical,
+            score: 95u32,
+            reason: "Requests wallet seed phrase or promotes a cryptocurrency doubler scam",
+        })
+    }
+
+    let giftcard_coercion = (lower.contains("gift card") || lower.contains("wire transfer"))
+        && (lower.contains("urgent") || lower.contains("arrest") || lower.contains("suspended") || lower.contains("invoice"))
+    if giftcard_coercion {
+        hits.push(bt_core.Detection {
+            rule_id: "SCAM-PAYMENT-COERCE",
+            name: "Scam.GiftCardOrWireCoercion",
+            category: bt_core.ThreatCategory.Scam,
+            severity: bt_core.Severity.High,
+            score: 80u32,
+            reason: "Urgent demand for irreversible gift card or wire payment",
+        })
+    }
+
+    bt_core.aggregate_result("message", move hits, false)
+}
+
+/// Computes uppercase SHA-1 k-anonymity split `(prefix_5, suffix_35)` for opt-in HIBP checks.
+/// Only the 5-char prefix is ever sent over the network; the full secret never leaves the PC.
+pub fn k_anon_sha1_prefix(secret: str) -> (str, str) {
+    let bytes = std.bytes.of_str(secret)
+    let digest = std.crypto.sha1(bytes.view_of())
+    let hex_up = std.enc.hex_str_in(digest, std.enc.Case.Upper)
+    let prefix = hex_up[0u64..5u64].clone()
+    let suffix = hex_up[5u64..hex_up.len()].clone()
+    (prefix, suffix)
+}
+
+/// Matches a 35-char uppercase SHA-1 suffix against an HIBP `/range/<prefix>` response body.
+pub fn match_hibp_range_response(suffix_upper: str, response_body: str) -> Option<u64> {
+    let target = suffix_upper.trim()
+    for line in response_body.lines() {
+        let trimmed = line.trim()
+        let col_opt: Option<u64> = try {
+            Option.Some(trimmed.find(":")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(idx) = col_opt else { continue }
+        let sfx = trimmed[0u64..idx].trim()
+        if sfx == target {
+            let cnt_str = trimmed[idx + 1u64..trimmed.len()].trim()
+            let cnt = try {
+                std.num.parse_u64(cnt_str)?
+            } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow => 0u64
+            }
+            return Option.Some(cnt)
+        }
+    }
+    Option.None
+}

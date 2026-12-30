@@ -1,0 +1,183 @@
+namespace bt_adw
+
+/// Finding produced by AdwCleaner-style adware, hijacker, PUP, or network-repair audits.
+pub struct AdwFinding {
+    pub rule_id: str,
+    pub category: bt_core.ThreatCategory,
+    pub severity: bt_core.Severity,
+    pub location: str,
+    pub name: str,
+    pub reason: str,
+    pub fix_hint: str,
+}
+
+priv fn split_ws(line: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let start: u64 = 0u64
+    let in_tok = false
+    for i in 0u64..line.len() {
+        let b = line.byte(i)
+        let ws = b == 32u8 || b == 9u8 || b == 13u8
+        if ws {
+            if in_tok {
+                out.push(line[start..i].clone())
+                in_tok = false
+            }
+        } else if !in_tok {
+            start = i
+            in_tok = true
+        }
+    }
+    if in_tok {
+        out.push(line[start..line.len()].clone())
+    }
+    out
+}
+
+priv fn is_protected_hosts_domain(host_lower: str) -> bool {
+    let guarded = [
+        "malwarebytes",
+        "windowsupdate",
+        "microsoft.com",
+        "virustotal",
+        "kaspersky",
+        "bitdefender",
+        "defender",
+        "github.com",
+        "paypal",
+        "chase.com",
+        "google.com",
+        "cloudflare.com",
+    ]
+    for g in guarded {
+        if host_lower.contains(g) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_hosts_line_hijacked(line: str) -> Option<(str, str)> {
+    let trimmed = line.trim()
+    if trimmed.is_empty() || trimmed.starts_with("#") {
+        return Option.None
+    }
+    // Strip inline comment before tokenizing.
+    let hash_opt: Option<u64> = try {
+        Option.Some(trimmed.find("#")?)
+    } catch {
+        std.NotFound => Option.None
+    }
+    let clean = match hash_opt {
+        Option.Some(idx) => trimmed[0u64..idx].trim(),
+        Option.None => trimmed,
+    }
+    let toks = split_ws(clean)
+    if toks.len() < 2u64 {
+        return Option.None
+    }
+    let ip = toks[0u64]
+    for i in 1u64..toks.len() {
+        let host_lower = std.text.ascii_lower_str(toks[i])
+        if host_lower == "localhost" || host_lower == "localhost.localdomain" {
+            continue
+        }
+        if is_protected_hosts_domain(host_lower) {
+            return Option.Some((ip.clone(), host_lower))
+        }
+    }
+    Option.None
+}
+
+/// Audits a HOSTS file for hijacked security, OS-update, or banking domains.
+pub fn audit_hosts_file(hosts_text: str) -> Vec<AdwFinding> {
+    let findings = Vec.new<AdwFinding>()
+    for line in hosts_text.lines() {
+        match is_hosts_line_hijacked(line) {
+            Option.Some((ip, host)) => {
+                findings.push(AdwFinding {
+                    rule_id: "ADW-HOSTS-HIJACK",
+                    category: bt_core.ThreatCategory.Pum,
+                    severity: bt_core.Severity.High,
+                    location: "HOSTS",
+                    name: host,
+                    reason: "HOSTS file redirects protected domain to ${ip}",
+                    fix_hint: "Remove the hijacked entry from C:\\Windows\\System32\\drivers\\etc\\hosts",
+                })
+            }
+            Option.None => {}
+        }
+    }
+    findings
+}
+
+/// Removes hijacked security/update/banking lines while preserving comments and valid entries.
+pub fn clean_hosts_file(hosts_text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(hosts_text.len())
+    for line in hosts_text.lines() {
+        if is_hosts_line_hijacked(line).is_some() {
+            continue
+        }
+        out.push_str(line)
+        out.push_byte(10u8)
+    }
+    out.to_str() ?? ""
+}
+
+/// Audits Windows/system proxy configuration for suspicious hijack redirection.
+pub fn audit_proxy_config(proxy_enable: bool, proxy_server: str) -> Vec<AdwFinding> {
+    let findings = Vec.new<AdwFinding>()
+    if !proxy_enable {
+        return findings
+    }
+    let srv = proxy_server.trim()
+    if srv.is_empty() {
+        return findings
+    }
+    findings.push(AdwFinding {
+        rule_id: "ADW-PROXY-ENABLED",
+        category: bt_core.ThreatCategory.Pum,
+        severity: bt_core.Severity.Medium,
+        location: "SystemProxy",
+        name: srv.clone(),
+        reason: "System-wide HTTP/SOCKS proxy is enabled; verify this is intentional (not malware interception)",
+        fix_hint: "Settings -> Network & internet -> Proxy -> Use a proxy server -> Off if unexpected",
+    })
+    findings
+}
+
+/// Scans installed application names for known adware, browser hijackers, and PUPs.
+pub fn audit_pup_names(installed_names: [str]) -> Vec<AdwFinding> {
+    let sigs = [
+        "ask toolbar",
+        "conduit",
+        "mysearchdial",
+        "babylon toolbar",
+        "sweetim",
+        "pc optimizer pro",
+        "driver updater pro",
+        "delta search",
+        "mindspark",
+        "incredibar",
+        "mywebsearch",
+    ]
+    let findings = Vec.new<AdwFinding>()
+    for name in installed_names {
+        let lower = std.text.ascii_lower_str(name)
+        for sig in sigs {
+            if lower.contains(sig) {
+                findings.push(AdwFinding {
+                    rule_id: "ADW-PUP-APP",
+                    category: bt_core.ThreatCategory.Pup,
+                    severity: bt_core.Severity.Medium,
+                    location: "InstalledApps",
+                    name: name.clone(),
+                    reason: "Matches known adware/toolbar/PUP software pattern '${sig}'",
+                    fix_hint: "Uninstall '${name}' from Apps -> Installed apps and reset browser defaults",
+                })
+                break
+            }
+        }
+    }
+    findings
+}

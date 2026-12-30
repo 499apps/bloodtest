@@ -1,0 +1,143 @@
+namespace bt_vpn
+
+/// Parsed subset of a WireGuard `.conf` tunnel configuration.
+pub struct WgConfig {
+    pub address: str,
+    pub dns: str,
+    pub has_private_key: bool,
+    pub peer_public_key: str,
+    pub endpoint: str,
+    pub allowed_ips: str,
+    pub persistent_keepalive: u32,
+}
+
+/// Security/leak-protection finding for a WireGuard tunnel configuration.
+pub struct VpnAuditFinding {
+    pub rule_id: str,
+    pub severity: bt_core.Severity,
+    pub reason: str,
+    pub fix_hint: str,
+}
+
+/// Parses a standard WireGuard `.conf` file without logging or returning private keys.
+pub fn parse_wireguard_conf(text: str) -> WgConfig {
+    let address = ""
+    let dns = ""
+    let has_private_key = false
+    let peer_public_key = ""
+    let endpoint = ""
+    let allowed_ips = ""
+    let keepalive: u32 = 0u32
+    let section = ""
+
+    for line in text.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") || trimmed.starts_with(";") {
+            continue
+        }
+        if trimmed.starts_with("[") && trimmed.ends_with("]") {
+            section = std.text.ascii_lower_str(trimmed)
+            continue
+        }
+        let eq_opt: Option<u64> = try {
+            Option.Some(trimmed.find("=")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(idx) = eq_opt else { continue }
+        let k = std.text.ascii_lower_str(trimmed[0u64..idx].trim())
+        let v = trimmed[idx + 1u64..trimmed.len()].trim()
+        if section == "[interface]" {
+            if k == "address" {
+                address = v.clone()
+            } else if k == "dns" {
+                dns = v.clone()
+            } else if k == "privatekey" && !v.is_empty() {
+                has_private_key = true
+            }
+        } else if section == "[peer]" {
+            if k == "publickey" {
+                peer_public_key = v.clone()
+            } else if k == "endpoint" {
+                endpoint = v.clone()
+            } else if k == "allowedips" {
+                allowed_ips = v.clone()
+            } else if k == "persistentkeepalive" {
+                let p = try {
+                    std.num.parse_u64(v)?
+                } catch {
+                    std.Malformed { .. } => 0u64
+                    std.Overflow => 0u64
+                }
+                keepalive = std.num.min(p, 65535u64).to_u32()
+            }
+        }
+    }
+    WgConfig {
+        address,
+        dns,
+        has_private_key,
+        peer_public_key,
+        endpoint,
+        allowed_ips,
+        persistent_keepalive: keepalive,
+    }
+}
+
+/// Audits a WireGuard config for DNS leaks, IPv6 leaks, missing keys, and split-tunnel scope.
+pub fn audit_wireguard_conf(cfg: WgConfig) -> Vec<VpnAuditFinding> {
+    let findings = Vec.new<VpnAuditFinding>()
+    if !cfg.has_private_key {
+        findings.push(VpnAuditFinding {
+            rule_id: "VPN-MISSING-PRIVKEY",
+            severity: bt_core.Severity.High,
+            reason: "WireGuard [Interface] is missing PrivateKey",
+            fix_hint: "Add your generated PrivateKey under [Interface]",
+        })
+    }
+    if cfg.peer_public_key.trim().is_empty() {
+        findings.push(VpnAuditFinding {
+            rule_id: "VPN-MISSING-PUBKEY",
+            severity: bt_core.Severity.High,
+            reason: "WireGuard [Peer] is missing PublicKey",
+            fix_hint: "Add your VPN server's PublicKey under [Peer]",
+        })
+    }
+    if cfg.dns.trim().is_empty() {
+        findings.push(VpnAuditFinding {
+            rule_id: "VPN-DNS-LEAK",
+            severity: bt_core.Severity.High,
+            reason: "No DNS server configured in [Interface] (queries may leak to your ISP)",
+            fix_hint: "Set DNS = 10.64.0.1 (or your VPN provider's private DNS resolver)",
+        })
+    }
+    let allowed = cfg.allowed_ips.trim()
+    if !allowed.contains("0.0.0.0/0") {
+        findings.push(VpnAuditFinding {
+            rule_id: "VPN-SPLIT-TUNNEL",
+            severity: bt_core.Severity.Info,
+            reason: "Split-tunnel AllowedIPs does not route all IPv4 traffic (0.0.0.0/0)",
+            fix_hint: "Use AllowedIPs = 0.0.0.0/0, ::/0 for full-tunnel privacy",
+        })
+    } else if !allowed.contains("::/0") {
+        findings.push(VpnAuditFinding {
+            rule_id: "VPN-IPV6-LEAK",
+            severity: bt_core.Severity.Medium,
+            reason: "AllowedIPs routes IPv4 (0.0.0.0/0) but omits IPv6 (::/0), risking IPv6 leaks",
+            fix_hint: "Change AllowedIPs to `0.0.0.0/0, ::/0` to prevent IPv6 bypass",
+        })
+    }
+    findings
+}
+
+/// Generates safe firewall kill-switch rule templates permitting only loopback and the VPN endpoint.
+pub fn generate_killswitch_rules(endpoint_ip: str, endpoint_port: u16) -> str {
+    let out = std.bytes.Bytes.with_capacity(384u64)
+    out.push_str("# BloodTest WireGuard Kill-Switch Template\n")
+    out.push_str("# Windows (elevated PowerShell / netsh):\n")
+    out.push_str("netsh advfirewall firewall add rule name=\"BT-WG-Allow-Endpoint\" dir=out action=allow protocol=UDP remoteip=${endpoint_ip} remoteport=${endpoint_port}\n")
+    out.push_str("netsh advfirewall firewall add rule name=\"BT-WG-Allow-Loopback\" dir=out action=allow remoteip=127.0.0.1/8\n")
+    out.push_str("# Linux (nftables):\n")
+    out.push_str("nft add rule inet filter output ip daddr ${endpoint_ip} udp dport ${endpoint_port} accept\n")
+    out.to_str() ?? ""
+}

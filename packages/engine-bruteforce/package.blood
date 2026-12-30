@@ -1,0 +1,12 @@
+/// Pure-Blood Brute Force Protection engine: auth-log parsing, sliding-window IP scoring,
+/// protected admin/loopback allow-list, and firewall ban enforcement via `bt_platform`.
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "bt_bruteforce"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "bt_core" }
+        Dep { name: "bt_platform" }
+    ]
+}

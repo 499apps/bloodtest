@@ -1,0 +1,10 @@
+/// Versioned IPC wire codec between BloodTest Daemon and GUI/CLI/TUI clients.
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "bt_ipc"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "bt_core" }
+    ]
+}

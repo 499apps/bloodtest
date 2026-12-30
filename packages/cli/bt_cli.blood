@@ -1,6 +1,6 @@
 namespace bt_cli
 
-priv const VERSION: str = "0.3.0-dev"
+priv const VERSION: str = "0.4.0-dev"
 priv const MAX_SCAN_FILE_BYTES: u64 = 67108864u64
 priv const MAX_LOCKFILE_BYTES: u64 = 8388608u64
 priv const MAX_WALK_DEPTH: u32 = 32u32
@@ -901,6 +901,10 @@ priv fn help_text() -> str {
     out.push_str("  bloodtest audit-ports [--json]\n")
     out.push_str("  bloodtest audit-autoruns [--json]\n")
     out.push_str("  bloodtest audit-vulns [--path <project_dir>] [--json]\n")
+    out.push_str("  bloodtest audit-adw [--json]\n")
+    out.push_str("  bloodtest audit-rootkit [--json]\n")
+    out.push_str("  bloodtest check-scam \"<message>\" [--json]\n")
+    out.push_str("  bloodtest audit-vpn <wireguard.conf> [--json]\n")
     out.push_str("  bloodtest scan <path> [--quarantine] [--vault <dir>] [--feed <file> --pubkey <64-hex>] [--json]\n")
     out.push_str("  bloodtest quarantine list [--vault <dir>] [--json]\n")
     out.push_str("  bloodtest quarantine restore <id> [--to <path>] [--vault <dir>]\n")
@@ -1028,6 +1032,152 @@ pub fn main() -> u8 {
             let db = bt_vuln.default_db(random_or_fallback_key())
             let findings = bt_vuln.audit_items(items.view_of(), db)
             if !write_out_quiet(format_vulns_output(items.view_of(), findings.view_of(), as_json)) { return 2u8 }
+            return if findings.is_empty() { 0u8 } else { 1u8 }
+        }
+        if cmd == "audit-adw" {
+            let hosts_opt: Option<str> = try {
+                Option.Some(std.sys.Fs.read_text("C:\\Windows\\System32\\drivers\\etc\\hosts")?)
+            } catch {
+                std.sys.IoError { .. } => Option.None
+                std.Malformed { .. } => Option.None
+            }
+            let findings = match hosts_opt {
+                Option.Some(hosts_txt) => bt_adw.audit_hosts_file(hosts_txt),
+                Option.None => Vec.new<bt_adw.AdwFinding>(),
+            }
+            let proxy_on = reg_dword_eq("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "ProxyEnable", 1u64) ?? false
+            if proxy_on {
+                let psrv = reg_query_value_text("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "ProxyServer") ?? ""
+                for pf in move bt_adw.audit_proxy_config(true, psrv) {
+                    findings.push(move pf)
+                }
+            }
+            let apps = collect_windows_installed_apps()
+            let app_names = Vec.with_capacity<str>(apps.len())
+            for a in apps {
+                app_names.push(a.name.clone())
+            }
+            for pup in move bt_adw.audit_pup_names(app_names.view_of()) {
+                findings.push(move pup)
+            }
+            let out = std.bytes.Bytes.with_capacity(256u64)
+            if as_json {
+                out.push_str("{\"findings\":[")
+                for i in 0u64..findings.len() {
+                    if i > 0u64 { out.push_str(",") }
+                    let f = findings[i]
+                    out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"location\":\"${json_escape(f.location)}\",\"name\":\"${json_escape(f.name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\"}")
+                }
+                out.push_str("]}\n")
+            } else {
+                out.push_str("AdwCleaner Audit: ${findings.len()} finding(s)\n")
+                for f in findings {
+                    out.push_str("  - [${bt_core.severity_name(f.severity)}] ${f.rule_id} (${f.location}) ${f.name}: ${f.reason}\n")
+                }
+            }
+            if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
+            return if findings.is_empty() { 0u8 } else { 1u8 }
+        }
+        if cmd == "audit-rootkit" {
+            let args_r = Vec.new<str>()
+            args_r.push("query")
+            args_r.push("HKLM\\SYSTEM\\CurrentControlSet\\Services")
+            args_r.push("/s")
+            args_r.push("/v")
+            args_r.push("ImagePath")
+            let raw_txt = run_readonly_cmd("reg.exe", move args_r) ?? ""
+            let driver_paths = Vec.new<str>()
+            for line in raw_txt.lines() {
+                let l = line.trim()
+                if l.contains(".sys") {
+                    let marker = "REG_EXPAND_SZ"
+                    let pos_opt: Option<u64> = try {
+                        Option.Some(l.find(marker)?)
+                    } catch {
+                        std.NotFound => try {
+                            Option.Some(l.find("REG_SZ")?)
+                        } catch {
+                            std.NotFound => Option.None
+                        }
+                    }
+                    match pos_opt {
+                        Option.Some(idx) => {
+                            let val = l[idx..l.len()].trim()
+                            driver_paths.push(val.clone())
+                        }
+                        Option.None => {}
+                    }
+                }
+            }
+            let findings = bt_rootkit.audit_driver_paths(driver_paths.view_of())
+            let out = std.bytes.Bytes.with_capacity(256u64)
+            if as_json {
+                out.push_str("{\"drivers_checked\":${driver_paths.len()},\"findings\":[")
+                for i in 0u64..findings.len() {
+                    if i > 0u64 { out.push_str(",") }
+                    let f = findings[i]
+                    out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"target\":\"${json_escape(f.target)}\",\"reason\":\"${json_escape(f.reason)}\"}")
+                }
+                out.push_str("]}\n")
+            } else {
+                out.push_str("Rootkit Driver Path Audit (drivers=${driver_paths.len()}, findings=${findings.len()})\n")
+                for f in findings {
+                    out.push_str("  - [${bt_core.severity_name(f.severity)}] ${f.rule_id} ${f.target}: ${f.reason}\n")
+                }
+            }
+            if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
+            return if findings.is_empty() { 0u8 } else { 1u8 }
+        }
+        if cmd == "check-scam" {
+            if args.len() < 2u64 {
+                let _ok = write_out_quiet("error: check-scam requires a <message> argument\n")
+                return 2u8
+            }
+            let res = bt_scam.analyze_message(args[1u64])
+            let ok = if as_json {
+                write_out_quiet("${format_result_json(res)}\n")
+            } else {
+                write_out_quiet(format_result_text(res))
+            }
+            if !ok { return 2u8 }
+            return if res.verdict == bt_core.VerdictKind.Malicious || res.verdict == bt_core.VerdictKind.Suspicious { 1u8 } else { 0u8 }
+        }
+        if cmd == "audit-vpn" {
+            if args.len() < 2u64 {
+                let _ok = write_out_quiet("error: audit-vpn requires a <wireguard.conf> path\n")
+                return 2u8
+            }
+            let conf_path = args[1u64]
+            let txt = try {
+                std.sys.Fs.read_text(conf_path)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    let _ok = write_out_quiet("error: failed to read '${conf_path}'\n")
+                    return 2u8
+                }
+                std.Malformed { .. } => {
+                    let _ok = write_out_quiet("error: '${conf_path}' is not valid UTF-8\n")
+                    return 2u8
+                }
+            }
+            let cfg = bt_vpn.parse_wireguard_conf(txt)
+            let findings = bt_vpn.audit_wireguard_conf(cfg)
+            let out = std.bytes.Bytes.with_capacity(256u64)
+            if as_json {
+                out.push_str("{\"findings\":[")
+                for i in 0u64..findings.len() {
+                    if i > 0u64 { out.push_str(",") }
+                    let f = findings[i]
+                    out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\",\"fix\":\"${json_escape(f.fix_hint)}\"}")
+                }
+                out.push_str("]}\n")
+            } else {
+                out.push_str("WireGuard VPN Audit (${conf_path}): ${findings.len()} finding(s)\n")
+                for f in findings {
+                    out.push_str("  - [${bt_core.severity_name(f.severity)}] ${f.rule_id}: ${f.reason}\n    Fix: ${f.fix_hint}\n")
+                }
+            }
+            if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
             return if findings.is_empty() { 0u8 } else { 1u8 }
         }
         if cmd == "scan" {

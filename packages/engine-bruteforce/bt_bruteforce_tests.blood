@@ -1,0 +1,46 @@
+namespace bt_bruteforce
+
+priv fn test_key() -> std.crypto.SipKey {
+    std.crypto.SipKey.from_bytes([
+        0x51u8, 0x52u8, 0x53u8, 0x54u8, 0x55u8, 0x56u8, 0x57u8, 0x58u8,
+        0x61u8, 0x62u8, 0x63u8, 0x64u8, 0x65u8, 0x66u8, 0x67u8, 0x68u8,
+    ])
+}
+
+test "sliding window bans attacker while protecting loopback and allow-list" {
+    let pol = BruteForcePolicy { max_failures: 3u32, window_sec: 60u64, ban_duration_sec: 3600u64 }
+    let allow = Vec.new<str>()
+    allow.push("198.51.100.99")
+
+    let evs = Vec.new<AuthFailure>()
+    // Attacker: 3 hits inside window
+    evs.push(AuthFailure { source_ip: "203.0.113.5", service: "rdp", username: "admin", timestamp_sec: 100u64 })
+    evs.push(AuthFailure { source_ip: "203.0.113.5", service: "rdp", username: "admin", timestamp_sec: 110u64 })
+    evs.push(AuthFailure { source_ip: "203.0.113.5", service: "rdp", username: "admin", timestamp_sec: 120u64 })
+    // Loopback & allow-listed: ignored
+    evs.push(AuthFailure { source_ip: "127.0.0.1", service: "rdp", username: "user", timestamp_sec: 120u64 })
+    evs.push(AuthFailure { source_ip: "127.0.0.1", service: "rdp", username: "user", timestamp_sec: 121u64 })
+    evs.push(AuthFailure { source_ip: "127.0.0.1", service: "rdp", username: "user", timestamp_sec: 122u64 })
+    evs.push(AuthFailure { source_ip: "198.51.100.99", service: "ssh", username: "ops", timestamp_sec: 120u64 })
+    evs.push(AuthFailure { source_ip: "198.51.100.99", service: "ssh", username: "ops", timestamp_sec: 121u64 })
+    evs.push(AuthFailure { source_ip: "198.51.100.99", service: "ssh", username: "ops", timestamp_sec: 122u64 })
+    // Old failures outside window: ignored
+    evs.push(AuthFailure { source_ip: "203.0.113.8", service: "smb", username: "guest", timestamp_sec: 10u64 })
+    evs.push(AuthFailure { source_ip: "203.0.113.8", service: "smb", username: "guest", timestamp_sec: 11u64 })
+    evs.push(AuthFailure { source_ip: "203.0.113.8", service: "smb", username: "guest", timestamp_sec: 12u64 })
+
+    let bans = evaluate_auth_failures(evs.view_of(), pol, allow.view_of(), test_key())
+    assert bans.len() == 1u64
+    assert bans[0u64].ip == "203.0.113.5"
+
+    provide { bt_platform.MockFirewallControl } {
+        assert enforce_bans(bans.view_of()) == 1u64
+    }
+}
+
+test "parse_sshd_auth_log extracts attacker IPs" {
+    let log = "Dec 30 10:00:01 host sshd[12]: Failed password for invalid user root from 203.0.113.42 port 50123 ssh2\n"
+    let evs = parse_sshd_auth_log(log)
+    assert evs.len() == 1u64
+    assert evs[0u64].source_ip == "203.0.113.42"
+}

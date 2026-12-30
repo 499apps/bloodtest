@@ -1,0 +1,133 @@
+namespace bt_bruteforce
+
+/// Failed authentication event parsed from Windows Event Log, journald, or Unified Log.
+pub struct AuthFailure {
+    pub source_ip: str,
+    pub service: str,
+    pub username: str,
+    pub timestamp_sec: u64,
+}
+
+/// Sliding-window threshold policy for automated IP banning.
+@derive(Copy, Eq)
+pub struct BruteForcePolicy {
+    pub max_failures: u32,
+    pub window_sec: u64,
+    pub ban_duration_sec: u64,
+}
+
+/// Decision emitted when an IP exceeds the brute-force threshold within `window_sec`.
+pub struct BanDecision {
+    pub ip: str,
+    pub service: str,
+    pub failure_count: u32,
+    pub reason: str,
+}
+
+/// Returns true for loopback or explicitly allow-listed admin IPs (never banned).
+pub fn is_protected_ip(ip: str, allow_ips: [str]) -> bool {
+    let t = ip.trim()
+    if t.is_empty() || t == "127.0.0.1" || t.starts_with("127.") || t == "::1" || t == "localhost" {
+        return true
+    }
+    for a in allow_ips {
+        if a.trim() == t {
+            return true
+        }
+    }
+    false
+}
+
+/// Evaluates failed auth events using a HashDoS-safe `std.SecureMap` keyed by source IP.
+/// Counts failures within `[latest_ts - window_sec, latest_ts]` per IP.
+pub fn evaluate_auth_failures(
+    events: [AuthFailure],
+    policy: BruteForcePolicy,
+    allow_ips: [str],
+    key: std.crypto.SipKey,
+) -> Vec<BanDecision> {
+    let latest_ts: u64 = 0u64
+    for ev in events {
+        if ev.timestamp_sec > latest_ts {
+            latest_ts = ev.timestamp_sec
+        }
+    }
+    let window_start: u64 = if latest_ts > policy.window_sec {
+        latest_ts - policy.window_sec
+    } else {
+        0u64
+    }
+    let counts = std.SecureMap.with_key<str, u32>(key)
+    let services = std.SecureMap.with_key<str, str>(key)
+    for ev in events {
+        if ev.timestamp_sec < window_start || is_protected_ip(ev.source_ip, allow_ips) {
+            continue
+        }
+        let ip = ev.source_ip.trim().clone()
+        let prev = counts.get_cloned_str(ip) ?? 0u32
+        counts.insert(ip.clone(), prev + 1u32)
+        if !services.contains_str(ip) {
+            services.insert(move ip, ev.service.clone())
+        }
+    }
+    let bans = Vec.new<BanDecision>()
+    let keys = counts.keys_view()
+    for i in 0u64..keys.len() {
+        let ip = keys[i]
+        let cnt = counts.get_cloned_str(ip) ?? 0u32
+        if cnt >= policy.max_failures {
+            let svc = services.get_cloned_str(ip) ?? "auth"
+            bans.push(BanDecision {
+                ip: ip.clone(),
+                service: svc.clone(),
+                failure_count: cnt,
+                reason: "${cnt} failed ${svc} logins within ${policy.window_sec}s window",
+            })
+        }
+    }
+    bans
+}
+
+/// Parses OpenSSH `Failed password for ... from <IP>` lines into AuthFailure events.
+pub fn parse_sshd_auth_log(text: str) -> Vec<AuthFailure> {
+    let out = Vec.new<AuthFailure>()
+    let ts: u64 = 0u64
+    for line in text.lines() {
+        if !line.contains("Failed password") {
+            continue
+        }
+        let from_opt: Option<u64> = try {
+            Option.Some(line.find(" from ")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(idx) = from_opt else { continue }
+        let rest = line[idx + 6u64..line.len()].trim()
+        let parts = rest.split(" ")
+        if parts.is_empty() {
+            continue
+        }
+        let ip = parts[0u64].trim().clone()
+        if !ip.is_empty() {
+            ts = ts + 1u64
+            out.push(AuthFailure {
+                source_ip: ip,
+                service: "ssh",
+                username: "unknown",
+                timestamp_sec: ts,
+            })
+        }
+    }
+    out
+}
+
+/// Enforces all computed bans via the active `bt_platform.FirewallControl` layer.
+pub fn enforce_bans(bans: [BanDecision]) -> u64 needs { bt_platform.FirewallControl } {
+    let banned: u64 = 0u64
+    for b in bans {
+        if bt_platform.ban_offender(b.ip, b.reason) {
+            banned = banned + 1u64
+        }
+    }
+    banned
+}

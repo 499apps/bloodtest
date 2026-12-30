@@ -1,0 +1,19 @@
+/// BloodTest Real-Time Protection Daemon (Tier-1 watcher + canary guard + quarantine + JSONL audit log).
+Package {
+    name: "bt_daemon"
+    src: "."
+    entry: "bt_daemon.main"
+    caps: [.Fs, .Stdio, .Env, .Random, .Process, .Clock]
+    deps: [
+        Dep { name: "bt_core" }
+        Dep { name: "bt_sigs" }
+        Dep { name: "bt_inspect" }
+        Dep { name: "bt_web" }
+        Dep { name: "bt_ransom" }
+        Dep { name: "bt_exploit" }
+        Dep { name: "bt_bruteforce" }
+        Dep { name: "bt_policy" }
+        Dep { name: "bt_quarantine" }
+        Dep { name: "bt_ipc" }
+    ]
+}

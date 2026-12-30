@@ -1,0 +1,19 @@
+namespace bt_vpn
+
+test "audit_wireguard_conf detects clean full-tunnel and DNS/IPv6 leaks" {
+    let good_conf = "[Interface]\nPrivateKey = REDACTED_TEST_KEY_NOT_REAL\nAddress = 10.64.0.2/32\nDNS = 10.64.0.1\n\n[Peer]\nPublicKey = TESTPUBKEY==\nEndpoint = 203.0.113.10:51820\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n"
+    let good = parse_wireguard_conf(good_conf)
+    assert good.has_private_key
+    assert good.persistent_keepalive == 25u32
+    assert audit_wireguard_conf(good).is_empty()
+
+    let leaky_conf = "[Interface]\nPrivateKey = REDACTED\n\n[Peer]\nPublicKey = PUB==\nEndpoint = 203.0.113.10:51820\nAllowedIPs = 0.0.0.0/0\n"
+    let leaky = audit_wireguard_conf(parse_wireguard_conf(leaky_conf))
+    assert leaky.len() == 2u64
+    assert leaky[0u64].rule_id == "VPN-DNS-LEAK"
+    assert leaky[1u64].rule_id == "VPN-IPV6-LEAK"
+
+    let ks = generate_killswitch_rules("203.0.113.10", 51820u16)
+    assert ks.contains("203.0.113.10")
+    assert ks.contains("51820")
+}

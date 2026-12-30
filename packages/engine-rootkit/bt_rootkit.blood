@@ -1,0 +1,104 @@
+namespace bt_rootkit
+
+/// Finding emitted by rootkit cross-view or driver/ADS checks.
+pub struct RootkitFinding {
+    pub rule_id: str,
+    pub severity: bt_core.Severity,
+    pub target: str,
+    pub reason: str,
+}
+
+/// Cross-view file diff: flags paths present in raw volume/MFT scan but hidden from Win32 API.
+pub fn diff_file_views(raw_mft_paths: [str], win32_api_paths: [str], key: std.crypto.SipKey) -> Vec<RootkitFinding> {
+    let visible = std.SecureMap.with_key<str, bool>(key)
+    for p in win32_api_paths {
+        let norm = std.text.ascii_lower_str(p.trim())
+        visible.insert(norm, true)
+    }
+    let out = Vec.new<RootkitFinding>()
+    for p in raw_mft_paths {
+        let norm = std.text.ascii_lower_str(p.trim())
+        if !norm.is_empty() && !visible.contains_str(norm) {
+            out.push(RootkitFinding {
+                rule_id: "ROOTKIT-HIDDEN-FILE",
+                severity: bt_core.Severity.Critical,
+                target: p.clone(),
+                reason: "File exists in raw volume view but is hidden from standard OS directory API",
+            })
+        }
+    }
+    out
+}
+
+/// Cross-view process diff: flags PIDs present in kernel/handle scan but absent from user-mode list.
+pub fn diff_process_views(handle_pids: [u32], api_pids: [u32]) -> Vec<RootkitFinding> {
+    let out = Vec.new<RootkitFinding>()
+    for pid in handle_pids {
+        if pid == 0u32 {
+            continue
+        }
+        let found = for ap in api_pids {
+            if ap == pid { break true }
+        } else { false }
+        if !found {
+            out.push(RootkitFinding {
+                rule_id: "ROOTKIT-HIDDEN-PID",
+                severity: bt_core.Severity.Critical,
+                target: "pid:${pid}",
+                reason: "Process ID visible in handle/kernel view but hidden from standard process list",
+            })
+        }
+    }
+    out
+}
+
+/// Audits kernel driver image paths (`.sys`) for suspicious non-System32 drop locations.
+pub fn audit_driver_paths(driver_paths: [str]) -> Vec<RootkitFinding> {
+    let out = Vec.new<RootkitFinding>()
+    for p in driver_paths {
+        let lower = std.text.ascii_lower_str(p.trim())
+        if !lower.ends_with(".sys") {
+            continue
+        }
+        let suspicious = lower.contains("\\temp\\")
+            || lower.contains("\\downloads\\")
+            || lower.contains("\\appdata\\")
+            || lower.contains("\\users\\public\\")
+            || lower.contains("\\programdata\\")
+        if suspicious {
+            out.push(RootkitFinding {
+                rule_id: "ROOTKIT-SUSPICIOUS-DRIVER",
+                severity: bt_core.Severity.Critical,
+                target: p.clone(),
+                reason: "Kernel driver (.sys) is configured to load from a user-writable or temporary directory",
+            })
+        }
+    }
+    out
+}
+
+/// Audits NTFS Alternate Data Streams (e.g. `file.txt:payload.exe`) for hidden executables/scripts.
+pub fn audit_ads_streams(stream_names: [str]) -> Vec<RootkitFinding> {
+    let out = Vec.new<RootkitFinding>()
+    for s in stream_names {
+        let lower = std.text.ascii_lower_str(s.trim())
+        if lower.ends_with(":zone.identifier") || lower.ends_with(":$$data") {
+            continue
+        }
+        let exec_ext = lower.ends_with(".exe")
+            || lower.ends_with(".dll")
+            || lower.ends_with(".ps1")
+            || lower.ends_with(".bat")
+            || lower.ends_with(".vbs")
+            || lower.ends_with(".sys")
+        if exec_ext && lower.contains(":") {
+            out.push(RootkitFinding {
+                rule_id: "ROOTKIT-ADS-PAYLOAD",
+                severity: bt_core.Severity.High,
+                target: s.clone(),
+                reason: "Executable or script hidden inside an NTFS Alternate Data Stream",
+            })
+        }
+    }
+    out
+}

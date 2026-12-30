@@ -1,0 +1,162 @@
+namespace bt_policy
+
+/// Policy for Potentially Unwanted Programs (PUP) and Modifications (PUM).
+@derive(Copy, Eq, Show)
+pub enum PupPolicy {
+    Quarantine,
+    Warn,
+    Ignore,
+}
+
+/// Recurring scan schedule cadence.
+@derive(Copy, Eq, Show)
+pub enum ScheduleCadence {
+    OneTime,
+    Hourly,
+    Daily,
+    Weekly,
+    Monthly,
+}
+
+/// Real-time shield toggle state (Malwarebytes 5-shield parity).
+@derive(Copy, Eq, Show)
+pub struct ShieldConfig {
+    pub malware: bool,
+    pub ransomware: bool,
+    pub web: bool,
+    pub exploit: bool,
+    pub bruteforce: bool,
+}
+
+/// Default protection configuration with all 5 shields enabled.
+pub fn default_shields() -> ShieldConfig {
+    ShieldConfig {
+        malware: true,
+        ransomware: true,
+        web: true,
+        exploit: true,
+        bruteforce: true,
+    }
+}
+
+/// Scheduled scan entry supporting catch-up, AC-power-only, and Play-Mode deferral.
+pub struct ScheduledScan {
+    pub id: str,
+    pub mode: bt_core.ScanMode,
+    pub cadence: ScheduleCadence,
+    pub interval_sec: u64,
+    pub last_run_sec: u64,
+    pub catch_up_missed: bool,
+    pub ac_power_only: bool,
+}
+
+/// Context passed when checking whether a scheduled scan should start now.
+@derive(Copy, Eq)
+pub struct ScheduleContext {
+    pub now_sec: u64,
+    pub on_ac_power: bool,
+    pub play_mode_active: bool,
+}
+
+/// Evaluates whether a scheduled scan is due right now.
+pub fn is_scan_due(s: ScheduledScan, ctx: ScheduleContext) -> bool {
+    if ctx.play_mode_active {
+        return false
+    }
+    if s.ac_power_only && !ctx.on_ac_power {
+        return false
+    }
+    if s.interval_sec == 0u64 {
+        return s.last_run_sec == 0u64
+    }
+    if ctx.now_sec < s.last_run_sec {
+        return false
+    }
+    let elapsed = ctx.now_sec - s.last_run_sec
+    if elapsed < s.interval_sec {
+        return false
+    }
+    if s.catch_up_missed {
+        return true
+    }
+    elapsed < s.interval_sec * 2u64
+}
+
+/// Returns true if Play Mode should suppress notifications and defer scans.
+pub fn is_play_mode_active(fullscreen_detected: bool, running_exes: [str], game_list: [str]) -> bool {
+    if fullscreen_detected {
+        return true
+    }
+    for exe in running_exes {
+        let el = std.text.ascii_lower_str(exe.trim())
+        for g in game_list {
+            if el == std.text.ascii_lower_str(g.trim()) {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Constant-time byte slice equality check for cryptographic verifier comparisons.
+priv fn ct_eq_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let diff: u8 = 0u8
+    for i in 0u64..a.len() {
+        diff = diff | (a[i] ^ b[i])
+    }
+    diff == 0u8
+}
+
+/// Hashes a Tamper Protection PIN/password using Argon2id (8 MiB, t=2, p=1, 32B tag).
+pub fn hash_tamper_pin(pin: str, salt: [u8; 16]) -> Option<str> {
+    if pin.len() < 4u64 {
+        return Option.None
+    }
+    let pin_bytes = std.bytes.of_str(pin)
+    let tag_opt: Option<Vec<u8>> = try {
+        Option.Some(std.crypto.argon2id(pin_bytes.view_of(), salt, 8192u32, 2u32, 1u32, 32u64)?)
+    } catch {
+        std.crypto.Argon2Error.InvalidParallelism | std.crypto.Argon2Error.InvalidIterations | std.crypto.Argon2Error.MemoryTooSmall | std.crypto.Argon2Error.PasswordTooLong | std.crypto.Argon2Error.SaltTooShort | std.crypto.Argon2Error.SaltTooLong | std.crypto.Argon2Error.SecretTooLong | std.crypto.Argon2Error.AssociatedDataTooLong | std.crypto.Argon2Error.TagTooShort | std.crypto.Argon2Error.TagTooLong => Option.None
+    }
+    let Option.Some(tag) = tag_opt else { return Option.None }
+    let out = std.bytes.Bytes.with_capacity(120u64)
+    out.push_str("argon2id$")
+    out.push_str(std.enc.hex_str(salt))
+    out.push_str("$")
+    out.push_str(std.enc.hex_str(tag.view_of()))
+    Option.Some(out.to_str() ?? "")
+}
+
+/// Verifies a Tamper Protection PIN against a stored `argon2id$<salt>$<hash>` record.
+pub fn verify_tamper_pin(pin: str, stored: str) -> bool {
+    let parts = stored.split("$")
+    if parts.len() != 3u64 || parts[0u64] != "argon2id" {
+        return false
+    }
+    let salt = [0u8; 16]
+    let expected = [0u8; 32]
+    let s_ok = try {
+        std.enc.hex_decode(parts[1u64], mut salt)? == 16u64
+    } catch {
+        std.Malformed { .. } => false
+    }
+    let h_ok = try {
+        std.enc.hex_decode(parts[2u64], mut expected)? == 32u64
+    } catch {
+        std.Malformed { .. } => false
+    }
+    if !s_ok || !h_ok {
+        return false
+    }
+    let pin_bytes = std.bytes.of_str(pin)
+    let got_opt: Option<Vec<u8>> = try {
+        Option.Some(std.crypto.argon2id(pin_bytes.view_of(), salt, 8192u32, 2u32, 1u32, 32u64)?)
+    } catch {
+        std.crypto.Argon2Error.InvalidParallelism | std.crypto.Argon2Error.InvalidIterations | std.crypto.Argon2Error.MemoryTooSmall | std.crypto.Argon2Error.PasswordTooLong | std.crypto.Argon2Error.SaltTooShort | std.crypto.Argon2Error.SaltTooLong | std.crypto.Argon2Error.SecretTooLong | std.crypto.Argon2Error.AssociatedDataTooLong | std.crypto.Argon2Error.TagTooShort | std.crypto.Argon2Error.TagTooLong => Option.None
+    }
+    let Option.Some(got) = got_opt else { return false }
+    ct_eq_bytes(got.view_of(), expected)
+}

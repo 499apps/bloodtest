@@ -1,0 +1,22 @@
+namespace bt_scam
+
+test "analyze_message flags tech support, OTP, and crypto scams" {
+    let clean = analyze_message("Hey, are we still meeting for lunch at noon?")
+    assert clean.verdict == bt_core.VerdictKind.Clean
+
+    let tech = analyze_message("URGENT: Windows Defender found a virus! Call Microsoft Support and install AnyDesk immediately.")
+    assert tech.verdict == bt_core.VerdictKind.Malicious
+
+    let crypto = analyze_message("To unlock your account enter your 12-word seed phrase here.")
+    assert crypto.verdict == bt_core.VerdictKind.Malicious
+}
+
+test "k_anon_sha1_prefix splits 5/35 and matches HIBP range format" {
+    let (prefix, suffix) = k_anon_sha1_prefix("password")
+    assert prefix == "5BAA6"
+    assert suffix == "1E4C9B93F3F0682250B6CF8331B7EE68FD8"
+
+    let body = "00000000000000000000000000000000000:1\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:9545824\n"
+    assert match_hibp_range_response(suffix, body) == Option.Some(9545824u64)
+    assert match_hibp_range_response("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", body).is_none()
+}

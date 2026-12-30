@@ -1,0 +1,65 @@
+namespace bt_ransom
+
+test "benign text writes stay Benign while canary and entropy burst block" {
+    let evs = Vec.new<FileEvent>()
+    evs.push(FileEvent {
+        pid: 100u32,
+        process_name: "notepad.exe",
+        path: "notes.txt",
+        op: FileOpKind.Write,
+        pre_entropy: 4.1,
+        post_entropy: 4.2,
+        is_canary: false,
+    })
+    evs.push(FileEvent {
+        pid: 666u32,
+        process_name: "cryptor.exe",
+        path: ".bloodtest_canary_01.txt",
+        op: FileOpKind.Write,
+        pre_entropy: 3.8,
+        post_entropy: 7.9,
+        is_canary: true,
+    })
+    evs.push(FileEvent {
+        pid: 777u32,
+        process_name: "locker.exe",
+        path: "a.docx.locked",
+        op: FileOpKind.Rename,
+        pre_entropy: 4.0,
+        post_entropy: 7.9,
+        is_canary: false,
+    })
+    evs.push(FileEvent {
+        pid: 777u32,
+        process_name: "locker.exe",
+        path: "b.docx.locked",
+        op: FileOpKind.Rename,
+        pre_entropy: 4.0,
+        post_entropy: 7.9,
+        is_canary: false,
+    })
+    let risks = evaluate_process_events(evs.view_of())
+    assert risks.len() == 3u64
+    assert risks[0u64].verdict == RansomVerdict.Benign
+    assert risks[1u64].verdict == RansomVerdict.BlockAndRollback
+    assert risks[2u64].verdict == RansomVerdict.BlockAndRollback
+}
+
+test "canary deploy, tamper detection, and CoW rollback via MemFs" {
+    provide { std.sys.MemFs } {
+        let canary = deploy_canary("docs")?
+        assert verify_canary(canary)
+
+        std.sys.write_text("docs/report.txt", "important family photos")?
+        save_cow_backup("cow", "doc1", "docs/report.txt")?
+
+        // Simulate ransomware tampering with canary and original document.
+        std.sys.write_text(canary, "ENCRYPTED_GARBAGE")?
+        std.sys.write_text("docs/report.txt", "ENCRYPTED_GARBAGE")?
+        assert !verify_canary(canary)
+
+        // Roll back from CoW micro-backup.
+        restore_cow_backup("cow", "doc1", "docs/report.txt")?
+        assert std.sys.Fs.read_text("docs/report.txt")? == "important family photos"
+    }
+}

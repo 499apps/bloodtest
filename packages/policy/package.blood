@@ -1,0 +1,11 @@
+/// Security policy engine: Shield toggles, PUP/PUM handling, Scan Scheduler,
+/// Play Mode, and Argon2id Tamper Protection PIN hashing/verification.
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "bt_policy"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "bt_core" }
+    ]
+}

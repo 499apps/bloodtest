@@ -1,0 +1,12 @@
+/// Pure-Blood behavioral ransomware shield: canary files, entropy/velocity state machine,
+/// extension checks, and Copy-on-Write micro-backup rollback.
+/// Zero capabilities (`caps: []`); canary/backup helpers are effect-polymorphic via `std.sys.Fs`.
+Package {
+    name: "bt_ransom"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "bt_core" }
+        Dep { name: "bt_sigs" }
+    ]
+}

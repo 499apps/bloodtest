@@ -1,0 +1,105 @@
+namespace bt_ipc
+
+/// Current IPC wire protocol version.
+pub const PROTOCOL_VERSION: u32 = 1u32
+
+/// Commands sent from unprivileged GUI/TUI/CLI clients to the privileged daemon.
+@derive(Eq)
+pub enum IpcCommand {
+    Ping,
+    Status,
+    Health,
+    ScanPath { path: str, quarantine: bool },
+    ToggleShield { shield: bt_core.ShieldKind, enabled: bool },
+    QuarantineList,
+    PlayModeStatus,
+}
+
+priv fn shield_code(s: bt_core.ShieldKind) -> str {
+    match s {
+        bt_core.ShieldKind.Malware => "malware",
+        bt_core.ShieldKind.Ransomware => "ransomware",
+        bt_core.ShieldKind.Web => "web",
+        bt_core.ShieldKind.Exploit => "exploit",
+        bt_core.ShieldKind.BruteForce => "bruteforce",
+        bt_core.ShieldKind.Scanner => "scanner",
+    }
+}
+
+priv fn parse_shield_code(s: str) -> Option<bt_core.ShieldKind> {
+    if s == "malware" { return Option.Some(bt_core.ShieldKind.Malware) }
+    if s == "ransomware" { return Option.Some(bt_core.ShieldKind.Ransomware) }
+    if s == "web" { return Option.Some(bt_core.ShieldKind.Web) }
+    if s == "exploit" { return Option.Some(bt_core.ShieldKind.Exploit) }
+    if s == "bruteforce" { return Option.Some(bt_core.ShieldKind.BruteForce) }
+    if s == "scanner" { return Option.Some(bt_core.ShieldKind.Scanner) }
+    Option.None
+}
+
+/// Encodes a command as a single newline-safe `v1|<verb>[|...]` frame.
+pub fn encode_request(cmd: IpcCommand) -> str {
+    match cmd {
+        IpcCommand.Ping => "v1|ping",
+        IpcCommand.Status => "v1|status",
+        IpcCommand.Health => "v1|health",
+        IpcCommand.QuarantineList => "v1|quarantine_list",
+        IpcCommand.PlayModeStatus => "v1|play_mode_status",
+        IpcCommand.ScanPath { path, quarantine } => {
+            let q = if quarantine { "1" } else { "0" }
+            "v1|scan|${q}|${path}"
+        }
+        IpcCommand.ToggleShield { shield, enabled } => {
+            let en = if enabled { "1" } else { "0" }
+            "v1|toggle|${shield_code(shield)}|${en}"
+        }
+    }
+}
+
+/// Decodes a `v1|...` IPC frame strictly; returns `.None` on unknown version or malformed input.
+pub fn decode_request(line: str) -> Option<IpcCommand> {
+    let trimmed = line.trim()
+    if trimmed.is_empty() || !trimmed.starts_with("v1|") {
+        return Option.None
+    }
+    let parts = trimmed.split("|")
+    if parts.len() < 2u64 {
+        return Option.None
+    }
+    let verb = parts[1u64]
+    if verb == "ping" && parts.len() == 2u64 {
+        return Option.Some(IpcCommand.Ping)
+    }
+    if verb == "status" && parts.len() == 2u64 {
+        return Option.Some(IpcCommand.Status)
+    }
+    if verb == "health" && parts.len() == 2u64 {
+        return Option.Some(IpcCommand.Health)
+    }
+    if verb == "quarantine_list" && parts.len() == 2u64 {
+        return Option.Some(IpcCommand.QuarantineList)
+    }
+    if verb == "play_mode_status" && parts.len() == 2u64 {
+        return Option.Some(IpcCommand.PlayModeStatus)
+    }
+    if verb == "scan" && parts.len() >= 4u64 {
+        let q_flag = parts[2u64]
+        if q_flag != "0" && q_flag != "1" {
+            return Option.None
+        }
+        let path_prefix_len = 3u64 + 4u64 + 1u64 + 1u64 + 1u64
+        if trimmed.len() <= path_prefix_len {
+            return Option.None
+        }
+        let path = trimmed[path_prefix_len..trimmed.len()].clone()
+        return Option.Some(IpcCommand.ScanPath { path, quarantine: q_flag == "1" })
+    }
+    if verb == "toggle" && parts.len() == 4u64 {
+        let Option.Some(shield) = parse_shield_code(parts[2u64]) else { return Option.None }
+        let en_flag = parts[3u64]
+        if en_flag != "0" && en_flag != "1" {
+            return Option.None
+        }
+        return Option.Some(IpcCommand.ToggleShield { shield, enabled: en_flag == "1" })
+    }
+    Option.None
+}

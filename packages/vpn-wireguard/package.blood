@@ -1,0 +1,10 @@
+/// Pure-Blood BYO-WireGuard Privacy VPN config parser, leak auditor, and kill-switch generator.
+/// Zero capabilities (`caps: []`); zero subscription lock-in.
+Package {
+    name: "bt_vpn"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "bt_core" }
+    ]
+}

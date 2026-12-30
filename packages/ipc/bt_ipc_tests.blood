@@ -1,0 +1,19 @@
+namespace bt_ipc
+
+test "encode and decode all IPC commands cleanly" {
+    assert decode_request(encode_request(IpcCommand.Ping)) == Option.Some(IpcCommand.Ping)
+    assert decode_request(encode_request(IpcCommand.Status)) == Option.Some(IpcCommand.Status)
+    assert decode_request(encode_request(IpcCommand.Health)) == Option.Some(IpcCommand.Health)
+    assert decode_request(encode_request(IpcCommand.QuarantineList)) == Option.Some(IpcCommand.QuarantineList)
+    assert decode_request(encode_request(IpcCommand.PlayModeStatus)) == Option.Some(IpcCommand.PlayModeStatus)
+
+    let scan = IpcCommand.ScanPath { path: "C:\\Users\\demo\\file.exe", quarantine: true }
+    assert decode_request(encode_request(scan)) == Option.Some(IpcCommand.ScanPath { path: "C:\\Users\\demo\\file.exe", quarantine: true })
+
+    let tog = IpcCommand.ToggleShield { shield: bt_core.ShieldKind.Ransomware, enabled: false }
+    assert decode_request(encode_request(tog)) == Option.Some(IpcCommand.ToggleShield { shield: bt_core.ShieldKind.Ransomware, enabled: false })
+
+    assert decode_request("v2|ping").is_none()
+    assert decode_request("garbage").is_none()
+    assert decode_request("v1|toggle|unknown|1").is_none()
+}

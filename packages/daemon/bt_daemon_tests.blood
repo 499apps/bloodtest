@@ -1,0 +1,31 @@
+namespace bt_daemon
+
+priv fn sip_key() -> std.crypto.SipKey {
+    std.crypto.SipKey.from_bytes([
+        0x11u8, 0x22u8, 0x33u8, 0x44u8, 0x55u8, 0x66u8, 0x77u8, 0x88u8,
+        0x99u8, 0xaau8, 0xbbu8, 0xccu8, 0xddu8, 0xeeu8, 0xffu8, 0x01u8,
+    ])
+}
+
+test "daemon single pass deploys canary, scans files, and quarantines threat" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        std.sys.Fs.make_dir_all("watch")?
+        std.sys.write_text("watch/safe.txt", "normal user document")?
+        std.sys.write_text("watch/bad.ps1", "vssadmin delete shadows /all")?
+
+        let rep = run_single_pass(DaemonConfig {
+            watch_dir: "watch",
+            vault_dir: "vault",
+            quarantine_enabled: true,
+            vault_key: [0x55u8; 32],
+            sip_key: sip_key(),
+        })
+        assert rep.files_scanned == 2u64
+        assert rep.threats_found == 1u64
+        assert rep.quarantined == 1u64
+        assert rep.canary_intact
+        assert !std.sys.Fs.exists("watch/bad.ps1")?
+        assert std.sys.Fs.exists("watch/.bloodtest_canary_01.txt")?
+        assert std.sys.Fs.exists("vault/daemon.jsonl")?
+    }
+}

@@ -1,0 +1,27 @@
+namespace bt_adw
+
+test "audit_hosts_file detects hijack and clean_hosts_file preserves valid entries" {
+    let hosts = "# comment\n127.0.0.1 localhost\n0.0.0.0 www.malwarebytes.com\n127.0.0.1 updates.microsoft.com\n127.0.0.1 my-local-dev.test\n"
+    let findings = audit_hosts_file(hosts)
+    assert findings.len() == 2u64
+    assert findings[0u64].rule_id == "ADW-HOSTS-HIJACK"
+
+    let cleaned = clean_hosts_file(hosts)
+    assert cleaned.contains("127.0.0.1 localhost")
+    assert cleaned.contains("my-local-dev.test")
+    assert !cleaned.contains("malwarebytes.com")
+    assert !cleaned.contains("microsoft.com")
+}
+
+test "audit_proxy_config and audit_pup_names detect hijacks and PUPs" {
+    assert audit_proxy_config(false, "127.0.0.1:8888").is_empty()
+    assert audit_proxy_config(true, "127.0.0.1:8888").len() == 1u64
+
+    let apps = Vec.new<str>()
+    apps.push("7-Zip 24.09")
+    apps.push("Ask Toolbar v4")
+    apps.push("PC Optimizer Pro")
+    let pups = audit_pup_names(apps.view_of())
+    assert pups.len() == 2u64
+    assert pups[0u64].category == bt_core.ThreatCategory.Pup
+}

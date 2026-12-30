@@ -1,0 +1,43 @@
+namespace bt_policy
+
+test "Argon2id Tamper Protection hashes, verifies, and rejects wrong PIN" {
+    let salt = [
+        0x11u8, 0x22u8, 0x33u8, 0x44u8, 0x55u8, 0x66u8, 0x77u8, 0x88u8,
+        0x99u8, 0xaau8, 0xbbu8, 0xccu8, 0xddu8, 0xeeu8, 0xffu8, 0x01u8,
+    ]
+    assert hash_tamper_pin("123", salt).is_none()
+    let stored_opt = hash_tamper_pin("4990", salt)
+    assert stored_opt is .Some(_)
+    let Option.Some(stored_hash) = stored_opt else { return }
+    assert verify_tamper_pin("4990", stored_hash)
+    assert !verify_tamper_pin("4991", stored_hash)
+    assert !verify_tamper_pin("4990", "bogus")
+}
+
+test "scheduler respects Play Mode, AC power, and missed catch-up" {
+    let s = ScheduledScan {
+        id: "daily",
+        mode: bt_core.ScanMode.Threat,
+        cadence: ScheduleCadence.Daily,
+        interval_sec: 86400u64,
+        last_run_sec: 1000u64,
+        catch_up_missed: true,
+        ac_power_only: true,
+    }
+    assert !is_scan_due(s, ScheduleContext { now_sec: 5000u64, on_ac_power: true, play_mode_active: false })
+    assert !is_scan_due(s, ScheduleContext { now_sec: 90000u64, on_ac_power: false, play_mode_active: false })
+    assert !is_scan_due(s, ScheduleContext { now_sec: 90000u64, on_ac_power: true, play_mode_active: true })
+    assert is_scan_due(s, ScheduleContext { now_sec: 90000u64, on_ac_power: true, play_mode_active: false })
+    assert default_shields().malware
+}
+
+test "Play Mode triggers on fullscreen or configured game exe" {
+    let running = Vec.new<str>()
+    running.push("explorer.exe")
+    running.push("EldenRing.exe")
+    let games = Vec.new<str>()
+    games.push("eldenring.exe")
+    assert is_play_mode_active(false, running.view_of(), games.view_of())
+    assert is_play_mode_active(true, Vec.new<str>().view_of(), games.view_of())
+    assert !is_play_mode_active(false, running.view_of(), Vec.new<str>().view_of())
+}

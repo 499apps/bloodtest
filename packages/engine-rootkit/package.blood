@@ -1,0 +1,11 @@
+/// Pure-Blood rootkit cross-view detector: raw vs API file/PID diffing,
+/// suspicious driver-path auditing, and hidden Alternate Data Streams (ADS).
+/// Zero capabilities (`caps: []`).
+Package {
+    name: "bt_rootkit"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "bt_core" }
+    ]
+}
