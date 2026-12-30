@@ -1,0 +1,12 @@
+/// Encrypted ChaCha20-Poly1305 quarantine vault with crash-safe quarantine,
+/// SHA-256-verified restore, listing, and purge.
+/// Zero capabilities (`caps: []`); effect-polymorphic via `std.sys.Fs` and `std.sys.Random`.
+Package {
+    name: "bt_quarantine"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "bt_core" }
+        Dep { name: "bt_sigs" }
+    ]
+}

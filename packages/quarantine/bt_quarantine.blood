@@ -1,0 +1,379 @@
+namespace bt_quarantine
+
+priv const MAX_VAULT_FILE_BYTES: u64 = 67108864u64
+
+/// Lifecycle state of a quarantined artifact.
+@derive(Copy, Eq, Show)
+pub enum VaultStatus {
+    Quarantined,
+    Restored,
+    Purged,
+}
+
+/// Stable lowercase status string.
+pub fn status_name(s: VaultStatus) -> str {
+    match s {
+        VaultStatus.Quarantined => "quarantined",
+        VaultStatus.Restored => "restored",
+        VaultStatus.Purged => "purged",
+    }
+}
+
+/// Typed vault errors ensuring fail-closed restoration and safe ID handling.
+@derive(Copy, Eq, Show)
+pub enum VaultError {
+    InvalidId,
+    NotFound,
+    CorruptHeader,
+    DecryptFailed,
+    HashMismatch,
+    RandomFailed,
+}
+
+/// Stable error identifier.
+pub fn vault_error_name(e: VaultError) -> str {
+    match e {
+        VaultError.InvalidId => "invalid_id",
+        VaultError.NotFound => "not_found",
+        VaultError.CorruptHeader => "corrupt_header",
+        VaultError.DecryptFailed => "decrypt_failed",
+        VaultError.HashMismatch => "hash_mismatch",
+        VaultError.RandomFailed => "random_failed",
+    }
+}
+
+/// Metadata record persisted alongside each encrypted quarantine blob.
+pub struct QuarantineRecord {
+    pub id: str,
+    pub original_path: str,
+    pub sha256: str,
+    pub size: u64,
+    pub rule_id: str,
+    pub threat_name: str,
+    pub category: str,
+    pub severity: str,
+    pub status: VaultStatus,
+}
+
+/// Strict allowlist rejecting path traversal (`..`, `/`, `\`) and invalid characters.
+pub fn is_safe_id(id: str) -> bool {
+    if id.is_empty() || id.len() > 64u64 {
+        return false
+    }
+    for i in 0u64..id.len() {
+        let b = id.byte(i)
+        let is_digit = b >= 48u8 && b <= 57u8
+        let is_lower = b >= 97u8 && b <= 122u8
+        let is_dash = b == 45u8
+        if !is_digit && !is_lower && !is_dash {
+            return false
+        }
+    }
+    true
+}
+
+priv fn sanitize_meta_value(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b == 10u8 || b == 13u8 {
+            out.push_byte(32u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv struct AadMeta {
+    id: str,
+    original_path: str,
+    sha256: str,
+    rule_id: str,
+}
+
+priv fn build_aad(meta: AadMeta) -> Vec<u8> {
+    std.bytes.of_str("${meta.id}|${meta.original_path}|${meta.sha256}|${meta.rule_id}")
+}
+
+priv fn encode_meta(rec: QuarantineRecord) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("id=")
+    out.push_str(sanitize_meta_value(rec.id))
+    out.push_str("\noriginal_path=")
+    out.push_str(sanitize_meta_value(rec.original_path))
+    out.push_str("\nsha256=")
+    out.push_str(sanitize_meta_value(rec.sha256))
+    out.push_str("\nsize=")
+    out.push_u64(rec.size)
+    out.push_str("\nrule_id=")
+    out.push_str(sanitize_meta_value(rec.rule_id))
+    out.push_str("\nthreat_name=")
+    out.push_str(sanitize_meta_value(rec.threat_name))
+    out.push_str("\ncategory=")
+    out.push_str(sanitize_meta_value(rec.category))
+    out.push_str("\nseverity=")
+    out.push_str(sanitize_meta_value(rec.severity))
+    out.push_str("\nstatus=")
+    out.push_str(status_name(rec.status))
+    out.push_str("\n")
+    out.into_vec()
+}
+
+priv fn parse_status(s: str) -> VaultStatus {
+    if s == "restored" { return VaultStatus.Restored }
+    if s == "purged" { return VaultStatus.Purged }
+    VaultStatus.Quarantined
+}
+
+priv fn parse_meta(text: str) -> Option<QuarantineRecord> {
+    let id = ""
+    let original_path = ""
+    let sha256 = ""
+    let size: u64 = 0u64
+    let rule_id = ""
+    let threat_name = ""
+    let category = ""
+    let severity = ""
+    let status = VaultStatus.Quarantined
+
+    for line in text.lines() {
+        let eq_opt: Option<u64> = try {
+            Option.Some(line.find("=")?)
+        } catch {
+            std.NotFound => { Option.None }
+        }
+        let Option.Some(idx) = eq_opt else { continue }
+        let k = line[0u64..idx].trim()
+        let v = line[idx + 1u64..line.len()].clone()
+        if k == "id" {
+            id = v
+        } else if k == "original_path" {
+            original_path = v
+        } else if k == "sha256" {
+            sha256 = v
+        } else if k == "size" {
+            size = try {
+                std.num.parse_u64(v.trim())?
+            } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow => 0u64
+            }
+        } else if k == "rule_id" {
+            rule_id = v
+        } else if k == "threat_name" {
+            threat_name = v
+        } else if k == "category" {
+            category = v
+        } else if k == "severity" {
+            severity = v
+        } else if k == "status" {
+            status = parse_status(v.trim())
+        }
+    }
+    if !is_safe_id(id) || original_path.is_empty() || sha256.len() != 64u64 {
+        return Option.None
+    }
+    Option.Some(QuarantineRecord {
+        id,
+        original_path,
+        sha256,
+        size,
+        rule_id,
+        threat_name,
+        category,
+        severity,
+        status,
+    })
+}
+
+priv fn blob_path(vault_dir: str, id: str) -> str {
+    std.path.join(std.path.join(vault_dir, "blobs"), "${id}.btq")
+}
+
+priv fn meta_path(vault_dir: str, id: str) -> str {
+    std.path.join(std.path.join(vault_dir, "meta"), "${id}.btqm")
+}
+
+/// Crash-safe quarantine:
+/// 1. Reads original file without following symlinks (bounded 64 MiB).
+/// 2. Encrypts payload with ChaCha20-Poly1305 AEAD bound to record AAD.
+/// 3. Writes encrypted blob and metadata FIRST, then removes the original file.
+pub fn quarantine_file(
+    vault_dir: str,
+    file_path: str,
+    det: bt_core.Detection,
+    key: [u8; 32],
+) -> QuarantineRecord needs { std.sys.Fs, std.sys.Random } fails { VaultError, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(vault_dir, "blobs"))?
+    std.sys.Fs.make_dir_all(std.path.join(vault_dir, "meta"))?
+
+    let plain_bytes = std.sys.Fs.read_regular_bounded_nofollow(file_path, MAX_VAULT_FILE_BYTES)?
+    let plain_view = plain_bytes.view_of()
+    let sha256 = bt_sigs.sha256_hex(plain_view)
+
+    let rnd = try {
+        std.sys.Random.bytes(28u64)?
+    } catch {
+        std.os.Errno { .. } => { fail VaultError.RandomFailed }
+    }
+    if rnd.len() < 28u64 {
+        fail VaultError.RandomFailed
+    }
+    let id = std.enc.hex_str(rnd[0u64..16u64])
+    let nonce = [0u8; 12]
+    for i in 0u64..12u64 {
+        nonce[i] = rnd[16u64 + i]
+    }
+    let aad = build_aad(AadMeta { id: id.clone(), original_path: file_path.clone(), sha256: sha256.clone(), rule_id: det.rule_id.clone() })
+
+    let blob = std.bytes.Bytes.with_capacity(16u64 + plain_view.len() + 16u64)
+    blob.push_str("BTQ1")
+    blob.push_bytes(nonce)
+    try {
+        std.crypto.chacha20_poly1305_seal(key, nonce, aad.view_of(), plain_view, mut blob)?
+    } catch {
+        std.crypto.AeadSealError.InputTooLong => { fail VaultError.CorruptHeader }
+    }
+
+    let rec = QuarantineRecord {
+        id: id.clone(),
+        original_path: file_path.clone(),
+        sha256,
+        size: plain_view.len(),
+        rule_id: det.rule_id.clone(),
+        threat_name: det.name.clone(),
+        category: bt_core.category_name(det.category),
+        severity: bt_core.severity_name(det.severity),
+        status: VaultStatus.Quarantined,
+    }
+    let meta_bytes = encode_meta(rec)
+
+    // Write encrypted blob and metadata BEFORE removing original file.
+    std.sys.Fs.write(blob_path(vault_dir, id), blob.into_vec())?
+    std.sys.Fs.write(meta_path(vault_dir, id), meta_bytes)?
+    std.sys.Fs.remove(file_path)?
+    rec
+}
+
+/// Lists all valid quarantine metadata records inside `vault_dir`.
+pub fn list_records(vault_dir: str) -> Vec<QuarantineRecord> needs { std.sys.Fs } {
+    let out = Vec.new<QuarantineRecord>()
+    let mdir = std.path.join(vault_dir, "meta")
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try {
+        Option.Some(std.sys.Fs.list(mdir)?)
+    } catch {
+        std.sys.IoError { .. } => { Option.None }
+    }
+    let Option.Some(entries) = entries_opt else { return out }
+    for e in entries {
+        if !e.name.ends_with(".btqm") {
+            continue
+        }
+        let mp = std.path.join(mdir, e.name)
+        let txt_opt: Option<str> = try {
+            Option.Some(std.sys.Fs.read_text(mp)?)
+        } catch {
+            std.sys.IoError { .. } => { Option.None }
+            std.Malformed { .. } => { Option.None }
+        }
+        match txt_opt {
+            Option.Some(txt) => {
+                match parse_meta(txt) {
+                    Option.Some(rec) => { out.push(move rec) }
+                    Option.None => {}
+                }
+            }
+            Option.None => {}
+        }
+    }
+    out
+}
+
+/// Decrypts, verifies AEAD tag + original SHA-256, and restores a quarantined file.
+/// Returns the restored destination path.
+pub fn restore_file(
+    vault_dir: str,
+    id: str,
+    key: [u8; 32],
+    dest_override: Option<str>,
+) -> str needs { std.sys.Fs } fails { VaultError, std.sys.IoError } {
+    if !is_safe_id(id) {
+        fail VaultError.InvalidId
+    }
+    let mp = meta_path(vault_dir, id)
+    let bp = blob_path(vault_dir, id)
+    let meta_txt = try {
+        std.sys.Fs.read_text(mp)?
+    } catch {
+        std.sys.IoError { .. } => { fail VaultError.NotFound }
+        std.Malformed { .. } => { fail VaultError.CorruptHeader }
+    }
+    let Option.Some(rec) = parse_meta(meta_txt) else { fail VaultError.CorruptHeader }
+
+    let blob_vec = try {
+        std.sys.Fs.read(bp)?
+    } catch {
+        std.sys.IoError { .. } => { fail VaultError.NotFound }
+    }
+    let blob = blob_vec.view_of()
+    if blob.len() < 32u64 {
+        fail VaultError.CorruptHeader
+    }
+    if blob[0u64] != 66u8 || blob[1u64] != 84u8 || blob[2u64] != 81u8 || blob[3u64] != 49u8 {
+        fail VaultError.CorruptHeader
+    }
+    let nonce = [0u8; 12]
+    for i in 0u64..12u64 {
+        nonce[i] = blob[4u64 + i]
+    }
+    let sealed = blob[16u64..blob.len()]
+    let aad = build_aad(AadMeta { id: rec.id.clone(), original_path: rec.original_path.clone(), sha256: rec.sha256.clone(), rule_id: rec.rule_id.clone() })
+
+    let plain = std.bytes.Bytes.with_capacity(sealed.len())
+    try {
+        std.crypto.chacha20_poly1305_open(key, nonce, aad.view_of(), sealed, mut plain)?
+    } catch {
+        std.crypto.AeadOpenError.BadTag | std.crypto.AeadOpenError.InputTooLong => { fail VaultError.DecryptFailed }
+    }
+    let restored_sha = bt_sigs.sha256_hex(plain.view_of())
+    if restored_sha != rec.sha256 {
+        fail VaultError.HashMismatch
+    }
+    let dest = match dest_override {
+        Option.Some(p) => p.clone(),
+        Option.None => rec.original_path.clone(),
+    }
+    std.sys.Fs.write(dest, plain.into_vec())?
+
+    let updated = QuarantineRecord {
+        status: VaultStatus.Restored,
+        ..rec
+    }
+    std.sys.Fs.write(mp, encode_meta(updated))?
+    dest
+}
+
+/// Permanently deletes the encrypted blob and metadata record for `id`.
+pub fn purge_record(vault_dir: str, id: str) needs { std.sys.Fs } fails { VaultError } {
+    if !is_safe_id(id) {
+        fail VaultError.InvalidId
+    }
+    let mp = meta_path(vault_dir, id)
+    let bp = blob_path(vault_dir, id)
+    let removed_blob = try {
+        std.sys.Fs.remove(bp)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    let removed_meta = try {
+        std.sys.Fs.remove(mp)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !removed_blob && !removed_meta {
+        fail VaultError.NotFound
+    }
+}

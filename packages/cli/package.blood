@@ -1,5 +1,5 @@
 /// BloodTest command-line interface: unified Home PC Security Suite
-/// (health, audit-ports, audit-hardening, audit-autoruns, audit-vulns, scan, check-url).
+/// (health, audit-ports, audit-hardening, audit-autoruns, audit-vulns, scan, quarantine, feed, check-url).
 Package {
     name: "bt_cli"
     src: "."
@@ -15,5 +15,7 @@ Package {
         Dep { name: "bt_exposure" }
         Dep { name: "bt_hardening" }
         Dep { name: "bt_autoruns" }
+        Dep { name: "bt_intel" }
+        Dep { name: "bt_quarantine" }
     ]
 }

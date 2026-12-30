@@ -9,11 +9,11 @@
 5. **Privilege Separation**: Unprivileged UI/TUI/CLI processes communicate with the privileged daemon strictly via versioned, peer-authenticated local IPC.
 6. **Single Source of ABI Truth**: Tier-2 kernel driver structs are defined once in Blood (`@repr(C) @derive(abi.C)`) and exported as C11 headers via `drivers/abi-gen`.
 
-## Workspace Layout (10 Packages)
+## Workspace Layout (12 Packages)
 
 ```text
 bloodtest/
-├── workspace.blood                  # Pinned toolchain + 10 workspace members
+├── workspace.blood                  # Pinned toolchain + 12 workspace members
 ├── packages/
 │   ├── core-types/      (bt_core, caps: [])      # Severity, Verdict, Detection, AllowRule
 │   ├── platform-api/    (bt_platform, caps: [])  # OS service traits + deterministic mocks
@@ -23,8 +23,10 @@ bloodtest/
 │   ├── engine-vuln/     (bt_vuln, caps: [])      # SemVer, CVE/KEV DB, npm/Cargo/PyPI/Go lockfile parsers
 │   ├── engine-exposure/ (bt_exposure, caps: [])  # Loopback/LAN scope classifier, netstat parser, port risk scorer
 │   ├── engine-hardening/(bt_hardening, caps: []) # HomeSafe & Strict OS posture checks + CIS refs + fix hints
-│   ├── engine-autoruns/ (bt_autoruns, caps: [])  # Persistence audit, LOLBin/IFEO/masquerade rules, reg parser
-│   └── cli/             (bt_cli)                 # Read-only Windows collectors + health/audit/scan/check-url CLI
+│   ├── engine-autoruns/ (bt_autoruns, caps: [])  # Persistence audit, LOLBin/IFEO/masquerade, reg + schtasks parsers
+│   ├── threat-intel/    (bt_intel, caps: [])     # Ed25519 `.btfeed` signer, fail-closed verifier, multi-DB loader
+│   ├── quarantine/      (bt_quarantine, caps: [])# ChaCha20-Poly1305 AEAD vault, crash-safe quarantine/restore/purge
+│   └── cli/             (bt_cli)                 # Live Windows collectors + health/audit/scan/quarantine/feed CLI
 ```
 
 ### Target v1.0 Additions (Phases 2–7)

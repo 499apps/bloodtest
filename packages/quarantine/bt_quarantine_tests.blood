@@ -1,0 +1,112 @@
+namespace bt_quarantine
+
+priv fn vault_key() -> [u8; 32] {
+    [
+        0xa1u8, 0xa2u8, 0xa3u8, 0xa4u8, 0xa5u8, 0xa6u8, 0xa7u8, 0xa8u8,
+        0xb1u8, 0xb2u8, 0xb3u8, 0xb4u8, 0xb5u8, 0xb6u8, 0xb7u8, 0xb8u8,
+        0xc1u8, 0xc2u8, 0xc3u8, 0xc4u8, 0xc5u8, 0xc6u8, 0xc7u8, 0xc8u8,
+        0xd1u8, 0xd2u8, 0xd3u8, 0xd4u8, 0xd5u8, 0xd6u8, 0xd7u8, 0xd8u8,
+    ]
+}
+
+priv fn wrong_key() -> [u8; 32] {
+    [
+        0x00u8, 0xa2u8, 0xa3u8, 0xa4u8, 0xa5u8, 0xa6u8, 0xa7u8, 0xa8u8,
+        0xb1u8, 0xb2u8, 0xb3u8, 0xb4u8, 0xb5u8, 0xb6u8, 0xb7u8, 0xb8u8,
+        0xc1u8, 0xc2u8, 0xc3u8, 0xc4u8, 0xc5u8, 0xc6u8, 0xc7u8, 0xc8u8,
+        0xd1u8, 0xd2u8, 0xd3u8, 0xd4u8, 0xd5u8, 0xd6u8, 0xd7u8, 0xd8u8,
+    ]
+}
+
+priv fn sample_det() -> bt_core.Detection {
+    bt_core.Detection {
+        rule_id: "HEUR-RANSOM-VSS",
+        name: "Ransom.Behavior.ShadowCopyDelete",
+        category: bt_core.ThreatCategory.Ransomware,
+        severity: bt_core.Severity.Critical,
+        score: 90u32,
+        reason: "synthetic test detection",
+    }
+}
+
+test "quarantine encrypts, removes original, lists, restores byte-for-byte, and purges" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        let secret_payload = "SUPER_SECRET_SYNTHETIC_SAMPLE_PAYLOAD_12345"
+        std.sys.write_text("bad.ps1", secret_payload)?
+
+        let rec = quarantine_file("vault", "bad.ps1", sample_det(), vault_key())?
+        assert rec.status == VaultStatus.Quarantined
+        assert !std.sys.Fs.exists("bad.ps1")?
+
+        // Verify encrypted blob exists and does not contain plaintext.
+        let blob_vec = std.sys.Fs.read("vault/blobs/${rec.id}.btq")?
+        let needle = std.bytes.of_str(secret_payload)
+        let pos = std.bytes.find(blob_vec.view_of(), 0u64, blob_vec.len(), needle.view_of())
+        assert pos == blob_vec.len()
+
+        let list = list_records("vault")
+        assert list.len() == 1u64
+        assert list[0u64].id == rec.id
+
+        // Restore verifies AEAD tag + SHA-256 and recovers exact original content.
+        let dest = restore_file("vault", rec.id, vault_key(), Option.None)?
+        assert dest == "bad.ps1"
+        assert std.sys.Fs.read_text("bad.ps1")? == secret_payload
+
+        let after = list_records("vault")
+        assert after[0u64].status == VaultStatus.Restored
+
+        purge_record("vault", rec.id)?
+        assert list_records("vault").is_empty()
+    }
+}
+
+test "tampered ciphertext and wrong key fail closed" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        std.sys.write_text("t.bin", "payload-for-tamper-test")?
+        let rec = quarantine_file("vault", "t.bin", sample_det(), vault_key())?
+
+        let wrong_err: Option<VaultError> = try {
+            let _d = restore_file("vault", rec.id, wrong_key(), Option.None)?
+            Option.None
+        } catch {
+            std.sys.IoError { .. } => Option.None
+            e => Option.Some(e)
+        }
+        assert wrong_err == Option.Some(VaultError.DecryptFailed)
+
+        // Flip 1 byte in ciphertext.
+        let bp = "vault/blobs/${rec.id}.btq"
+        let b = std.sys.Fs.read(bp)?
+        b[b.len() - 1u64] = b[b.len() - 1u64] ^ 0xffu8
+        std.sys.Fs.write(bp, b)?
+
+        let tamper_err: Option<VaultError> = try {
+            let _d = restore_file("vault", rec.id, vault_key(), Option.None)?
+            Option.None
+        } catch {
+            std.sys.IoError { .. } => Option.None
+            e => Option.Some(e)
+        }
+        assert tamper_err == Option.Some(VaultError.DecryptFailed)
+    }
+}
+
+test "path traversal IDs rejected" {
+    assert !is_safe_id("../evil")
+    assert !is_safe_id("a/b")
+    assert !is_safe_id("a\\b")
+    assert !is_safe_id("")
+    assert is_safe_id("0123abcd-ef")
+
+    provide { std.sys.MemFs } {
+        let err: Option<VaultError> = try {
+            let _d = restore_file("vault", "../evil", vault_key(), Option.None)?
+            Option.None
+        } catch {
+            std.sys.IoError { .. } => Option.None
+            e => Option.Some(e)
+        }
+        assert err == Option.Some(VaultError.InvalidId)
+    }
+}

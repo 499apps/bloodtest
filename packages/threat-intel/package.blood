@@ -1,0 +1,13 @@
+/// Signed threat-intelligence feed verifier, signer, and multi-engine loader (`.btfeed`).
+/// Zero capabilities (`caps: []`); Ed25519 signature verification is fail-closed.
+Package {
+    name: "bt_intel"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "bt_core" }
+        Dep { name: "bt_sigs" }
+        Dep { name: "bt_web" }
+        Dep { name: "bt_vuln" }
+    ]
+}

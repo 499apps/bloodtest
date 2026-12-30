@@ -11,6 +11,8 @@ Workspace {
         "packages/engine-exposure",
         "packages/engine-hardening",
         "packages/engine-autoruns",
+        "packages/threat-intel",
+        "packages/quarantine",
         "packages/cli",
     ]
 }

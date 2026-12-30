@@ -1,6 +1,6 @@
 namespace bt_cli
 
-priv const VERSION: str = "0.2.0-dev"
+priv const VERSION: str = "0.3.0-dev"
 priv const MAX_SCAN_FILE_BYTES: u64 = 67108864u64
 priv const MAX_LOCKFILE_BYTES: u64 = 8388608u64
 priv const MAX_WALK_DEPTH: u32 = 32u32
@@ -140,9 +140,25 @@ priv fn random_or_fallback_key() -> std.crypto.SipKey needs { std.sys.Random } {
     }
 }
 
+/// Options controlling scan output format and optional encrypted quarantine.
+pub struct ScanOptions {
+    pub as_json: bool,
+    pub quarantine_enabled: bool,
+    pub vault_dir: str,
+    pub vault_key: [u8; 32],
+}
+
 /// Scans a path (file or directory) and returns `(exit_code, formatted_output)`.
 /// Exit codes: `0` clean, `1` threat/suspicious detected, `2` I/O error.
-pub fn run_scan_path(target: str, as_json: bool, key: std.crypto.SipKey) -> (u8, str) needs { std.sys.Fs } {
+pub fn run_scan_path_with_db(
+    target: str,
+    opts: ScanOptions,
+    db: bt_sigs.SignatureDb,
+) -> (u8, str) needs { std.sys.Fs, std.sys.Random } {
+    let as_json = opts.as_json
+    let quarantine_enabled = opts.quarantine_enabled
+    let vault_dir = opts.vault_dir
+    let vault_key = opts.vault_key
     let files = Vec.new<str>()
     try {
         collect_files(target, 0u32, mut files)?
@@ -151,9 +167,9 @@ pub fn run_scan_path(target: str, as_json: bool, key: std.crypto.SipKey) -> (u8,
             return (2u8, "error: failed to access '${target}': ${e}\n")
         }
     }
-    let db = bt_sigs.default_db(key)
     let allow = Vec.new<bt_core.AllowRule>()
     let results = Vec.new<bt_core.ScanResult>()
+    let q_notes = Vec.new<str>()
     let threats: u64 = 0u64
 
     for file in files {
@@ -167,6 +183,16 @@ pub fn run_scan_path(target: str, as_json: bool, key: std.crypto.SipKey) -> (u8,
                 let res = scan_file_bytes(file, bytes.view_of(), db, allow.view_of())
                 if res.verdict == bt_core.VerdictKind.Malicious || res.verdict == bt_core.VerdictKind.Suspicious {
                     threats = threats + 1u64
+                }
+                if quarantine_enabled && res.verdict == bt_core.VerdictKind.Malicious && !res.detections.is_empty() {
+                    let q_note = try {
+                        let rec = bt_quarantine.quarantine_file(vault_dir, file, res.detections[0u64], vault_key)?
+                        "quarantined:${rec.id}"
+                    } catch {
+                        bt_quarantine.VaultError.InvalidId | bt_quarantine.VaultError.NotFound | bt_quarantine.VaultError.CorruptHeader | bt_quarantine.VaultError.DecryptFailed | bt_quarantine.VaultError.HashMismatch | bt_quarantine.VaultError.RandomFailed => "quarantine_failed:vault_error"
+                        std.sys.IoError { .. } => "quarantine_failed:io_error"
+                    }
+                    q_notes.push(q_note)
                 }
                 results.push(move res)
             }
@@ -187,7 +213,14 @@ pub fn run_scan_path(target: str, as_json: bool, key: std.crypto.SipKey) -> (u8,
         out.push_u64(results.len())
         out.push_str(",\"threats\":")
         out.push_u64(threats)
-        out.push_str(",\"results\":[")
+        out.push_str(",\"quarantined\":[")
+        for i in 0u64..q_notes.len() {
+            if i > 0u64 { out.push_str(",") }
+            out.push_str("\"")
+            out.push_str(json_escape(q_notes[i]))
+            out.push_str("\"")
+        }
+        out.push_str("],\"results\":[")
         for i in 0u64..results.len() {
             if i > 0u64 {
                 out.push_str(",")
@@ -198,6 +231,11 @@ pub fn run_scan_path(target: str, as_json: bool, key: std.crypto.SipKey) -> (u8,
     } else {
         for r in results {
             out.push_str(format_result_text(r))
+        }
+        for note in q_notes {
+            out.push_str("  Vault: ")
+            out.push_str(note)
+            out.push_str("\n")
         }
         out.push_str("Summary: scanned=")
         out.push_u64(results.len())
@@ -304,11 +342,23 @@ priv fn collect_windows_posture() -> bt_hardening.OsPostureSnapshot needs { std.
     let fw_priv = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile", "EnableFirewall", 1u64)
     let fw_pub = reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\PublicProfile", "EnableFirewall", 1u64)
     let uac = reg_dword_eq("HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", "EnableLUA", 1u64)
-    // Defender: missing DisableRealtimeMonitoring or value 0 means enabled.
+    // Defender: missing DisableRealtimeMonitoring or value 0 means enabled; fallback to `sc.exe query WinDefend`.
     let def_raw = reg_dword_eq("HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection", "DisableRealtimeMonitoring", 0u64)
-    let realtime_av = match def_raw {
+    let def_reg = match def_raw {
         Option.Some(v) => Option.Some(v),
         Option.None => reg_dword_eq("HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Real-Time Protection", "DisableRealtimeMonitoring", 0u64),
+    }
+    let realtime_av = match def_reg {
+        Option.Some(v) => Option.Some(v),
+        Option.None => {
+            let sc_args = Vec.new<str>()
+            sc_args.push("query")
+            sc_args.push("WinDefend")
+            match run_readonly_cmd("sc.exe", move sc_args) {
+                Option.Some(txt) => Option.Some(txt.contains("RUNNING")),
+                Option.None => Option.None<bool>,
+            }
+        }
     }
     let smbv1 = match reg_dword_eq("HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters", "SMB1", 0u64) {
         Option.Some(v) => Option.Some(v),
@@ -385,6 +435,36 @@ priv fn collect_windows_autoruns() -> Vec<bt_autoruns.AutostartEntry> needs { st
                 if item.name == "Shell" || item.name == "Userinit" {
                     entries.push(move item)
                 }
+            }
+        }
+        Option.None => {}
+    }
+    let ai_key = "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows"
+    let ai_args = Vec.new<str>()
+    ai_args.push("query")
+    ai_args.push(ai_key.clone())
+    ai_args.push("/v")
+    ai_args.push("AppInit_DLLs")
+    match run_readonly_cmd("reg.exe", move ai_args) {
+        Option.Some(txt) => {
+            let parsed = bt_autoruns.parse_reg_run_output(ai_key, bt_autoruns.PersistenceKind.AppInit, txt)
+            for item in move parsed {
+                entries.push(move item)
+            }
+        }
+        Option.None => {}
+    }
+    let st_args = Vec.new<str>()
+    st_args.push("/query")
+    st_args.push("/fo")
+    st_args.push("csv")
+    st_args.push("/nh")
+    st_args.push("/v")
+    match run_readonly_cmd("schtasks.exe", move st_args) {
+        Option.Some(txt) => {
+            let tasks = bt_autoruns.parse_schtasks_csv(txt)
+            for t in move tasks {
+                entries.push(move t)
             }
         }
         Option.None => {}
@@ -745,8 +825,75 @@ priv fn compute_health_score(hardening_score: u32, port_risks: u64, autorun_risk
     base - total_pen
 }
 
+priv fn default_vault_dir() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("LOCALAPPDATA") {
+        Option.Some(base) if !base.is_empty() => std.path.join(std.path.join(base, "BloodTest"), "vault"),
+        _ => ".bloodtest-vault",
+    }
+}
+
+/// Loads or creates a 32-byte ChaCha20-Poly1305 vault key stored at `<vault_dir>/vault.key`.
+/// Note: Phase 3 will protect this master key via OS DPAPI / Keychain.
+priv fn load_or_create_vault_key(vault_dir: str) -> Option<[u8; 32]> needs { std.sys.Fs, std.sys.Random } {
+    let key_path = std.path.join(vault_dir, "vault.key")
+    let existing_opt: Option<str> = try {
+        Option.Some(std.sys.Fs.read_text(key_path)?)
+    } catch {
+        std.sys.IoError { .. } => { Option.None }
+        std.Malformed { .. } => { Option.None }
+    }
+    match existing_opt {
+        Option.Some(txt) => {
+            return bt_intel.decode_hex_32(txt)
+        }
+        Option.None => {}
+    }
+    let rnd_opt: Option<Vec<u8>> = try {
+        Option.Some(std.sys.Random.bytes(32u64)?)
+    } catch {
+        std.os.Errno { .. } => { Option.None }
+    }
+    let Option.Some(rnd) = rnd_opt else { return Option.None }
+    if rnd.len() < 32u64 {
+        return Option.None
+    }
+    let key = [0u8; 32]
+    for i in 0u64..32u64 {
+        key[i] = rnd[i]
+    }
+    let created_ok = try {
+        std.sys.Fs.make_dir_all(vault_dir)?
+        std.sys.Fs.write(key_path, std.bytes.of_str(std.enc.hex_str(key)))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !created_ok {
+        return Option.None
+    }
+    Option.Some(key)
+}
+
+priv fn parse_named_flag(args: [str], flag: str) -> Option<str> {
+    for i in 1u64..args.len() {
+        if args[i] == flag && i + 1u64 < args.len() {
+            return Option.Some(args[i + 1u64].clone())
+        }
+    }
+    Option.None
+}
+
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for i in 1u64..args.len() {
+        if args[i] == flag {
+            return true
+        }
+    }
+    false
+}
+
 priv fn help_text() -> str {
-    let out = std.bytes.Bytes.with_capacity(512u64)
+    let out = std.bytes.Bytes.with_capacity(640u64)
     out.push_str("BloodTest ${VERSION} — 100% open-source, zero-telemetry Home PC Security Suite (Blood)\n")
     out.push_str("Usage:\n")
     out.push_str("  bloodtest health [--profile home|strict] [--json]\n")
@@ -754,7 +901,12 @@ priv fn help_text() -> str {
     out.push_str("  bloodtest audit-ports [--json]\n")
     out.push_str("  bloodtest audit-autoruns [--json]\n")
     out.push_str("  bloodtest audit-vulns [--path <project_dir>] [--json]\n")
-    out.push_str("  bloodtest scan <path> [--json]\n")
+    out.push_str("  bloodtest scan <path> [--quarantine] [--vault <dir>] [--feed <file> --pubkey <64-hex>] [--json]\n")
+    out.push_str("  bloodtest quarantine list [--vault <dir>] [--json]\n")
+    out.push_str("  bloodtest quarantine restore <id> [--to <path>] [--vault <dir>]\n")
+    out.push_str("  bloodtest quarantine purge <id> [--vault <dir>]\n")
+    out.push_str("  bloodtest feed test-sign <out.btfeed>\n")
+    out.push_str("  bloodtest feed verify <file.btfeed> --pubkey <64-hex>\n")
     out.push_str("  bloodtest check-url <url> [--json]\n")
     out.push_str("  bloodtest version\n")
     out.push_str("  bloodtest help\n")
@@ -885,11 +1037,236 @@ pub fn main() -> u8 {
             }
             let target = args[1u64]
             let key = random_or_fallback_key()
-            let (code, text) = run_scan_path(target, as_json, key)
+            let sig_db = bt_sigs.default_db(key)
+            let feed_opt = parse_named_flag(args.view_of(), "--feed")
+            let pub_opt = parse_named_flag(args.view_of(), "--pubkey")
+            match (feed_opt, pub_opt) {
+                (Option.Some(feed_path), Option.Some(pub_hex)) => {
+                    let Option.Some(pk) = bt_intel.decode_hex_32(pub_hex) else {
+                        let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
+                        return 2u8
+                    }
+                    let feed_txt = try {
+                        std.sys.Fs.read_text(feed_path)?
+                    } catch {
+                        std.sys.IoError { .. } => {
+                            let _ok = write_out_quiet("error: failed to read feed '${feed_path}'\n")
+                            return 2u8
+                        }
+                        std.Malformed { .. } => {
+                            let _ok = write_out_quiet("error: feed '${feed_path}' is not valid UTF-8\n")
+                            return 2u8
+                        }
+                    }
+                    let trusted = Vec.new<[u8; 32]>()
+                    trusted.push(pk)
+                    let verified = try {
+                        bt_intel.verify_bundle(feed_txt, trusted.view_of(), 0u64)?
+                    } catch {
+                        e => {
+                            let _ok = write_out_quiet("error: feed verification failed: ${bt_intel.bundle_error_name(e)}\n")
+                            return 2u8
+                        }
+                    }
+                    let dummy_web = bt_web.new_db(key)
+                    let dummy_vuln = bt_vuln.new_db(key)
+                    let _stats = bt_intel.apply_bundle(verified, mut sig_db, mut dummy_web, mut dummy_vuln)
+                }
+                (Option.Some(_), Option.None) | (Option.None, Option.Some(_)) => {
+                    let _ok = write_out_quiet("error: --feed and --pubkey must be specified together\n")
+                    return 2u8
+                }
+                (Option.None, Option.None) => {}
+            }
+            let do_q = has_flag(args.view_of(), "--quarantine")
+            let vault_dir = parse_named_flag(args.view_of(), "--vault") ?? default_vault_dir()
+            let vault_key = if do_q {
+                let Option.Some(vk) = load_or_create_vault_key(vault_dir) else {
+                    let _ok = write_out_quiet("error: failed to initialize quarantine vault key in '${vault_dir}'\n")
+                    return 2u8
+                }
+                vk
+            } else {
+                [0u8; 32]
+            }
+            let (code, text) = run_scan_path_with_db(
+                target,
+                ScanOptions { as_json, quarantine_enabled: do_q, vault_dir, vault_key },
+                sig_db,
+            )
             if !write_out_quiet(text) {
                 return 2u8
             }
             return code
+        }
+        if cmd == "quarantine" {
+            if args.len() < 2u64 {
+                let _ok = write_out_quiet("error: quarantine requires subcommand: list | restore | purge\n")
+                return 2u8
+            }
+            let sub = args[1u64]
+            let vault_dir = parse_named_flag(args.view_of(), "--vault") ?? default_vault_dir()
+            if sub == "list" {
+                let recs = bt_quarantine.list_records(vault_dir)
+                let out = std.bytes.Bytes.with_capacity(256u64)
+                if as_json {
+                    out.push_str("{\"vault\":\"")
+                    out.push_str(json_escape(vault_dir))
+                    out.push_str("\",\"records\":[")
+                    for i in 0u64..recs.len() {
+                        if i > 0u64 { out.push_str(",") }
+                        let r = recs[i]
+                        out.push_str("{\"id\":\"")
+                        out.push_str(json_escape(r.id))
+                        out.push_str("\",\"original_path\":\"")
+                        out.push_str(json_escape(r.original_path))
+                        out.push_str("\",\"threat\":\"")
+                        out.push_str(json_escape(r.threat_name))
+                        out.push_str("\",\"status\":\"")
+                        out.push_str(bt_quarantine.status_name(r.status))
+                        out.push_str("\",\"size\":")
+                        out.push_u64(r.size)
+                        out.push_str("}")
+                    }
+                    out.push_str("]}\n")
+                } else {
+                    out.push_str("Quarantine Vault (${vault_dir}): ${recs.len()} record(s)\n")
+                    for r in recs {
+                        out.push_str("  - [")
+                        out.push_str(bt_quarantine.status_name(r.status))
+                        out.push_str("] ${r.id}  ${r.threat_name}  (${r.original_path}, ${r.size} bytes)\n")
+                    }
+                }
+                if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
+                return 0u8
+            }
+            if sub == "restore" {
+                if args.len() < 3u64 {
+                    let _ok = write_out_quiet("error: quarantine restore requires <id>\n")
+                    return 2u8
+                }
+                let id = args[2u64]
+                let dest_ov = parse_named_flag(args.view_of(), "--to")
+                let Option.Some(vk) = load_or_create_vault_key(vault_dir) else {
+                    let _ok = write_out_quiet("error: failed to load quarantine vault key\n")
+                    return 2u8
+                }
+                let restored_msg = try {
+                    let dest = bt_quarantine.restore_file(vault_dir, id, vk, dest_ov)?
+                    "restored: ${id} -> ${dest}\n"
+                } catch {
+                    bt_quarantine.VaultError.InvalidId | bt_quarantine.VaultError.NotFound | bt_quarantine.VaultError.CorruptHeader | bt_quarantine.VaultError.DecryptFailed | bt_quarantine.VaultError.HashMismatch | bt_quarantine.VaultError.RandomFailed => {
+                        let _ok = write_out_quiet("error: restore failed for '${id}'\n")
+                        return 2u8
+                    }
+                    std.sys.IoError { .. } => {
+                        let _ok = write_out_quiet("error: I/O failure restoring '${id}'\n")
+                        return 2u8
+                    }
+                }
+                if !write_out_quiet(restored_msg) { return 2u8 }
+                return 0u8
+            }
+            if sub == "purge" {
+                if args.len() < 3u64 {
+                    let _ok = write_out_quiet("error: quarantine purge requires <id>\n")
+                    return 2u8
+                }
+                let id = args[2u64]
+                let purged = try {
+                    bt_quarantine.purge_record(vault_dir, id)?
+                    true
+                } catch {
+                    bt_quarantine.VaultError.InvalidId | bt_quarantine.VaultError.NotFound | bt_quarantine.VaultError.CorruptHeader | bt_quarantine.VaultError.DecryptFailed | bt_quarantine.VaultError.HashMismatch | bt_quarantine.VaultError.RandomFailed => false
+                }
+                if !purged {
+                    let _ok = write_out_quiet("error: failed to purge '${id}'\n")
+                    return 2u8
+                }
+                if !write_out_quiet("purged: ${id}\n") { return 2u8 }
+                return 0u8
+            }
+            let _ok = write_out_quiet("error: unknown quarantine subcommand '${sub}'\n")
+            return 2u8
+        }
+        if cmd == "feed" {
+            if args.len() < 3u64 {
+                let _ok = write_out_quiet("error: feed requires subcommand: test-sign <out> | verify <file> --pubkey <64-hex>\n")
+                return 2u8
+            }
+            let sub = args[1u64]
+            let file_path = args[2u64]
+            if sub == "test-sign" {
+                let rnd_opt: Option<Vec<u8>> = try {
+                    Option.Some(std.sys.Random.bytes(32u64)?)
+                } catch {
+                    std.os.Errno { .. } => { Option.None }
+                }
+                let Option.Some(rnd) = rnd_opt else {
+                    let _ok = write_out_quiet("error: failed to generate Ed25519 seed\n")
+                    return 2u8
+                }
+                if rnd.len() < 32u64 {
+                    let _ok = write_out_quiet("error: insufficient random bytes\n")
+                    return 2u8
+                }
+                let seed = [0u8; 32]
+                for i in 0u64..32u64 {
+                    seed[i] = rnd[i]
+                }
+                let pubkey = std.crypto.ed25519_public(seed)
+                let bundle = bt_intel.sign_bundle(seed, 1u64, "2026-12-30T00:00:00Z", bt_intel.sample_community_payload())
+                let wrote = try {
+                    std.sys.Fs.write(file_path, std.bytes.of_str(bundle))?
+                    true
+                } catch {
+                    std.sys.IoError { .. } => false
+                }
+                if !wrote {
+                    let _ok = write_out_quiet("error: failed to write '${file_path}'\n")
+                    return 2u8
+                }
+                let msg = "signed: ${file_path}\npubkey: ${std.enc.hex_str(pubkey)}\n"
+                if !write_out_quiet(msg) { return 2u8 }
+                return 0u8
+            }
+            if sub == "verify" {
+                let Option.Some(pub_hex) = parse_named_flag(args.view_of(), "--pubkey") else {
+                    let _ok = write_out_quiet("error: feed verify requires --pubkey <64-hex>\n")
+                    return 2u8
+                }
+                let Option.Some(pk) = bt_intel.decode_hex_32(pub_hex) else {
+                    let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
+                    return 2u8
+                }
+                let feed_txt = try {
+                    std.sys.Fs.read_text(file_path)?
+                } catch {
+                    std.sys.IoError { .. } => {
+                        let _ok = write_out_quiet("error: failed to read '${file_path}'\n")
+                        return 2u8
+                    }
+                    std.Malformed { .. } => {
+                        let _ok = write_out_quiet("error: '${file_path}' is not valid UTF-8\n")
+                        return 2u8
+                    }
+                }
+                let trusted = Vec.new<[u8; 32]>()
+                trusted.push(pk)
+                let verified = try {
+                    bt_intel.verify_bundle(feed_txt, trusted.view_of(), 0u64)?
+                } catch {
+                    e => {
+                        let _ok = write_out_quiet("error: verification failed: ${bt_intel.bundle_error_name(e)}\n")
+                        return 2u8
+                    }
+                }
+                let msg = "verified: version=${verified.version} created=${verified.created} pubkey=${verified.pubkey_hex}\n"
+                if !write_out_quiet(msg) { return 2u8 }
+                return 0u8
+            }
+            let _ok = write_out_quiet("error: unknown feed subcommand '${sub}'\n")
+            return 2u8
         }
         if cmd == "check-url" {
             if args.len() < 2u64 {

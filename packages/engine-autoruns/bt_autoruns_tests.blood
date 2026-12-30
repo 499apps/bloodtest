@@ -64,3 +64,13 @@ test "fuzz parse_reg_run_output and audit_autostarts" (seed: u64, mut random: st
     let _f = audit_autostarts(entries.view_of())
     assert entries.len() <= 96u64
 }
+
+test "parse_schtasks_csv skips Microsoft built-ins and flags suspicious task" {
+    let csv = "\"HOST\",\"\\Microsoft\\Windows\\Defrag\\ScheduledDefrag\",\"N/A\",\"Ready\",\"Interactive\",\"x\",\"y\",\"z\",\"%windir%\\system32\\defrag.exe\"\n\"HOST\",\"\\EvilUpdate\",\"N/A\",\"Ready\",\"Interactive\",\"x\",\"y\",\"z\",\"powershell.exe -EncodedCommand ZABlAGwA\"\n\"HOST\",\"\\DisabledTask\",\"N/A\",\"Disabled\",\"Interactive\",\"x\",\"y\",\"z\",\"C:\\Users\\a\\Downloads\\foo.exe\"\n"
+    let entries = parse_schtasks_csv(csv)
+    assert entries.len() == 1u64
+    assert entries[0u64].name == "\\EvilUpdate"
+    let findings = audit_autostarts(entries.view_of())
+    assert findings.len() == 1u64
+    assert findings[0u64].rule_id == "AUTO-LOLBIN"
+}

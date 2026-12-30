@@ -1,0 +1,352 @@
+namespace bt_intel
+
+/// Failure reasons returned by fail-closed `.btfeed` verification.
+@derive(Copy, Eq, Show)
+pub enum BundleError {
+    MalformedHeader,
+    InvalidHex,
+    UntrustedKey,
+    InvalidSignature,
+    DowngradeRejected,
+}
+
+/// Stable error message for CLI/JSON reporting.
+pub fn bundle_error_name(e: BundleError) -> str {
+    match e {
+        BundleError.MalformedHeader => "malformed_header",
+        BundleError.InvalidHex => "invalid_hex",
+        BundleError.UntrustedKey => "untrusted_key",
+        BundleError.InvalidSignature => "invalid_signature",
+        BundleError.DowngradeRejected => "downgrade_rejected",
+    }
+}
+
+/// Cryptographically verified `.btfeed` bundle ready to load into engines.
+pub struct VerifiedBundle {
+    pub version: u64,
+    pub created: str,
+    pub pubkey_hex: str,
+    pub payload: str,
+}
+
+/// Counts of rules applied from a verified `.btfeed` bundle.
+@derive(Copy, Eq, Show)
+pub struct ApplyStats {
+    pub hashes_added: u64,
+    pub patterns_added: u64,
+    pub domains_added: u64,
+    pub advisories_added: u64,
+}
+
+/// Decodes an exact 64-character hex string into `[u8; 32]`.
+pub fn decode_hex_32(hex_str: str) -> Option<[u8; 32]> {
+    let s = hex_str.trim()
+    if s.len() != 64u64 {
+        return Option.None
+    }
+    let out = [0u8; 32]
+    let n_opt: Option<u64> = try {
+        Option.Some(std.enc.hex_decode(s, mut out)?)
+    } catch {
+        std.Malformed { .. } => { Option.None }
+    }
+    let Option.Some(n) = n_opt else { return Option.None }
+    if n != 32u64 {
+        return Option.None
+    }
+    Option.Some(out)
+}
+
+/// Decodes an exact 128-character hex string into `[u8; 64]`.
+pub fn decode_hex_64(hex_str: str) -> Option<[u8; 64]> {
+    let s = hex_str.trim()
+    if s.len() != 128u64 {
+        return Option.None
+    }
+    let out = [0u8; 64]
+    let n_opt: Option<u64> = try {
+        Option.Some(std.enc.hex_decode(s, mut out)?)
+    } catch {
+        std.Malformed { .. } => { Option.None }
+    }
+    let Option.Some(n) = n_opt else { return Option.None }
+    if n != 64u64 {
+        return Option.None
+    }
+    Option.Some(out)
+}
+
+priv fn canonical_signed_message(version: u64, created: str, payload: str) -> str {
+    let buf = std.bytes.Bytes.with_capacity(64u64 + created.len() + payload.len())
+    buf.push_str("BLOODTEST-FEED-V1\nversion:")
+    buf.push_u64(version)
+    buf.push_str("\ncreated:")
+    buf.push_str(created)
+    buf.push_str("\n---\n")
+    buf.push_str(payload)
+    buf.to_str() ?? ""
+}
+
+/// Signs a `.btfeed` payload with an Ed25519 seed (32 bytes) and returns the canonical text bundle.
+pub fn sign_bundle(seed: [u8; 32], version: u64, created: str, payload: str) -> str {
+    let pubkey = std.crypto.ed25519_public(seed)
+    let msg = canonical_signed_message(version, created, payload)
+    let msg_bytes = std.bytes.of_str(msg)
+    let sig = std.crypto.ed25519_sign_bytes(seed, msg_bytes.view_of())
+    let out = std.bytes.Bytes.with_capacity(256u64 + created.len() + payload.len())
+    out.push_str("BLOODTEST-FEED-V1\nversion:")
+    out.push_u64(version)
+    out.push_str("\ncreated:")
+    out.push_str(created)
+    out.push_str("\npubkey:")
+    out.push_str(std.enc.hex_str(pubkey))
+    out.push_str("\nsig:")
+    out.push_str(std.enc.hex_str(sig))
+    out.push_str("\n---\n")
+    out.push_str(payload)
+    out.to_str() ?? ""
+}
+
+priv fn bytes_eq_32(a: [u8; 32], b: [u8; 32]) -> bool {
+    for i in 0u64..32u64 {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_trusted_key(candidate: [u8; 32], trusted: [[u8; 32]]) -> bool {
+    for k in trusted {
+        if bytes_eq_32(candidate, k) {
+            return true
+        }
+    }
+    false
+}
+
+/// Verifies a `.btfeed` bundle fail-closed:
+/// 1. Validates header fields and exact `---` separator.
+/// 2. Rejects version downgrades (`version < min_version`).
+/// 3. Confirms `pubkey` is in `trusted_pubkeys`.
+/// 4. Verifies the Ed25519 signature over the canonical header + payload.
+pub fn verify_bundle(bundle_text: str, trusted_pubkeys: [[u8; 32]], min_version: u64) -> VerifiedBundle fails { BundleError } {
+    let sep_marker = "\n---\n"
+    let sep_opt: Option<u64> = try {
+        Option.Some(bundle_text.find(sep_marker)?)
+    } catch {
+        std.NotFound => { Option.None }
+    }
+    let Option.Some(sep_idx) = sep_opt else { fail BundleError.MalformedHeader }
+    let header_text = bundle_text[0u64..sep_idx]
+    let payload = bundle_text[sep_idx + sep_marker.len()..bundle_text.len()].clone()
+
+    let lines = header_text.lines()
+    if lines.len() < 5u64 || lines[0u64].trim() != "BLOODTEST-FEED-V1" {
+        fail BundleError.MalformedHeader
+    }
+    let ver_opt: Option<u64> = Option.None
+    let created_opt: Option<str> = Option.None
+    let pub_hex_opt: Option<str> = Option.None
+    let sig_hex_opt: Option<str> = Option.None
+
+    for i in 1u64..lines.len() {
+        let line = lines[i].trim()
+        if line.starts_with("version:") {
+            let vstr = line[8u64..line.len()].trim()
+            ver_opt = try {
+                Option.Some(std.num.parse_u64(vstr)?)
+            } catch {
+                std.Malformed { .. } => { Option.None }
+                std.Overflow => { Option.None }
+            }
+        } else if line.starts_with("created:") {
+            created_opt = Option.Some(line[8u64..line.len()].trim().clone())
+        } else if line.starts_with("pubkey:") {
+            pub_hex_opt = Option.Some(line[7u64..line.len()].trim().clone())
+        } else if line.starts_with("sig:") {
+            sig_hex_opt = Option.Some(line[4u64..line.len()].trim().clone())
+        }
+    }
+
+    let Option.Some(version) = ver_opt else { fail BundleError.MalformedHeader }
+    let Option.Some(created) = created_opt else { fail BundleError.MalformedHeader }
+    let Option.Some(pub_hex) = pub_hex_opt else { fail BundleError.MalformedHeader }
+    let Option.Some(sig_hex) = sig_hex_opt else { fail BundleError.MalformedHeader }
+
+    if version < min_version {
+        fail BundleError.DowngradeRejected
+    }
+    let Option.Some(pubkey) = decode_hex_32(pub_hex) else { fail BundleError.InvalidHex }
+    let Option.Some(sig) = decode_hex_64(sig_hex) else { fail BundleError.InvalidHex }
+    if !is_trusted_key(pubkey, trusted_pubkeys) {
+        fail BundleError.UntrustedKey
+    }
+    let msg = canonical_signed_message(version, created, payload)
+    let msg_bytes = std.bytes.of_str(msg)
+    match std.crypto.ed25519_verify_bytes(pubkey, msg_bytes.view_of(), sig) {
+        std.crypto.SignatureCheck.Valid => {
+            VerifiedBundle {
+                version,
+                created,
+                pubkey_hex: pub_hex,
+                payload,
+            }
+        }
+        std.crypto.SignatureCheck.Invalid => {
+            fail BundleError.InvalidSignature
+        }
+    }
+}
+
+priv fn parse_severity(s: str) -> bt_core.Severity {
+    let l = std.text.ascii_lower_str(s.trim())
+    if l == "critical" { return bt_core.Severity.Critical }
+    if l == "high" { return bt_core.Severity.High }
+    if l == "medium" { return bt_core.Severity.Medium }
+    if l == "low" { return bt_core.Severity.Low }
+    bt_core.Severity.Info
+}
+
+priv fn parse_category(s: str) -> bt_core.ThreatCategory {
+    let l = std.text.ascii_lower_str(s.trim())
+    if l == "ransomware" { return bt_core.ThreatCategory.Ransomware }
+    if l == "exploit" { return bt_core.ThreatCategory.Exploit }
+    if l == "pup" { return bt_core.ThreatCategory.Pup }
+    if l == "pum" { return bt_core.ThreatCategory.Pum }
+    if l == "rootkit" { return bt_core.ThreatCategory.Rootkit }
+    if l == "adware" { return bt_core.ThreatCategory.Adware }
+    if l == "phishing" { return bt_core.ThreatCategory.Phishing }
+    if l == "scam" { return bt_core.ThreatCategory.Scam }
+    if l == "tracker" { return bt_core.ThreatCategory.Tracker }
+    if l == "cryptominer" { return bt_core.ThreatCategory.Cryptominer }
+    if l == "brute_force" { return bt_core.ThreatCategory.BruteForce }
+    bt_core.ThreatCategory.Malware
+}
+
+priv fn parse_ecosystem(s: str) -> bt_vuln.Ecosystem {
+    let l = std.text.ascii_lower_str(s.trim())
+    if l == "npm" { return bt_vuln.Ecosystem.Npm }
+    if l == "cargo" { return bt_vuln.Ecosystem.Cargo }
+    if l == "pypi" { return bt_vuln.Ecosystem.PyPi }
+    if l == "go" { return bt_vuln.Ecosystem.Go }
+    if l == "system" { return bt_vuln.Ecosystem.System }
+    bt_vuln.Ecosystem.WindowsApp
+}
+
+priv fn parse_u32_or(s: str, fallback: u32) -> u32 {
+    let v = try {
+        std.num.parse_u64(s.trim())?
+    } catch {
+        std.Malformed { .. } => { fallback.to_u64() }
+        std.Overflow => { fallback.to_u64() }
+    }
+    std.num.min(v, 1000u64).to_u32()
+}
+
+/// Loads all verified sections from `bundle` into the live signature, web, and vuln DBs.
+pub fn apply_bundle(
+    bundle: VerifiedBundle,
+    mut sig_db: bt_sigs.SignatureDb,
+    mut web_db: bt_web.WebFilterDb,
+    mut vuln_db: bt_vuln.AdvisoryDb,
+) -> ApplyStats {
+    let section = ""
+    let hashes_added: u64 = 0u64
+    let patterns_added: u64 = 0u64
+    let domains_added: u64 = 0u64
+    let advisories_added: u64 = 0u64
+
+    for line in bundle.payload.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") {
+            continue
+        }
+        if trimmed == "[HASHES]" || trimmed == "[PATTERNS]" || trimmed == "[DOMAINS]" || trimmed == "[ADVISORIES]" {
+            section = trimmed.clone()
+            continue
+        }
+        let parts = trimmed.split("|")
+        if section == "[HASHES]" && parts.len() >= 7u64 {
+            let digest = parts[0u64].trim()
+            if digest.len() == 64u64 {
+                bt_sigs.add_hash_rule(mut sig_db, digest, bt_sigs.HashRule {
+                    rule_id: parts[4u64].trim().clone(),
+                    name: parts[5u64].trim().clone(),
+                    category: parse_category(parts[1u64]),
+                    severity: parse_severity(parts[2u64]),
+                    score: parse_u32_or(parts[3u64], 85u32),
+                    reason: parts[6u64].trim().clone(),
+                })
+                hashes_added = hashes_added + 1u64
+            }
+        } else if section == "[PATTERNS]" && parts.len() >= 7u64 {
+            let pat_opt = bt_sigs.parse_hex_pattern(parts[5u64].trim())
+            match pat_opt {
+                Option.Some(pat) => {
+                    bt_sigs.add_pattern_rule(mut sig_db, bt_sigs.PatternRule {
+                        rule_id: parts[0u64].trim().clone(),
+                        name: parts[1u64].trim().clone(),
+                        category: parse_category(parts[2u64]),
+                        severity: parse_severity(parts[3u64]),
+                        score: parse_u32_or(parts[4u64], 85u32),
+                        reason: parts[6u64].trim().clone(),
+                        pattern: move pat,
+                        max_offset: 0u64,
+                    })
+                    patterns_added = patterns_added + 1u64
+                }
+                Option.None => {}
+            }
+        } else if section == "[DOMAINS]" && parts.len() >= 5u64 {
+            bt_web.add_domain(mut web_db, parts[0u64].trim(), bt_web.DomainRule {
+                category: parse_category(parts[1u64]),
+                severity: parse_severity(parts[2u64]),
+                score: parse_u32_or(parts[3u64], 80u32),
+                reason: parts[4u64].trim().clone(),
+            })
+            domains_added = domains_added + 1u64
+        } else if section == "[ADVISORIES]" && parts.len() >= 9u64 {
+            let ver_opt = bt_vuln.parse_semver(parts[3u64].trim())
+            match ver_opt {
+                Option.Some(fixed_before) => {
+                    let kev_s = std.text.ascii_lower_str(parts[5u64].trim())
+                    let is_kev = kev_s == "true" || kev_s == "1" || kev_s == "yes"
+                    bt_vuln.add_advisory(mut vuln_db, bt_vuln.Advisory {
+                        cve_id: parts[0u64].trim().clone(),
+                        product: parts[1u64].trim().clone(),
+                        ecosystem: parse_ecosystem(parts[2u64]),
+                        fixed_before,
+                        cvss_x10: parse_u32_or(parts[4u64], 70u32),
+                        cisa_kev: is_kev,
+                        severity: parse_severity(parts[6u64]),
+                        summary: parts[7u64].trim().clone(),
+                        fix_hint: parts[8u64].trim().clone(),
+                    })
+                    advisories_added = advisories_added + 1u64
+                }
+                Option.None => {}
+            }
+        }
+    }
+    ApplyStats {
+        hashes_added,
+        patterns_added,
+        domains_added,
+        advisories_added,
+    }
+}
+
+/// Clean representative sample community feed payload (RFC 2606 `.invalid` domains only).
+pub fn sample_community_payload() -> str {
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    out.push_str("[HASHES]\n")
+    out.push_str("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855|malware|info|0|FEED-SAMPLE-EMPTY|Sample.Marker|demo feed marker\n")
+    out.push_str("[PATTERNS]\n")
+    out.push_str("FEED-PAT-001|Test.FeedPattern|malware|high|80|42 4c ?? 54 53 54|matched signed feed hex pattern\n")
+    out.push_str("[DOMAINS]\n")
+    out.push_str("scam-feed.test.invalid|scam|high|85|signed feed scam domain (RFC 2606 test)\n")
+    out.push_str("[ADVISORIES]\n")
+    out.push_str("CVE-2024-99999|sample-demo-app|windows_app|2.0.0|88|false|high|Demo advisory from signed feed|Upgrade sample-demo-app to >= 2.0.0\n")
+    out.to_str() ?? ""
+}

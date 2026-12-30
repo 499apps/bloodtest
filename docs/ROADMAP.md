@@ -24,14 +24,9 @@ All phases below are in scope for **v1.0** (Windows-first, Linux & macOS CI gree
 - Done: `bt_core`, `bt_platform`, `bt_sigs` (incl. ClamAV `.hsb`/`.ndb` importer), `bt_inspect`, `bt_web`, `bt_vuln` (CVE/KEV + npm/Cargo/PyPI/Go lockfiles), `bt_exposure` (local port/LAN audit), `bt_hardening` (`HomeSafe`/`Strict` CIS/STIG), `bt_autoruns` (persistence/IFEO/LOLBin/masquerade), `bt_cli` (`health`, `audit-ports`, `audit-hardening`, `audit-autoruns`, `audit-vulns`, `scan`, `check-url`).
 - Next: integrate `pkg/binfmt`, full mmap hash/bloom DB, SIMD Aho-Corasick, YARA-compatible compiler & bytecode VM, archive/PDF/OOXML/script unpackers, pure-Blood GBDT ML scorer (EMBER/BODMAS), and TUF Ed25519 + Merkle `intel-pipeline/` compiling AV + ClamAV + NVD/OSV/KEV + Web feeds with the Clean-Corpus Zero-FP CI Gate.
 
-### Phase 2: Encrypted Quarantine, Atomic Remediation, Allow-List & AdwCleaner
-- Encrypted quarantine vault (`XChaCha20-Poly1305` / audited backend + SQLite journal + OS keychain/DPAPI).
-- Transactional rollback across files, locked files (reboot delete), registry, tasks, services, WMI, LaunchAgents, systemd, cron.
-- Per-shield Allow-List & PUP/PUM policy engine.
-- AdwCleaner parity module (adware, toolbars, OEM PUPs, browser prefs, HOSTS/DNS/Winsock repair).
-- Rootkit cross-view scanner (raw NTFS MFT vs Win32, hidden PIDs, ADS, unsigned drivers, ESP/boot integrity).
-- OS Context Menu Scan extensions (Explorer `IExplorerCommand`, Finder, Nautilus/Dolphin).
-- Deep Autoruns collectors (Scheduled Tasks, Services, WMI, Browser Extensions, LaunchAgents, systemd, cron).
+### Phase 2: Encrypted Quarantine, Atomic Remediation, Allow-List & AdwCleaner (Active)
+- Done: ChaCha20-Poly1305 AEAD encrypted quarantine vault (`bt_quarantine`) with crash-safe write-before-delete, SHA-256-verified restore, listing, and purge; Ed25519-signed `.btfeed` threat-intel verifier/loader (`bt_intel`); Scheduled Tasks CSV + `AppInit_DLLs` + Defender `sc.exe` collectors.
+- Next: OS DPAPI/Keychain master-key protection, transactional rollback across registry/tasks/services/WMI/LaunchAgents/systemd/cron, per-shield Allow-List & PUP/PUM policy engine, AdwCleaner parity module, Rootkit cross-view scanner, and OS Context Menu Scan extensions.
 
 ### Phase 3: Privileged Daemon, Tier-1 Real-Time Shields, Scheduler, Play Mode & Tamper Protection
 - SCM / systemd / launchd daemon with authenticated binary IPC.

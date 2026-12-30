@@ -102,6 +102,88 @@ pub fn parse_reg_run_output(location: str, kind: PersistenceKind, text: str) -> 
     out
 }
 
+/// Parses one RFC-4180 style CSV line (supports double-quoted fields and `""` escapes).
+priv fn split_csv_fields(line: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let cur = std.bytes.Bytes.with_capacity(64u64)
+    let in_quotes = false
+    let i: u64 = 0u64
+    let n = line.len()
+    while i < n {
+        let b = line.byte(i)
+        if in_quotes {
+            if b == 34u8 {
+                if i + 1u64 < n && line.byte(i + 1u64) == 34u8 {
+                    cur.push_byte(34u8)
+                    i = i + 2u64
+                    continue
+                }
+                in_quotes = false
+            } else {
+                cur.push_byte(b)
+            }
+        } else {
+            if b == 34u8 {
+                in_quotes = true
+            } else if b == 44u8 {
+                out.push(cur.to_str() ?? "")
+                cur.clear()
+            } else if b != 13u8 {
+                cur.push_byte(b)
+            }
+        }
+        i = i + 1u64
+    }
+    out.push(cur.to_str() ?? "")
+    out
+}
+
+/// Parses `schtasks.exe /query /fo csv /nh /v` output into ScheduledTask entries.
+/// Skips built-in `\Microsoft\Windows\*` tasks, empty actions, and disabled/header rows.
+pub fn parse_schtasks_csv(text: str) -> Vec<AutostartEntry> {
+    let out = Vec.new<AutostartEntry>()
+    let seen = Vec.new<str>()
+    for line in text.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || !trimmed.starts_with("\"") {
+            continue
+        }
+        let cols = split_csv_fields(trimmed)
+        // Standard verbose CSV columns: 1 = TaskName, 3 = Status, 8 = Task To Run.
+        if cols.len() < 9u64 {
+            continue
+        }
+        let task_name = cols[1u64].trim().clone()
+        let status_lower = std.text.ascii_lower_str(cols[3u64].trim())
+        let task_cmd = cols[8u64].trim().clone()
+        if task_name.is_empty() || task_name == "TaskName" || task_cmd.is_empty() || task_cmd == "N/A" {
+            continue
+        }
+        if status_lower == "disabled" {
+            continue
+        }
+        let name_lower = std.text.ascii_lower_str(task_name)
+        if name_lower.starts_with("\\microsoft\\windows\\") {
+            continue
+        }
+        let dup = for s in seen {
+            if s == task_name { break true }
+        } else { false }
+        if dup {
+            continue
+        }
+        seen.push(task_name.clone())
+        out.push(AutostartEntry {
+            kind: PersistenceKind.ScheduledTask,
+            location: "TaskScheduler",
+            name: task_name,
+            command: task_cmd,
+            signed_publisher: Option.None,
+        })
+    }
+    out
+}
+
 priv fn matches_exact_exe_name(cmd_lower: str, exe_name: str) -> bool {
     let n = exe_name.len()
     if cmd_lower.len() < n {

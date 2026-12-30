@@ -15,9 +15,11 @@ priv fn make_eicar_text() -> str {
 }
 
 test "scan clean virtual directory via MemFs" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
         std.sys.write_text("clean.txt", "safe content only")?
-        let (code, text) = run_scan_path("clean.txt", true, test_key())
+        let db = bt_sigs.default_db(test_key())
+        let opts = ScanOptions { as_json: true, quarantine_enabled: false, vault_dir: "", vault_key: [0u8; 32] }
+        let (code, text) = run_scan_path_with_db("clean.txt", opts, db)
         assert code == 0u8
         assert text.contains("\"threats\":0")
         assert text.contains("\"verdict\":\"clean\"")
@@ -25,9 +27,11 @@ test "scan clean virtual directory via MemFs" {
 }
 
 test "scan virtual EICAR file via MemFs detects threat" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
         std.sys.write_text("eicar.com", make_eicar_text())?
-        let (code, text) = run_scan_path("eicar.com", true, test_key())
+        let db = bt_sigs.default_db(test_key())
+        let opts = ScanOptions { as_json: true, quarantine_enabled: false, vault_dir: "", vault_key: [0u8; 32] }
+        let (code, text) = run_scan_path_with_db("eicar.com", opts, db)
         assert code == 1u8
         assert text.contains("\"threats\":1")
         assert text.contains("EICAR-Test-File")
@@ -35,11 +39,25 @@ test "scan virtual EICAR file via MemFs detects threat" {
 }
 
 test "scan virtual suspicious script via MemFs detects heuristic" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
         std.sys.write_text("bad.ps1", "vssadmin delete shadows /all")?
-        let (code, text) = run_scan_path("bad.ps1", false, test_key())
+        let db = bt_sigs.default_db(test_key())
+        let opts = ScanOptions { as_json: false, quarantine_enabled: false, vault_dir: "", vault_key: [0u8; 32] }
+        let (code, text) = run_scan_path_with_db("bad.ps1", opts, db)
         assert code == 1u8
         assert text.contains("HEUR-RANSOM-VSS")
+    }
+}
+
+test "scan with quarantine isolates malicious virtual file" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        std.sys.write_text("dropper.ps1", "vssadmin delete shadows /all")?
+        let db = bt_sigs.default_db(test_key())
+        let opts = ScanOptions { as_json: true, quarantine_enabled: true, vault_dir: "vault", vault_key: [0x42u8; 32] }
+        let (code, text) = run_scan_path_with_db("dropper.ps1", opts, db)
+        assert code == 1u8
+        assert text.contains("quarantined:")
+        assert !std.sys.Fs.exists("dropper.ps1")?
     }
 }
 

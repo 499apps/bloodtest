@@ -6,7 +6,8 @@ Malwarebytes alone stops malware—it does **not** catch outdated vulnerable sof
 
 | Pillar | Open-Source Equivalent | BloodTest Module | Status |
 |---|---|---|---|
-| **Anti-Malware & Real-Time Shields** | Malwarebytes | `bt_sigs`, `bt_inspect`, `bt_web` | Phase 1 slice implemented |
+| **Anti-Malware & Real-Time Shields** | Malwarebytes | `bt_sigs`, `bt_inspect`, `bt_web`, `bt_quarantine` | Phase 1–2 implemented (incl. encrypted quarantine vault) |
+| **Signed Threat-Intel Feeds** | TUF / MalwareBazaar / URLhaus | `bt_intel` (Ed25519 `.btfeed` verifier & loader) | Implemented (fail-closed + downgrade protection) |
 | **Second-Opinion AV Signatures** | ClamAV | `bt_sigs` (`.hsb` SHA-256 + `.ndb` hex-wildcard importers) | Implemented |
 | **Continuous Software CVE Monitor** | Wazuh | `bt_vuln` (installed Windows apps + CISA KEV flags) | Implemented (curated DB + live Uninstall audit) |
 | **Project Dependency Scanner** | OSV-Scanner / Trivy | `bt_vuln` (`package-lock.json`, `Cargo.lock`, `requirements.txt`, `go.mod`) | Implemented |
@@ -62,9 +63,20 @@ bloodtest audit-autoruns --json
 bloodtest audit-vulns --json
 bloodtest audit-vulns --path C:\path\to\project --json
 
-# File & URL threat scanning
+# File & URL threat scanning (optional signed feed & encrypted quarantine)
 bloodtest scan README.md --json
+bloodtest scan suspicious.ps1 --quarantine --vault C:\path\to\vault --json
+bloodtest scan sample.bin --feed community.btfeed --pubkey <64-hex> --json
 bloodtest check-url https://phishing.test.invalid/login --json
+
+# Encrypted quarantine vault management
+bloodtest quarantine list --vault C:\path\to\vault --json
+bloodtest quarantine restore <id> --vault C:\path\to\vault
+bloodtest quarantine purge <id> --vault C:\path\to\vault
+
+# Signed threat-intelligence feed verification & test bundle signing
+bloodtest feed test-sign sample.btfeed
+bloodtest feed verify sample.btfeed --pubkey <64-hex>
 
 # Info
 bloodtest version
