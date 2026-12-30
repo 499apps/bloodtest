@@ -171,16 +171,24 @@ test("R1: crash/stop at every quarantine stage keeps original intact or restorab
     fs.mkdirSync(killRestore, { recursive: true });
 
     const origFiles = [];
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 250; i++) {
       const p = path.join(killDir, `k_${String(i).padStart(3, "0")}.ps1`);
       const buf = makeTriggerPayload(crypto.randomBytes(512));
       fs.writeFileSync(p, buf);
       origFiles.push({ path: p, hash: sha256(buf) });
     }
     const proc = spawn(cli, ["scan", killDir, "--quarantine", "--yes", "--vault", killVault, "--json"], { stdio: "ignore" });
-    await new Promise((r) => setTimeout(r, 800));
-    proc.kill("SIGKILL");
-    await new Promise((r) => proc.once("exit", r));
+    let procExited = false;
+    const exited = new Promise((r) => proc.once("exit", () => { procExited = true; r(); }));
+    const deadline = Date.now() + 2000;
+    while (!procExited && Date.now() < deadline) {
+      if (fs.readdirSync(killVault).some((f) => f.endsWith(".btq"))) break;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    if (!procExited) {
+      proc.kill("SIGKILL");
+    }
+    await exited;
 
     // Check vault restore for whatever made it into the vault before SIGKILL.
     const restHashes = new Set();
