@@ -1,4 +1,4 @@
-/// Pure-Blood AdwCleaner parity engine: HOSTS hijacking, proxy hijacking, and PUP detection.
+/// Pure-Blood adware and PUP cleaner engine: HOSTS hijacking, proxy hijacking, and PUP detection.
 /// Zero capabilities (`caps: []`).
 Package {
     name: "bt_adw"

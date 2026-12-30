@@ -2,7 +2,7 @@
 
 ## Design Principles
 
-1. **Unified Home PC Defense-in-Depth**: Combines Malwarebytes-style AV/real-time shields, ClamAV second-opinion signatures, Wazuh-style CVE monitoring, OSV-Scanner/Trivy dependency auditing, OpenVAS/Nmap local exposure scanning, HardeningKitty CIS/STIG posture scoring, and Sysinternals Autoruns persistence hunting under one zero-telemetry roof.
+1. **Unified Home PC Defense-in-Depth**: Combines free and open-source anti-malware and real-time shields, ClamAV second-opinion signatures, Wazuh-style CVE monitoring, OSV-Scanner/Trivy dependency auditing, OpenVAS/Nmap local exposure scanning, HardeningKitty CIS/STIG posture scoring, and Sysinternals Autoruns persistence hunting under one zero-telemetry roof.
 2. **Zero-GC Memory Safety & Least Privilege**: Every detection, vulnerability, exposure, hardening, and persistence engine runs with `caps: []` in Blood—the compiler statically forbids filesystem, network, process, environment, or clock access inside parsers and rule evaluators.
 3. **Windows-First, Cross-Platform Core**: Core logic is OS-agnostic Blood; live read-only collectors live in `bt_cli` (and future `platform-*` / `daemon` packages behind `service` traits in `packages/platform-api`).
 4. **Deterministic Testability**: Every OS boundary can be substituted via `provide { ... }` layers (`std.sys.MemFs`, mock `ProcessProbe`, mock `PersistenceProbe`, mock `FirewallControl`) for fuzzing, property testing, and `pkg/verify` model checking.
@@ -33,7 +33,7 @@ bloodtest/
 
 ```text
 packages/
-├── engine-heuristics/     # Structural scoring, pure-Blood GBDT ML, PUP/PUM, AdwCleaner, Rootkit
+├── engine-heuristics/     # Structural scoring, pure-Blood GBDT ML, PUP/PUM, Adware/PUP Cleaner, Rootkit
 ├── engine-ransomware/     # Canary files, entropy/velocity state machine, CoW rollback
 ├── engine-exploit/        # Shielded app profiles, mitigations, injection/LOLBin detector
 ├── engine-bruteforce/     # Auth log parser, sliding-window IP blocker, firewall sync

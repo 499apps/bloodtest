@@ -10,7 +10,7 @@ pub enum Severity {
     Critical,
 }
 
-/// High-level threat taxonomy matching Malwarebytes detection categories.
+/// High-level threat taxonomy for BloodTest detection categories.
 @derive(Copy, Eq, Show)
 pub enum ThreatCategory {
     Malware,
@@ -44,7 +44,7 @@ pub enum ScanMode {
     Threat,
     Quick,
     Custom,
-    AdwCleaner,
+    AdwareCleaner,
     Rootkit,
 }
 

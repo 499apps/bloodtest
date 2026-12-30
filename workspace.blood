@@ -12,7 +12,7 @@ Workspace {
         "packages/engine-exposure",
         "packages/engine-hardening",
         "packages/engine-autoruns",
-        "packages/engine-adwcleaner",
+        "packages/engine-adware",
         "packages/engine-ransomware",
         "packages/engine-exploit",
         "packages/engine-bruteforce",

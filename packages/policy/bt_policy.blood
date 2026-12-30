@@ -18,7 +18,7 @@ pub enum ScheduleCadence {
     Monthly,
 }
 
-/// Real-time shield toggle state (Malwarebytes 5-shield parity).
+/// Real-time 5-shield protection toggle state.
 @derive(Copy, Eq, Show)
 pub struct ShieldConfig {
     pub malware: bool,

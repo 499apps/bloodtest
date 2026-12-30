@@ -1,24 +1,24 @@
 # BloodTest
 
-**100% open-source, zero-telemetry, local-first Home PC Security Suite written in [Blood](https://github.com/anomalyco/blood).**
+**A free and open-source malware and security tool (zero telemetry, local-first) written in [Blood](https://github.com/anomalyco/blood).**
 
-Malwarebytes alone stops malware—it does **not** catch outdated vulnerable software, exposed home-network ports, weak Windows settings, or sneaky startup persistence. **BloodTest** unites **every major open-source defense layer** in one fast, memory-safe, zero-telemetry **26-package Blood workspace**:
+**BloodTest** is a unified, free and open-source malware and security tool that helps protect against malware, outdated vulnerable software, exposed home-network ports, weak Windows settings, and suspicious startup persistence in one fast, memory-safe, zero-telemetry **26-package Blood workspace**:
 
-| Pillar | Equivalent Tool(s) | BloodTest Module(s) |
+| Pillar | Focus / Open-Source Scope | BloodTest Module(s) |
 |---|---|---|
-| **Interactive Security Dashboard UI** | Malwarebytes Desktop App | `bt_webui` + `bloodtest ui` (`http://127.0.0.1:4991/`, zero-CDN, dark mode) |
-| **Browser Guard Extension (`wasm32`)** | Malwarebytes Browser Guard | `bt_wasm_guard` + `browser-guard/` (Chromium MV3 + Firefox) |
-| **Anti-Malware & Heuristics** | Malwarebytes + ClamAV | `bt_sigs` (SHA-256, wildcards, EICAR, ClamAV `.hsb`/`.ndb`), `bt_inspect` (PE32/PE32+/script/VSS) |
-| **Real-Time Shields & Daemon** | Malwarebytes Premium | `bt_daemon`, `bt_ransom` (canary + entropy + CoW rollback), `bt_exploit`, `bt_bruteforce`, `bt_web`, `bt_ipc` |
-| **Encrypted Quarantine Vault** | Malwarebytes Quarantine | `bt_quarantine` (ChaCha20-Poly1305 AEAD, crash-safe write-before-delete, SHA-256-verified restore) |
+| **Interactive Security Dashboard UI** | Localhost Dashboard | `bt_webui` + `bloodtest ui` (`http://127.0.0.1:4991/`, zero-CDN, dark mode) |
+| **Browser Guard Extension (`wasm32`)** | WebExtension (Chromium MV3 + Firefox) | `bt_wasm_guard` + `browser-guard/` (Chromium MV3 + Firefox) |
+| **Anti-Malware & Heuristics** | ClamAV-compatible Signatures + Heuristics | `bt_sigs` (SHA-256, wildcards, EICAR, ClamAV `.hsb`/`.ndb`), `bt_inspect` (PE32/PE32+/script/VSS) |
+| **Real-Time Shields & Daemon** | 5 Real-Time Shields + Background Daemon | `bt_daemon`, `bt_ransom` (canary + entropy + CoW rollback), `bt_exploit`, `bt_bruteforce`, `bt_web`, `bt_ipc` |
+| **Encrypted Quarantine Vault** | ChaCha20-Poly1305 AEAD Vault | `bt_quarantine` (ChaCha20-Poly1305 AEAD, crash-safe write-before-delete, SHA-256-verified restore) |
 | **Signed Threat-Intel Feeds** | TUF / Abuse.ch / ClamAV | `bt_intel` (Ed25519 `.btfeed` verifier) + `bt_feedbuild` (Clean-Corpus Zero-FP Gate) |
 | **Continuous Software CVEs** | Wazuh + OSV-Scanner / Trivy | `bt_vuln` (installed Windows apps + CISA KEV + `requirements.txt`/`go.mod`/`Cargo.lock`/`package-lock.json`) |
 | **Open Ports & LAN Exposure** | OpenVAS / Nmap (`vulners`) | `bt_exposure` (loopback vs LAN/all-interfaces, live `netstat -ano`) |
 | **OS Hardening Posture** | HardeningKitty (CIS / STIG) | `bt_hardening` (`HomeSafe` & `Strict` profiles, live `reg.exe` + `sc.exe WinDefend`) |
 | **Persistence & Autostart Hunter** | Sysinternals Autoruns | `bt_autoruns` (Run/RunOnce/Winlogon/AppInit/IFEO/Scheduled Tasks CSV/LOLBins) |
-| **AdwCleaner & Rootkit Audit** | AdwCleaner / GMER | `bt_adw` (HOSTS hijack + proxy + PUPs), `bt_rootkit` (cross-view files/PIDs/drivers/ADS) |
+| **Adware & Rootkit Audit** | HOSTS / Proxy / PUP & Rootkit Audit | `bt_adw` (HOSTS hijack + proxy + PUPs), `bt_rootkit` (cross-view files/PIDs/drivers/ADS) |
 | **Policy, Scam Guard & Privacy VPN** | Tamper PIN / Scam Guard / VPN | `bt_policy` (Argon2id PIN, Scheduler, Play Mode), `bt_scam` (+ HIBP k-anon), `bt_vpn` (BYO-WireGuard) |
-| **Tier-2 Kernel Ring-0 Scaffolds** | `mbam`/`farflt`/`mwac`/`mbae` | `drivers/abi-gen` → `bt_driver_abi.h`, Windows WDK, Linux eBPF LSM, macOS EndpointSecurity |
+| **Tier-2 Kernel Ring-0 Scaffolds** | Windows Minifilter / WFP / eBPF / EndpointSecurity | `drivers/abi-gen` → `bt_driver_abi.h`, Windows WDK, Linux eBPF LSM, macOS EndpointSecurity |
 
 An open-source project by [499apps](https://github.com/499apps).
 

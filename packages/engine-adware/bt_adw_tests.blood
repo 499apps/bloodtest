@@ -1,7 +1,7 @@
 namespace bt_adw
 
 test "audit_hosts_file detects hijack and clean_hosts_file preserves valid entries" {
-    let hosts = "# comment\n127.0.0.1 localhost\n0.0.0.0 www.malwarebytes.com\n127.0.0.1 updates.microsoft.com\n127.0.0.1 my-local-dev.test\n"
+    let hosts = "# comment\n127.0.0.1 localhost\n0.0.0.0 www.virustotal.com\n127.0.0.1 updates.microsoft.com\n127.0.0.1 my-local-dev.test\n"
     let findings = audit_hosts_file(hosts)
     assert findings.len() == 2u64
     assert findings[0u64].rule_id == "ADW-HOSTS-HIJACK"
@@ -9,7 +9,7 @@ test "audit_hosts_file detects hijack and clean_hosts_file preserves valid entri
     let cleaned = clean_hosts_file(hosts)
     assert cleaned.contains("127.0.0.1 localhost")
     assert cleaned.contains("my-local-dev.test")
-    assert !cleaned.contains("malwarebytes.com")
+    assert !cleaned.contains("virustotal.com")
     assert !cleaned.contains("microsoft.com")
 }
 

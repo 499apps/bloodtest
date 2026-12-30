@@ -1399,7 +1399,7 @@ pub fn main() -> u8 {
                 }
                 out.push_str("]}\n")
             } else {
-                out.push_str("AdwCleaner Audit: ${findings.len()} finding(s)\n")
+                out.push_str("Adware & PUP Audit: ${findings.len()} finding(s)\n")
                 for f in findings {
                     out.push_str("  - [${bt_core.severity_name(f.severity)}] ${f.rule_id} (${f.location}) ${f.name}: ${f.reason}\n")
                 }

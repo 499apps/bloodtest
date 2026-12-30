@@ -1,6 +1,6 @@
 namespace bt_adw
 
-/// Finding produced by AdwCleaner-style adware, hijacker, PUP, or network-repair audits.
+/// Finding produced by adware, hijacker, PUP, or network-repair audits.
 pub struct AdwFinding {
     pub rule_id: str,
     pub category: bt_core.ThreatCategory,
@@ -36,7 +36,7 @@ priv fn split_ws(line: str) -> Vec<str> {
 
 priv fn is_protected_hosts_domain(host_lower: str) -> bool {
     let guarded = [
-        "malwarebytes",
+        "clamav",
         "windowsupdate",
         "microsoft.com",
         "virustotal",
