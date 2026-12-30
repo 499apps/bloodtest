@@ -970,16 +970,76 @@ priv fn has_flag(args: [str], flag: str) -> bool {
     false
 }
 
+priv enum FeedLoadResult {
+    None,
+    Loaded(bt_intel.VerifiedBundle),
+    Failed,
+}
+
+priv fn load_verified_feed_from_args(args: [str], min_version: u64) -> FeedLoadResult needs { std.sys.Fs, std.sys.Stdio } {
+    let feed_opt = parse_named_flag(args, "--feed")
+    let pub_opt = parse_named_flag(args, "--pubkey")
+    match (feed_opt, pub_opt) {
+        (Option.Some(feed_path), Option.Some(pub_hex)) => {
+            let Option.Some(pk) = bt_intel.decode_hex_32(pub_hex) else {
+                let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
+                return FeedLoadResult.Failed
+            }
+            let feed_txt = try {
+                std.sys.Fs.read_text(feed_path)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    let _ok = write_out_quiet("error: failed to read feed '${feed_path}'\n")
+                    return FeedLoadResult.Failed
+                }
+                std.Malformed { .. } => {
+                    let _ok = write_out_quiet("error: feed '${feed_path}' is not valid UTF-8\n")
+                    return FeedLoadResult.Failed
+                }
+            }
+            let trusted = Vec.new<[u8; 32]>()
+            trusted.push(pk)
+            try {
+                let verified = bt_intel.verify_bundle(feed_txt, trusted.view_of(), min_version)?
+                FeedLoadResult.Loaded(verified)
+            } catch {
+                e => {
+                    let _ok = write_out_quiet("error: feed verification failed: ${bt_intel.bundle_error_name(e)}\n")
+                    FeedLoadResult.Failed
+                }
+            }
+        }
+        (Option.Some(_), Option.None) | (Option.None, Option.Some(_)) => {
+            let _ok = write_out_quiet("error: --feed and --pubkey must be specified together\n")
+            FeedLoadResult.Failed
+        }
+        (Option.None, Option.None) => FeedLoadResult.None,
+    }
+}
+
+priv fn parse_u64_flag(args: [str], flag: str, fallback: u64) -> u64 {
+    let s = parse_named_flag(args, flag) ?? ""
+    if s.is_empty() {
+        return fallback
+    }
+    try {
+        std.num.parse_u64(s)?
+    } catch {
+        std.Malformed { .. } => fallback
+        std.Overflow => fallback
+    }
+}
+
 priv fn help_text() -> str {
-    let out = std.bytes.Bytes.with_capacity(768u64)
+    let out = std.bytes.Bytes.with_capacity(1024u64)
     out.push_str("BloodTest ${VERSION} — 100% open-source, zero-telemetry Home PC Security Suite (Blood)\n")
     out.push_str("Usage:\n")
-    out.push_str("  bloodtest ui [--port 4991] [--demo] [--max-requests N]\n")
-    out.push_str("  bloodtest health [--profile home|strict] [--json]\n")
+    out.push_str("  bloodtest ui [--port 4991] [--demo] [--feed <file> --pubkey <64-hex>] [--max-requests N]\n")
+    out.push_str("  bloodtest health [--profile home|strict] [--feed <file> --pubkey <64-hex>] [--json]\n")
     out.push_str("  bloodtest audit-hardening [--profile home|strict] [--json]\n")
     out.push_str("  bloodtest audit-ports [--json]\n")
     out.push_str("  bloodtest audit-autoruns [--json]\n")
-    out.push_str("  bloodtest audit-vulns [--path <project_dir>] [--json]\n")
+    out.push_str("  bloodtest audit-vulns [--path <project_dir>] [--feed <file> --pubkey <64-hex>] [--json]\n")
     out.push_str("  bloodtest audit-adw [--json]\n")
     out.push_str("  bloodtest audit-rootkit [--json]\n")
     out.push_str("  bloodtest check-scam \"<message>\" [--json]\n")
@@ -989,8 +1049,9 @@ priv fn help_text() -> str {
     out.push_str("  bloodtest quarantine restore <id> [--to <path>] [--vault <dir>]\n")
     out.push_str("  bloodtest quarantine purge <id> [--vault <dir>]\n")
     out.push_str("  bloodtest feed test-sign <out.btfeed>\n")
-    out.push_str("  bloodtest feed verify <file.btfeed> --pubkey <64-hex>\n")
-    out.push_str("  bloodtest check-url <url> [--json]\n")
+    out.push_str("  bloodtest feed verify <file.btfeed> --pubkey <64-hex> [--json]\n")
+    out.push_str("  bloodtest feed sync --url <https-url> --out <file.btfeed> --pubkey <64-hex> [--min-version <N>]\n")
+    out.push_str("  bloodtest check-url <url> [--feed <file> --pubkey <64-hex>] [--json]\n")
     out.push_str("  bloodtest version\n")
     out.push_str("  bloodtest help\n")
     out.to_str() ?? ""
@@ -1025,7 +1086,7 @@ priv fn parse_path_flag(args: [str]) -> Option<str> {
     Option.None
 }
 
-priv fn build_health_json(profile: bt_hardening.HardeningProfile) -> str needs { std.sys.Process, std.sys.Random } {
+priv fn build_health_json(profile: bt_hardening.HardeningProfile, feed_opt: Option<bt_intel.VerifiedBundle>) -> str needs { std.sys.Process, std.sys.Random } {
     let snap = collect_windows_posture()
     let hard = bt_hardening.evaluate_posture(snap, profile)
     let ports = collect_listening_ports()
@@ -1033,7 +1094,16 @@ priv fn build_health_json(profile: bt_hardening.HardeningProfile) -> str needs {
     let auto_entries = collect_windows_autoruns()
     let auto_findings = bt_autoruns.audit_autostarts(auto_entries.view_of())
     let apps = collect_windows_installed_apps()
-    let vdb = bt_vuln.default_db(random_or_fallback_key())
+    let key = random_or_fallback_key()
+    let vdb = bt_vuln.default_db(key)
+    match feed_opt {
+        Option.Some(vb) => {
+            let dummy_sig = bt_sigs.new_db(key)
+            let dummy_web = bt_web.new_db(key)
+            let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut dummy_web, mut vdb)
+        }
+        Option.None => {}
+    }
     let vuln_findings = bt_vuln.audit_items(apps.view_of(), vdb)
     let score = compute_health_score(hard.score, port_findings.len(), auto_findings.len(), vuln_findings.len())
     "{\"health_score\":${score},\"profile\":\"${bt_hardening.profile_name(profile)}\",\"hardening_score\":${hard.score},\"hardening_grade\":\"${hard.grade}\",\"hardening_failed\":${hard.failed},\"listening_ports\":${ports.len()},\"port_risks\":${port_findings.len()},\"autorun_entries\":${auto_entries.len()},\"autorun_risks\":${auto_findings.len()},\"installed_apps\":${apps.len()},\"vulnerabilities\":${vuln_findings.len()}}\n"
@@ -1151,7 +1221,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
         out.push_str("{\"id\":\"WIN-SMBV1\",\"ref\":\"CIS-18.4.4\",\"title\":\"SMBv1 Legacy Protocol Disabled\",\"status\":\"pass\",\"severity\":\"critical\",\"home_safe\":true,\"explanation\":\"SMBv1 is obsolete and targeted by wormable ransomware.\",\"fix\":\"Turn Windows features on or off -> Uncheck SMB 1.0/CIFS\"},")
         out.push_str("{\"id\":\"WIN-WDIGEST\",\"ref\":\"CIS-18.4.11\",\"title\":\"WDigest Cleartext Credentials Disabled\",\"status\":\"pass\",\"severity\":\"high\",\"home_safe\":true,\"explanation\":\"Prevents plaintext passwords from being cached in LSASS memory.\",\"fix\":\"Set UseLogonCredential DWORD to 0 in WDigest key\"},")
         out.push_str("{\"id\":\"WIN-SECBOOT\",\"ref\":\"CIS-1.1\",\"title\":\"UEFI Secure Boot Enabled\",\"status\":\"pass\",\"severity\":\"medium\",\"home_safe\":true,\"explanation\":\"Verifies bootloaders and OS kernel signatures before startup.\",\"fix\":\"Enable Secure Boot in UEFI/BIOS firmware settings\"},")
-        out.push_str("{\"id\":\"WIN-LLMNR\",\"ref\":\"CIS-18.6.4.2\",\"title\":\"LLMNR Multicast Name Resolution Disabled\",\"status\":\"fail\",\"severity\":\"medium\",\"home_safe\":true,\"explanation\":\"LLMNR broadcasts local name lookups on the LAN, enabling spoofing and credential relay attacks.\",\"fix\":\"Group Policy -> Administrative Templates -> Network -> DNS Client -> Turn off multicast name resolution -> Enabled\"}")
+        out.push_str("{\"id\":\"WIN-LLMNR\",\"ref\":\"CIS-18.6.4.2\",\"title\":\"Turn off LLMNR multicast name resolution\",\"status\":\"fail\",\"severity\":\"medium\",\"home_safe\":true,\"explanation\":\"LLMNR broadcasts local name lookups on the LAN, enabling spoofing and credential relay attacks.\",\"fix\":\"Group Policy -> Administrative Templates -> Network -> DNS Client -> Turn off multicast name resolution -> Enabled\"}")
         out.push_str("]}\n")
         return Option.Some(bt_webui.http_response("200 OK", "application/json", out.to_str() ?? "{}"))
     }
@@ -1220,7 +1290,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     Option.None
 }
 
-priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str, demo_mode: bool) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str, demo_mode: bool, feed_opt: Option<bt_intel.VerifiedBundle>) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
     if req.path == "/" || req.path == "/index.html" {
         return bt_webui.http_response("200 OK", "text/html; charset=utf-8", bt_webui.dashboard_html())
     }
@@ -1237,7 +1307,7 @@ priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str, demo_mode: b
         bt_hardening.HardeningProfile.HomeSafe
     }
     if req.path == "/api/health" {
-        return bt_webui.http_response("200 OK", "application/json", build_health_json(profile))
+        return bt_webui.http_response("200 OK", "application/json", build_health_json(profile, feed_opt))
     }
     if req.path == "/api/hardening" {
         let rep = bt_hardening.evaluate_posture(collect_windows_posture(), profile)
@@ -1255,7 +1325,16 @@ priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str, demo_mode: b
     }
     if req.path == "/api/vulns" {
         let apps = collect_windows_installed_apps()
-        let db = bt_vuln.default_db(random_or_fallback_key())
+        let key = random_or_fallback_key()
+        let db = bt_vuln.default_db(key)
+        match feed_opt {
+            Option.Some(vb) => {
+                let dummy_sig = bt_sigs.new_db(key)
+                let dummy_web = bt_web.new_db(key)
+                let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut dummy_web, mut db)
+            }
+            Option.None => {}
+        }
         let findings = bt_vuln.audit_items(apps.view_of(), db)
         return bt_webui.http_response("200 OK", "application/json", format_vulns_output(apps.view_of(), findings.view_of(), true))
     }
@@ -1271,7 +1350,16 @@ priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str, demo_mode: b
     if req.path == "/api/check-url" {
         let u = bt_webui.query_param(req.query, "u") ?? ""
         let key = random_or_fallback_key()
-        let res = bt_web.check_url(u, bt_web.default_db(key), Vec.new<bt_core.AllowRule>().view_of())
+        let web_db = bt_web.default_db(key)
+        match feed_opt {
+            Option.Some(vb) => {
+                let dummy_sig = bt_sigs.new_db(key)
+                let dummy_vuln = bt_vuln.new_db(key)
+                let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut web_db, mut dummy_vuln)
+            }
+            Option.None => {}
+        }
+        let res = bt_web.check_url(u, web_db, Vec.new<bt_core.AllowRule>().view_of())
         return bt_webui.http_response("200 OK", "application/json", format_result_json(res))
     }
     if req.path == "/api/check-scam" {
@@ -1284,7 +1372,16 @@ priv fn route_ui_request(req: bt_webui.HttpRequest, vault_dir: str, demo_mode: b
         if p.is_empty() {
             return bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"missing ?p=<path>\"}")
         }
-        let db = bt_sigs.default_db(random_or_fallback_key())
+        let key = random_or_fallback_key()
+        let db = bt_sigs.default_db(key)
+        match feed_opt {
+            Option.Some(vb) => {
+                let dummy_web = bt_web.new_db(key)
+                let dummy_vuln = bt_vuln.new_db(key)
+                let _stats = bt_intel.apply_bundle(vb, mut db, mut dummy_web, mut dummy_vuln)
+            }
+            Option.None => {}
+        }
         let opts = ScanOptions { as_json: true, quarantine_enabled: false, vault_dir: vault_dir.clone(), vault_key: [0u8; 32] }
         let (_c, body) = run_scan_path_with_db(p, opts, db)
         return bt_webui.http_response("200 OK", "application/json", body)
@@ -1301,7 +1398,7 @@ priv fn send_all(client: std.os.Fd, data: [u8]) -> bool needs { std.sys.Net } {
     }
 }
 
-priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: bool) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: bool, feed_opt: Option<bt_intel.VerifiedBundle>) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     let addr = std.sys.SocketAddr.V4 {
         ip: std.sys.Ipv4Addr { addr: 0x7f000001u32 },
         port,
@@ -1334,7 +1431,7 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
         if n_read > 0u64 {
             let raw = std.text.from_utf8_lossy(req_buf.view_of())
             let resp = match bt_webui.parse_http_request(raw) {
-                Option.Some(req) => route_ui_request(req, vault_dir, demo_mode),
+                Option.Some(req) => route_ui_request(req, vault_dir, demo_mode, feed_opt),
                 Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
             }
             let _sent = send_all(client, resp.view_of())
@@ -1371,7 +1468,12 @@ pub fn main() -> u8 {
             }
             let vault_dir = parse_named_flag(args.view_of(), "--vault") ?? default_vault_dir()
             let demo_mode = has_flag(args.view_of(), "--demo")
-            return run_ui_server(port, max_reqs, vault_dir, demo_mode)
+            let feed_opt: Option<bt_intel.VerifiedBundle> = match load_verified_feed_from_args(args.view_of(), 0u64) {
+                FeedLoadResult.None => Option.None,
+                FeedLoadResult.Loaded(vb) => Option.Some(vb),
+                FeedLoadResult.Failed => { return 2u8 }
+            }
+            return run_ui_server(port, max_reqs, vault_dir, demo_mode, feed_opt)
         }
         if cmd == "help" || cmd == "--help" || cmd == "-h" {
             let _ok = write_out_quiet(help_text())
@@ -1396,7 +1498,17 @@ pub fn main() -> u8 {
             let auto_entries = collect_windows_autoruns()
             let auto_findings = bt_autoruns.audit_autostarts(auto_entries.view_of())
             let apps = collect_windows_installed_apps()
-            let vdb = bt_vuln.default_db(random_or_fallback_key())
+            let key = random_or_fallback_key()
+            let vdb = bt_vuln.default_db(key)
+            match load_verified_feed_from_args(args.view_of(), 0u64) {
+                FeedLoadResult.None => {}
+                FeedLoadResult.Loaded(vb) => {
+                    let dummy_sig = bt_sigs.new_db(key)
+                    let dummy_web = bt_web.new_db(key)
+                    let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut dummy_web, mut vdb)
+                }
+                FeedLoadResult.Failed => { return 2u8 }
+            }
             let vuln_findings = bt_vuln.audit_items(apps.view_of(), vdb)
             let score = compute_health_score(hard.score, port_findings.len(), auto_findings.len(), vuln_findings.len())
             if as_json {
@@ -1448,7 +1560,17 @@ pub fn main() -> u8 {
                     }
                 }
             }
-            let db = bt_vuln.default_db(random_or_fallback_key())
+            let key = random_or_fallback_key()
+            let db = bt_vuln.default_db(key)
+            match load_verified_feed_from_args(args.view_of(), 0u64) {
+                FeedLoadResult.None => {}
+                FeedLoadResult.Loaded(vb) => {
+                    let dummy_sig = bt_sigs.new_db(key)
+                    let dummy_web = bt_web.new_db(key)
+                    let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut dummy_web, mut db)
+                }
+                FeedLoadResult.Failed => { return 2u8 }
+            }
             let findings = bt_vuln.audit_items(items.view_of(), db)
             if !write_out_quiet(format_vulns_output(items.view_of(), findings.view_of(), as_json)) { return 2u8 }
             return if findings.is_empty() { 0u8 } else { 1u8 }
@@ -1607,45 +1729,14 @@ pub fn main() -> u8 {
             let target = args[1u64]
             let key = random_or_fallback_key()
             let sig_db = bt_sigs.default_db(key)
-            let feed_opt = parse_named_flag(args.view_of(), "--feed")
-            let pub_opt = parse_named_flag(args.view_of(), "--pubkey")
-            match (feed_opt, pub_opt) {
-                (Option.Some(feed_path), Option.Some(pub_hex)) => {
-                    let Option.Some(pk) = bt_intel.decode_hex_32(pub_hex) else {
-                        let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
-                        return 2u8
-                    }
-                    let feed_txt = try {
-                        std.sys.Fs.read_text(feed_path)?
-                    } catch {
-                        std.sys.IoError { .. } => {
-                            let _ok = write_out_quiet("error: failed to read feed '${feed_path}'\n")
-                            return 2u8
-                        }
-                        std.Malformed { .. } => {
-                            let _ok = write_out_quiet("error: feed '${feed_path}' is not valid UTF-8\n")
-                            return 2u8
-                        }
-                    }
-                    let trusted = Vec.new<[u8; 32]>()
-                    trusted.push(pk)
-                    let verified = try {
-                        bt_intel.verify_bundle(feed_txt, trusted.view_of(), 0u64)?
-                    } catch {
-                        e => {
-                            let _ok = write_out_quiet("error: feed verification failed: ${bt_intel.bundle_error_name(e)}\n")
-                            return 2u8
-                        }
-                    }
+            match load_verified_feed_from_args(args.view_of(), 0u64) {
+                FeedLoadResult.None => {}
+                FeedLoadResult.Loaded(vb) => {
                     let dummy_web = bt_web.new_db(key)
                     let dummy_vuln = bt_vuln.new_db(key)
-                    let _stats = bt_intel.apply_bundle(verified, mut sig_db, mut dummy_web, mut dummy_vuln)
+                    let _stats = bt_intel.apply_bundle(vb, mut sig_db, mut dummy_web, mut dummy_vuln)
                 }
-                (Option.Some(_), Option.None) | (Option.None, Option.Some(_)) => {
-                    let _ok = write_out_quiet("error: --feed and --pubkey must be specified together\n")
-                    return 2u8
-                }
-                (Option.None, Option.None) => {}
+                FeedLoadResult.Failed => { return 2u8 }
             }
             let do_q = has_flag(args.view_of(), "--quarantine")
             let vault_dir = parse_named_flag(args.view_of(), "--vault") ?? default_vault_dir()
@@ -1759,11 +1850,81 @@ pub fn main() -> u8 {
             return 2u8
         }
         if cmd == "feed" {
-            if args.len() < 3u64 {
-                let _ok = write_out_quiet("error: feed requires subcommand: test-sign <out> | verify <file> --pubkey <64-hex>\n")
+            if args.len() < 2u64 {
+                let _ok = write_out_quiet("error: feed requires subcommand: test-sign <out> | verify <file> --pubkey <64-hex> [--json] | sync --url <https-url> --out <file> --pubkey <64-hex> [--min-version <N>]\n")
                 return 2u8
             }
             let sub = args[1u64]
+            if sub == "sync" {
+                let Option.Some(feed_url) = parse_named_flag(args.view_of(), "--url") else {
+                    let _ok = write_out_quiet("error: feed sync requires --url <https-url>\n")
+                    return 2u8
+                }
+                if !feed_url.starts_with("https://") {
+                    let _ok = write_out_quiet("error: feed sync requires an https:// URL (refusing insecure transport)\n")
+                    return 2u8
+                }
+                let Option.Some(out_path) = parse_named_flag(args.view_of(), "--out") else {
+                    let _ok = write_out_quiet("error: feed sync requires --out <file.btfeed>\n")
+                    return 2u8
+                }
+                let Option.Some(pub_hex) = parse_named_flag(args.view_of(), "--pubkey") else {
+                    let _ok = write_out_quiet("error: feed sync requires --pubkey <64-hex>\n")
+                    return 2u8
+                }
+                let Option.Some(pk) = bt_intel.decode_hex_32(pub_hex) else {
+                    let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
+                    return 2u8
+                }
+                let min_ver = parse_u64_flag(args.view_of(), "--min-version", 0u64)
+                let curl_args = Vec.new<str>()
+                curl_args.push("-fsSL")
+                curl_args.push("--proto")
+                curl_args.push("=https")
+                curl_args.push("--max-time")
+                curl_args.push("30")
+                curl_args.push(feed_url.clone())
+                let Option.Some(feed_txt) = run_readonly_cmd("curl", move curl_args) else {
+                    let _ok = write_out_quiet("error: failed to download static feed from '${feed_url}'\n")
+                    return 2u8
+                }
+                let trusted = Vec.new<[u8; 32]>()
+                trusted.push(pk)
+                let verified = try {
+                    bt_intel.verify_bundle(feed_txt, trusted.view_of(), min_ver)?
+                } catch {
+                    e => {
+                        let _ok = write_out_quiet("error: downloaded feed verification failed (fail-closed): ${bt_intel.bundle_error_name(e)}\n")
+                        return 2u8
+                    }
+                }
+                let key = random_or_fallback_key()
+                let t_sig = bt_sigs.new_db(key)
+                let t_web = bt_web.new_db(key)
+                let t_vuln = bt_vuln.new_db(key)
+                let stats = bt_intel.apply_bundle(verified, mut t_sig, mut t_web, mut t_vuln)
+                let wrote = try {
+                    std.sys.Fs.write(out_path, std.bytes.of_str(feed_txt))?
+                    true
+                } catch {
+                    std.sys.IoError { .. } => false
+                }
+                if !wrote {
+                    let _ok = write_out_quiet("error: failed to write verified feed to '${out_path}'\n")
+                    return 2u8
+                }
+                let msg = if as_json {
+                    "{\"synced\":true,\"out\":\"${json_escape(out_path)}\",\"version\":${verified.version},\"created\":\"${json_escape(verified.created)}\",\"pubkey\":\"${verified.pubkey_hex}\",\"hashes\":${stats.hashes_added},\"patterns\":${stats.patterns_added},\"domains\":${stats.domains_added},\"advisories\":${stats.advisories_added}}\n"
+                } else {
+                    "synced: ${out_path} (version=${verified.version} created=${verified.created} hashes=${stats.hashes_added} patterns=${stats.patterns_added} domains=${stats.domains_added} advisories=${stats.advisories_added})\n"
+                }
+                if !write_out_quiet(msg) { return 2u8 }
+                return 0u8
+            }
+            if args.len() < 3u64 {
+                let _ok = write_out_quiet("error: feed ${sub} requires a <file> argument\n")
+                return 2u8
+            }
             let file_path = args[2u64]
             if sub == "test-sign" {
                 let rnd_opt: Option<Vec<u8>> = try {
@@ -1830,7 +1991,16 @@ pub fn main() -> u8 {
                         return 2u8
                     }
                 }
-                let msg = "verified: version=${verified.version} created=${verified.created} pubkey=${verified.pubkey_hex}\n"
+                let key = random_or_fallback_key()
+                let t_sig = bt_sigs.new_db(key)
+                let t_web = bt_web.new_db(key)
+                let t_vuln = bt_vuln.new_db(key)
+                let stats = bt_intel.apply_bundle(verified, mut t_sig, mut t_web, mut t_vuln)
+                let msg = if as_json {
+                    "{\"verified\":true,\"version\":${verified.version},\"created\":\"${json_escape(verified.created)}\",\"pubkey\":\"${verified.pubkey_hex}\",\"hashes\":${stats.hashes_added},\"patterns\":${stats.patterns_added},\"domains\":${stats.domains_added},\"advisories\":${stats.advisories_added}}\n"
+                } else {
+                    "verified: version=${verified.version} created=${verified.created} pubkey=${verified.pubkey_hex} hashes=${stats.hashes_added} patterns=${stats.patterns_added} domains=${stats.domains_added} advisories=${stats.advisories_added}\n"
+                }
                 if !write_out_quiet(msg) { return 2u8 }
                 return 0u8
             }
@@ -1845,6 +2015,15 @@ pub fn main() -> u8 {
             let raw_url = args[1u64]
             let key = random_or_fallback_key()
             let db = bt_web.default_db(key)
+            match load_verified_feed_from_args(args.view_of(), 0u64) {
+                FeedLoadResult.None => {}
+                FeedLoadResult.Loaded(vb) => {
+                    let dummy_sig = bt_sigs.new_db(key)
+                    let dummy_vuln = bt_vuln.new_db(key)
+                    let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut db, mut dummy_vuln)
+                }
+                FeedLoadResult.Failed => { return 2u8 }
+            }
             let allow = Vec.new<bt_core.AllowRule>()
             let res = bt_web.check_url(raw_url, db, allow.view_of())
             let ok = if as_json {

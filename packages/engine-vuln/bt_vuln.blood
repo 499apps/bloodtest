@@ -193,6 +193,42 @@ pub fn normalize_product(name: str) -> str {
     if lower.starts_with("node.js") || lower == "nodejs" {
         return "nodejs"
     }
+    if lower.starts_with("notepad++") || lower == "notepadplusplus" {
+        return "notepad++"
+    }
+    if lower.starts_with("git ") || lower == "git" || lower.starts_with("git version") {
+        return "git"
+    }
+    if lower.starts_with("visual studio code") || lower.starts_with("microsoft visual studio code") || lower == "vscode" || lower == "code" {
+        return "vscode"
+    }
+    if lower.starts_with("obs studio") || lower == "obs-studio" {
+        return "obs-studio"
+    }
+    if lower.starts_with("libreoffice") {
+        return "libreoffice"
+    }
+    if lower.starts_with("wireshark") {
+        return "wireshark"
+    }
+    if lower.starts_with("putty") {
+        return "putty"
+    }
+    if lower.starts_with("filezilla") {
+        return "filezilla"
+    }
+    if lower.starts_with("zoom") {
+        return "zoom"
+    }
+    if lower.starts_with("discord") {
+        return "discord"
+    }
+    if lower.starts_with("microsoft edge") || lower == "edge" {
+        return "edge"
+    }
+    if lower.starts_with("curl ") || lower == "curl" {
+        return "curl"
+    }
     lower
 }
 
@@ -236,6 +272,17 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         severity: bt_core.Severity.Critical,
         summary: "Animation timeline use-after-free actively exploited in the wild",
         fix_hint: "Update Mozilla Firefox via Menu -> Help -> About Firefox",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2025-0411",
+        product: "7-zip",
+        ecosystem: Ecosystem.WindowsApp,
+        fixed_before: SemVer { major: 24u64, minor: 9u64, patch: 0u64 },
+        cvss_x10: 70u32,
+        cisa_kev: true,
+        severity: bt_core.Severity.High,
+        summary: "7-Zip bypasses Mark-of-the-Web protection when extracting files from a crafted archive.",
+        fix_hint: "Upgrade 7-Zip to version 24.09 or newer from 7-zip.org or winget upgrade --id 7zip.7zip",
     })
     add_advisory(mut db, Advisory {
         cve_id: "CVE-2024-11477",
@@ -329,6 +376,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
 }
 
 /// Checks installed applications or dependencies against `db` advisories.
+/// Iterates newest-to-oldest per product so signed `.btfeed` overrides take precedence
+/// over built-in entries for the same CVE ID without duplicating findings.
 pub fn audit_items(items: [InstalledItem], db: AdvisoryDb) -> Vec<VulnFinding> {
     let findings = Vec.new<VulnFinding>()
     for item in items {
@@ -337,22 +386,38 @@ pub fn audit_items(items: [InstalledItem], db: AdvisoryDb) -> Vec<VulnFinding> {
         let key = normalize_product(item.name)
         match db.by_product.get_view_str(key) {
             Option.Some(adv_list) => {
-                for adv in adv_list {
+                let seen_cves = Vec.new<str>()
+                let len = adv_list.len()
+                for offset in 0u64..len {
+                    let adv = adv_list[len - 1u64 - offset]
+                    let already_seen = for sc in seen_cves {
+                        if sc == adv.cve_id {
+                            break true
+                        }
+                    } else {
+                        false
+                    }
+                    if already_seen {
+                        continue
+                    }
                     let eco_match = adv.ecosystem == item.ecosystem
                         || adv.ecosystem == Ecosystem.System
                         || item.ecosystem == Ecosystem.System
-                    if eco_match && semver_lt(ver, adv.fixed_before) {
-                        findings.push(VulnFinding {
-                            cve_id: adv.cve_id.clone(),
-                            item_name: item.name.clone(),
-                            installed_version: item.version.clone(),
-                            fixed_version: format_semver(adv.fixed_before),
-                            cvss_x10: adv.cvss_x10,
-                            cisa_kev: adv.cisa_kev,
-                            severity: adv.severity,
-                            summary: adv.summary.clone(),
-                            fix_hint: adv.fix_hint.clone(),
-                        })
+                    if eco_match {
+                        seen_cves.push(adv.cve_id.clone())
+                        if semver_lt(ver, adv.fixed_before) {
+                            findings.push(VulnFinding {
+                                cve_id: adv.cve_id.clone(),
+                                item_name: item.name.clone(),
+                                installed_version: item.version.clone(),
+                                fixed_version: format_semver(adv.fixed_before),
+                                cvss_x10: adv.cvss_x10,
+                                cisa_kev: adv.cisa_kev,
+                                severity: adv.severity,
+                                summary: adv.summary.clone(),
+                                fix_hint: adv.fix_hint.clone(),
+                            })
+                        }
                     }
                 }
             }

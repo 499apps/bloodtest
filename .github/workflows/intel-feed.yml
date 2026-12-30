@@ -2,15 +2,15 @@ name: Threat Intel Feed Pipeline
 
 on:
   schedule:
-    - cron: "0 6 * * 1"
+    - cron: "0 */2 * * *"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-and-gate-feed:
-    name: Build & Zero-FP Gate (.btfeed)
+    name: Aggregate, Gate, Sign & Publish (.btfeed)
     runs-on: ubuntu-latest
     env:
       BLOOD_VERSION: "0.0.28"
@@ -19,21 +19,90 @@ jobs:
         with:
           lfs: false
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install Blood
         run: |
           curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
           sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Build feed compiler, run Zero-FP gate, and upload artifact
+      - name: Aggregate real-time CVE & IOC feeds (CISA KEV + cvelistV5 + GHSA + TweetFeed)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p target
+          node scripts/fetch-cve-feed.mjs --out target/community.payload.txt --meta target/community.meta.json
+
+      - name: Build feed compiler & CLI, compile, Zero-FP gate, and Ed25519 sign (.btfeed)
+        env:
+          BLOODTEST_FEED_SEED_HEX: ${{ secrets.BLOODTEST_FEED_SEED_HEX }}
+        run: |
+          set -euo pipefail
           blood load .
           blood build bt_feedbuild.main -o target/bloodtest-feedbuild
-          ./target/bloodtest-feedbuild --out target/community.btfeed
+          blood build bt_cli.main -o target/bloodtest
 
-      - name: Upload signed feed artifact
+          FEED_VERSION=$(date -u +%Y%m%d%H)
+          FEED_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          SEED_ARGS=()
+          if [ -n "${BLOODTEST_FEED_SEED_HEX:-}" ]; then
+            SEED_FILE=$(mktemp)
+            chmod 600 "$SEED_FILE"
+            trap 'rm -f "$SEED_FILE"' EXIT
+            printf '%s' "$BLOODTEST_FEED_SEED_HEX" > "$SEED_FILE"
+            SEED_ARGS=(--seed-file "$SEED_FILE")
+          fi
+
+          ./target/bloodtest-feedbuild \
+            --payload target/community.payload.txt \
+            --version "$FEED_VERSION" \
+            --created "$FEED_CREATED" \
+            "${SEED_ARGS[@]}" \
+            --out target/community.btfeed | tee target/community.build.log
+
+          awk '/^pubkey:/ {print $2}' target/community.build.log > target/community.btfeed.pub
+          test -s target/community.btfeed.pub
+
+          ./target/bloodtest feed verify target/community.btfeed \
+            --pubkey "$(cat target/community.btfeed.pub)" \
+            --json | tee target/community.verify.json
+
+      - name: Upload signed feed artifacts
         uses: actions/upload-artifact@v4
         with:
           name: community-btfeed
-          path: target/community.btfeed
+          path: |
+            target/community.btfeed
+            target/community.btfeed.pub
+            target/community.meta.json
+            target/community.verify.json
+
+      - name: Publish rolling intel-feed-latest release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="intel-feed-latest"
+          TITLE="BloodTest Real-Time Threat Intel Feed (rolling)"
+          NOTES="Automated Ed25519-signed CVE, fix version, and IOC bundle updated every 2 hours from CISA KEV, CVEProject/cvelistV5, GitHub Advisory Database (GHSA), and TweetFeed. Zero telemetry — download statically and verify offline with \`bloodtest feed verify\` or \`bloodtest feed sync\`."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              target/community.btfeed \
+              target/community.btfeed.pub \
+              target/community.meta.json \
+              --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" \
+              target/community.btfeed \
+              target/community.btfeed.pub \
+              target/community.meta.json \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest=false
+          fi

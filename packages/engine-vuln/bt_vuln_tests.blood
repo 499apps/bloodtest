@@ -71,7 +71,7 @@ test "fuzz parse_semver and lockfile parsers" (seed: u64, mut random: std.Tape) 
     assert c.len() <= 96u64
 }
 
-test "default_db advisory integrity and CVE-2024-11477 is not marked CISA KEV" {
+test "default_db advisory integrity and CVE-2025-0411 vs CVE-2024-11477 KEV status" {
     let db = default_db(test_key())
     let items = Vec.new<InstalledItem>()
     items.push(InstalledItem { name: "chrome", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
@@ -86,17 +86,66 @@ test "default_db advisory integrity and CVE-2024-11477 is not marked CISA KEV" {
     items.push(InstalledItem { name: "h2", version: "0.0.1", ecosystem: Ecosystem.Cargo, source: "test" })
 
     let findings = audit_items(items.view_of(), db)
-    assert findings.len() == 10u64
-    let saw_7zip = false
+    assert findings.len() == 11u64
+    let saw_2025_kev = false
+    let saw_2024_non_kev = false
     for f in findings {
         assert f.cve_id.starts_with("CVE-")
         assert f.cvss_x10 >= 1u32 && f.cvss_x10 <= 100u32
         assert !f.summary.is_empty()
         assert !f.fix_hint.is_empty()
+        if f.cve_id == "CVE-2025-0411" {
+            assert f.cisa_kev
+            saw_2025_kev = true
+        }
         if f.cve_id == "CVE-2024-11477" {
             assert !f.cisa_kev
-            saw_7zip = true
+            saw_2024_non_kev = true
         }
     }
-    assert saw_7zip
+    assert saw_2025_kev
+    assert saw_2024_non_kev
+}
+
+test "normalize_product recognizes extended Windows apps" {
+    assert normalize_product("Notepad++ (64-bit)") == "notepad++"
+    assert normalize_product("Git version 2.47.1") == "git"
+    assert normalize_product("Microsoft Visual Studio Code") == "vscode"
+    assert normalize_product("OBS Studio 31.0.0") == "obs-studio"
+    assert normalize_product("LibreOffice 24.8") == "libreoffice"
+    assert normalize_product("Wireshark 4.4.0") == "wireshark"
+    assert normalize_product("PuTTY release 0.81") == "putty"
+    assert normalize_product("FileZilla 3.67.1") == "filezilla"
+    assert normalize_product("Zoom Workplace") == "zoom"
+    assert normalize_product("Discord") == "discord"
+    assert normalize_product("Microsoft Edge") == "edge"
+    assert normalize_product("curl 8.11.0") == "curl"
+}
+
+test "newer feed advisory overrides built-in CVE without duplicating findings" {
+    let db = default_db(test_key())
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2025-0411",
+        product: "7-zip",
+        ecosystem: Ecosystem.WindowsApp,
+        fixed_before: SemVer { major: 25u64, minor: 0u64, patch: 0u64 },
+        cvss_x10: 91u32,
+        cisa_kev: true,
+        severity: bt_core.Severity.Critical,
+        summary: "Updated override summary",
+        fix_hint: "Upgrade to 25.0.0",
+    })
+    let items = Vec.new<InstalledItem>()
+    items.push(InstalledItem {
+        name: "7-Zip 24.09 (x64)",
+        version: "24.09",
+        ecosystem: Ecosystem.WindowsApp,
+        source: "test",
+    })
+    let findings = audit_items(items.view_of(), db)
+    assert findings.len() == 1u64
+    assert findings[0u64].cve_id == "CVE-2025-0411"
+    assert findings[0u64].fixed_version == "25.0.0"
+    assert findings[0u64].cvss_x10 == 91u32
+    assert findings[0u64].summary == "Updated override summary"
 }

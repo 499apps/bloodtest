@@ -367,10 +367,15 @@ test("UI/UX & WCAG AA audit on live bloodtest ui --demo dashboard", async () => 
       const availWidth = inp.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       return {
         brandVer: document.querySelector('.brand-ver')?.textContent?.trim(),
+        kPorts: document.getElementById('k-ports')?.textContent?.trim(),
+        kAuto: document.getElementById('k-auto')?.textContent?.trim(),
+        kVuln: document.getElementById('k-vuln')?.textContent?.trim(),
         appsSub: document.getElementById('k-vuln-sub')?.textContent?.trim(),
         autoSub: document.getElementById('k-auto-sub')?.textContent?.trim(),
         hasNewCve: document.body.innerText.includes('CVE-2025-0411'),
         hasOldCve: document.body.innerText.includes('CVE-2024-11477'),
+        hasNewLlmnr: document.body.innerText.includes('Turn off LLMNR multicast name resolution'),
+        hasOldLlmnr: document.body.innerText.includes('LLMNR Multicast Name Resolution Disabled'),
         lastBottom: Math.round(lastBottom),
         innerHeight: window.innerHeight,
         phWidth: Math.round(phWidth),
@@ -378,10 +383,15 @@ test("UI/UX & WCAG AA audit on live bloodtest ui --demo dashboard", async () => 
       };
     })()`);
     assert.equal(dashState.brandVer, "v1.0.0-rc1");
+    assert.equal(dashState.kPorts, "1 risk");
+    assert.equal(dashState.kAuto, "1 alert");
+    assert.equal(dashState.kVuln, "1 CVE");
     assert.equal(dashState.appsSub, "9 installed apps checked");
     assert.equal(dashState.autoSub, "6 startup entries");
     assert.equal(dashState.hasNewCve, true);
     assert.equal(dashState.hasOldCve, false);
+    assert.equal(dashState.hasNewLlmnr, true);
+    assert.equal(dashState.hasOldLlmnr, false);
     assert.ok(dashState.lastBottom <= dashState.innerHeight, `Dashboard findings table cut off: lastRow.bottom=${dashState.lastBottom} > ${dashState.innerHeight}`);
     assert.ok(dashState.phWidth <= dashState.availWidth, `Search placeholder truncated: ${dashState.phWidth}px > ${dashState.availWidth}px`);
 
@@ -389,13 +399,20 @@ test("UI/UX & WCAG AA audit on live bloodtest ui --demo dashboard", async () => 
     const contrastDash = await browser.eval(WCAG_AUDIT_EXPR);
     assert.deepEqual(contrastDash, [], `WCAG contrast failures on Dashboard: ${JSON.stringify(contrastDash, null, 2)}`);
 
-    // 3. Zero overlap & zero horizontal overflow across 3 viewports
+    // 3. Zero overlap & zero horizontal overflow across 3 viewports (+ 1024x640 above-the-fold)
     for (const [w, h] of [[1280, 800], [1024, 640], [390, 844]]) {
       await browser.setViewport(w, h);
       await new Promise((r) => setTimeout(r, 80));
       const layout = await browser.eval(OVERLAP_CHECK_EXPR);
       assert.equal(layout.overflowX, false, `Horizontal overflow at ${w}x${h}: scrollWidth=${layout.scrollWidth} > innerWidth=${layout.innerWidth}`);
       assert.deepEqual(layout.issues, [], `Overlap issues at ${w}x${h}: ${layout.issues.join(", ")}`);
+      if (w === 1024 && h === 640) {
+        const fold = await browser.eval(`(() => {
+          const rows = [...document.querySelectorAll('#tbl-dash tbody tr')];
+          return { lastBottom: Math.round(rows[rows.length - 1].getBoundingClientRect().bottom), innerHeight: window.innerHeight };
+        })()`);
+        assert.ok(fold.lastBottom <= fold.innerHeight, `1024x640 findings table cut off: lastRow.bottom=${fold.lastBottom} > ${fold.innerHeight}`);
+      }
     }
     await browser.setViewport(1280, 800);
 

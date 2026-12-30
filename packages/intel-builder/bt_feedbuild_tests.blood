@@ -6,3 +6,35 @@ test "verify_zero_false_positives passes on clean default DBs" {
     let web_db = bt_web.default_db(key)
     assert verify_zero_false_positives(sig_db, web_db)
 }
+
+test "verify_clean_advisories passes on clean default DB and rejects poisoned DB" {
+    let key = std.crypto.SipKey.from_bytes([0x27u8; 16])
+    let vuln_db = bt_vuln.default_db(key)
+    assert verify_clean_advisories(vuln_db)
+
+    bt_vuln.add_advisory(mut vuln_db, bt_vuln.Advisory {
+        cve_id: "CVE-2099-0001",
+        product: "chrome",
+        ecosystem: bt_vuln.Ecosystem.WindowsApp,
+        fixed_before: bt_vuln.SemVer { major: 9999u64, minor: 0u64, patch: 0u64 },
+        cvss_x10: 98u32,
+        cisa_kev: true,
+        severity: bt_core.Severity.Critical,
+        summary: "Poisoned test advisory",
+        fix_hint: "Should trigger advisory FP gate",
+    })
+    assert !verify_clean_advisories(vuln_db)
+}
+
+test "verify_zero_false_positives rejects poisoned web DB" {
+    let key = std.crypto.SipKey.from_bytes([0x33u8; 16])
+    let sig_db = bt_sigs.default_db(key)
+    let web_db = bt_web.default_db(key)
+    bt_web.add_domain(mut web_db, "github.com", bt_web.DomainRule {
+        category: bt_core.ThreatCategory.Phishing,
+        severity: bt_core.Severity.Critical,
+        score: 99u32,
+        reason: "Poisoned allowlisted domain",
+    })
+    assert !verify_zero_false_positives(sig_db, web_db)
+}

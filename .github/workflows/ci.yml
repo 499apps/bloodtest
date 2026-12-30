@@ -79,6 +79,7 @@ jobs:
           blood build bt_cli.main -o target/bloodtest
           blood build bt_daemon.main -o target/bloodtest-daemon
           blood build bt_feedbuild.main -o target/bloodtest-feedbuild
+          BLOODTEST_BIN=target/bloodtest BLOODTEST_FEEDBUILD_BIN=target/bloodtest-feedbuild node --test tests/cve-feed.test.mjs
           BLOODTEST_BIN=target/bloodtest node --test tests/backend.test.mjs
           BLOODTEST_BIN=target/bloodtest node --test tests/ui-ux.test.mjs
 
@@ -101,5 +102,7 @@ jobs:
           Copy-Item -Force $d target\bloodtest-daemon.exe
           Copy-Item -Force $f target\bloodtest-feedbuild.exe
           $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
+          $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
+          node --test tests/cve-feed.test.mjs
           node --test tests/backend.test.mjs
           node --test tests/ui-ux.test.mjs

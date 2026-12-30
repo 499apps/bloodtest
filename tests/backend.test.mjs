@@ -174,6 +174,12 @@ test("live demo HTTP server: headers, JS syntax, cross-endpoint consistency, zer
       assert.match(m, /^C:\\Users\\demo$/i, `Unexpected real username path in demo data: ${m}`);
     }
 
+    // LLMNR wording check
+    const llmnrCheck = hardening.checks.find((c) => c.id === "WIN-LLMNR");
+    assert.ok(llmnrCheck, "WIN-LLMNR check missing in demo /api/hardening");
+    assert.equal(llmnrCheck.title, "Turn off LLMNR multicast name resolution");
+    assert.ok(!allDemoJson.includes("LLMNR Multicast Name Resolution Disabled"));
+
     // CVE / KEV integrity
     assert.ok(vulns.vulnerabilities.length >= 1);
     for (const v of vulns.vulnerabilities) {
@@ -277,9 +283,11 @@ test("CLI E2E: help, scan, URL/scam checks, encrypted quarantine round-trip, and
     const pubkey = signRes.stdout.match(/pubkey:\s*([0-9a-f]{64})/i)?.[1];
     assert.ok(pubkey, `Missing pubkey in sign output: ${signRes.stdout}`);
 
-    const verifyOk = runCli(bin, ["feed", "verify", feedPath, "--pubkey", pubkey]);
+    const verifyOk = runCli(bin, ["feed", "verify", feedPath, "--pubkey", pubkey, "--json"]);
     assert.equal(verifyOk.status, 0, verifyOk.stdout + verifyOk.stderr);
-    assert.ok(verifyOk.stdout.includes("verified:"));
+    const verifyJson = JSON.parse(verifyOk.stdout);
+    assert.equal(verifyJson.verified, true);
+    assert.ok(verifyJson.advisories >= 1, "Expected advisories >= 1 in verified feed JSON");
 
     const badPubkey = "0".repeat(64);
     const verifyBad = runCli(bin, ["feed", "verify", feedPath, "--pubkey", badPubkey]);
@@ -315,6 +323,11 @@ test("repository assets, README screenshot links, worker allowlist, and trademar
   for (const name of expectedPngs) {
     assert.ok(workerSrc.includes(`"${name}"`), `site/worker.js missing ${name} in ALLOWED_SCREENSHOTS`);
   }
+
+  const intelWf = fs.readFileSync(path.join(ROOT, ".github", "workflows", "intel-feed.yml"), "utf8");
+  assert.ok(intelWf.includes('cron: "0 */2 * * *"'), "intel-feed.yml must run every 2 hours");
+  assert.ok(intelWf.includes("scripts/fetch-cve-feed.mjs"), "intel-feed.yml must run fetch-cve-feed.mjs");
+  assert.ok(intelWf.includes("intel-feed-latest"), "intel-feed.yml must publish rolling intel-feed-latest release");
 
   // Scan key text files for zero forbidden trademark/legacy name references
   const textFiles = [

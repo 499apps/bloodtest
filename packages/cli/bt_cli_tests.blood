@@ -195,30 +195,30 @@ test "route_demo_api serves all 8 consistent zero-PII routes with CVE-2025-0411"
 
 test "route_ui_request handles HTML, URL, scam, scan, missing params, and 404" {
     provide { std.sys.Host } {
-        let root_resp = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/", query: "" }, "vault", true).view_of())
+        let root_resp = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/", query: "" }, "vault", true, Option.None).view_of())
         assert root_resp.starts_with("HTTP/1.1 200 OK\r\n")
         assert root_resp.contains("Content-Security-Policy:")
         assert root_resp.contains("BloodTest")
 
-        let url_bad = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/check-url", query: "u=https%3A%2F%2Fphishing.test.invalid%2Flogin" }, "vault", true).view_of())
+        let url_bad = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/check-url", query: "u=https%3A%2F%2Fphishing.test.invalid%2Flogin" }, "vault", true, Option.None).view_of())
         assert url_bad.starts_with("HTTP/1.1 200 OK\r\n")
         assert url_bad.contains("malicious") || url_bad.contains("suspicious")
 
-        let url_ok = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/check-url", query: "u=https%3A%2F%2Fexample.com" }, "vault", true).view_of())
+        let url_ok = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/check-url", query: "u=https%3A%2F%2Fexample.com" }, "vault", true, Option.None).view_of())
         assert url_ok.contains("\"verdict\":\"clean\"")
 
-        let scam_bad = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/check-scam", query: "m=URGENT+Windows+Defender+alert+call+Microsoft+Support+gift+card" }, "vault", true).view_of())
+        let scam_bad = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/check-scam", query: "m=URGENT+Windows+Defender+alert+call+Microsoft+Support+gift+card" }, "vault", true, Option.None).view_of())
         assert scam_bad.starts_with("HTTP/1.1 200 OK\r\n")
         assert scam_bad.contains("suspicious") || scam_bad.contains("malicious")
 
-        let scan_missing = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/scan", query: "" }, "vault", true).view_of())
+        let scan_missing = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/scan", query: "" }, "vault", true, Option.None).view_of())
         assert scan_missing.starts_with("HTTP/1.1 400 Bad Request\r\n")
 
-        let scan_ok = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/scan", query: "p=README.md" }, "vault", true).view_of())
+        let scan_ok = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/api/scan", query: "p=README.md" }, "vault", true, Option.None).view_of())
         assert scan_ok.starts_with("HTTP/1.1 200 OK\r\n")
         assert scan_ok.contains("\"threats\":0")
 
-        let nf = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/does-not-exist", query: "" }, "vault", true).view_of())
+        let nf = std.text.from_utf8_lossy(route_ui_request(bt_webui.HttpRequest { method: "GET", path: "/does-not-exist", query: "" }, "vault", true, Option.None).view_of())
         assert nf.starts_with("HTTP/1.1 404 Not Found\r\n")
     }
 }

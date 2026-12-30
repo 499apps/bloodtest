@@ -43,6 +43,14 @@ test "HomeSafe ignores strict-only failures while Strict penalizes them" {
     assert strict.score < 100u32
     assert profile_name(HardeningProfile.HomeSafe) == "home"
     assert status_name(CheckStatus.Pass) == "pass"
+    let saw_llmnr = false
+    for c in home.checks {
+        if c.id == "WIN-LLMNR" {
+            assert c.title == "Turn off LLMNR multicast name resolution"
+            saw_llmnr = true
+        }
+    }
+    assert saw_llmnr
 }
 
 test "unknown snapshot produces 0 score without false fails" {
