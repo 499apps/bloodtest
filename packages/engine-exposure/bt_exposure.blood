@@ -104,12 +104,42 @@ priv fn split_ws_tokens(line: str) -> Vec<str> {
     out
 }
 
-/// Parses Windows `netstat -ano` output into structured listening socket entries.
-/// Safe on malformed or localized non-English headers.
-pub fn parse_netstat_windows(text: str) -> Vec<ListeningPort> {
+priv fn is_unspecified_remote(endpoint: str) -> bool {
+    let s = endpoint.trim()
+    s == "0.0.0.0:0" || s == "[::]:0" || s == "*:*"
+}
+
+priv fn parse_pid_token(s: str) -> Option<u32> {
+    if s.is_empty() {
+        return Option.None
+    }
+    let v_opt: Option<u64> = try {
+        Option.Some(std.num.parse_u64(s.trim())?)
+    } catch {
+        std.Malformed { .. } => Option.None
+        std.Overflow => Option.None
+    }
+    let Option.Some(v) = v_opt else { return Option.None }
+    Option.Some(std.num.min(v, 4294967295u64).to_u32())
+}
+
+/// Parses Windows `netstat -ano` output into structured listening socket entries,
+/// without relying on translated state words (works in EN, DE, FR, ES, etc.).
+/// Listening TCP sockets are recognized by their unspecified remote address (`0.0.0.0:0`,
+/// `[::]:0`, `*:*`) and numeric PID. Returns `Result.Err` when non-empty output contains
+/// zero understandable TCP/UDP socket lines.
+pub fn parse_netstat_windows_checked(text: str) -> Result<Vec<ListeningPort>, str> {
     let out = Vec.new<ListeningPort>()
+    let saw_any_text = false
+    let parsed_socket_lines: u64 = 0u64
+
     for line in text.lines() {
-        let toks = split_ws_tokens(line)
+        let trimmed = line.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        saw_any_text = true
+        let toks = split_ws_tokens(trimmed)
         if toks.len() < 4u64 {
             continue
         }
@@ -117,40 +147,57 @@ pub fn parse_netstat_windows(text: str) -> Vec<ListeningPort> {
         if proto != "tcp" && proto != "udp" {
             continue
         }
-        let is_listening = false
-        let pid_str = ""
-        if proto == "tcp" {
-            if toks.len() >= 5u64 && std.text.ascii_lower_str(toks[3u64]) == "listening" {
-                is_listening = true
-                pid_str = toks[4u64].clone()
-            }
-        } else {
-            // UDP has no state column: `UDP local foreign pid`.
-            is_listening = true
-            pid_str = toks[3u64].clone()
-        }
-        if !is_listening {
-            continue
-        }
         let ep_opt = split_host_port(toks[1u64])
         let Option.Some((host, port)) = ep_opt else { continue }
-        let pid_u64 = try {
-            std.num.parse_u64(pid_str)?
-        } catch {
-            std.Malformed { .. } => { 0u64 }
-            std.Overflow => { 0u64 }
+
+        if proto == "tcp" {
+            // Standard `netstat -ano` TCP line: `TCP <local> <foreign> <state> <pid>`.
+            if toks.len() >= 5u64 {
+                let Option.Some(pid) = parse_pid_token(toks[4u64]) else { continue }
+                let remote_ok = is_unspecified_remote(toks[2u64]) || split_host_port(toks[2u64]) is .Some(_)
+                if !remote_ok {
+                    continue
+                }
+                parsed_socket_lines = parsed_socket_lines + 1u64
+                if is_unspecified_remote(toks[2u64]) {
+                    let scope = classify_bind_scope(host)
+                    out.push(ListeningPort {
+                        proto,
+                        bind_addr: host,
+                        port,
+                        pid,
+                        scope,
+                    })
+                }
+            }
+        } else {
+            // UDP has no state column: `UDP <local> <foreign> <pid>`.
+            let Option.Some(pid) = parse_pid_token(toks[3u64]) else { continue }
+            parsed_socket_lines = parsed_socket_lines + 1u64
+            let scope = classify_bind_scope(host)
+            out.push(ListeningPort {
+                proto,
+                bind_addr: host,
+                port,
+                pid,
+                scope,
+            })
         }
-        let pid = std.num.min(pid_u64, 4294967295u64).to_u32()
-        let scope = classify_bind_scope(host)
-        out.push(ListeningPort {
-            proto,
-            bind_addr: host,
-            port,
-            pid,
-            scope,
-        })
     }
-    out
+
+    if saw_any_text && parsed_socket_lines == 0u64 {
+        return Result.Err("Could not parse netstat.exe output")
+    }
+    Result.Ok(out)
+}
+
+/// Parses Windows `netstat -ano` output into structured listening socket entries.
+/// Safe on malformed or localized non-English headers.
+pub fn parse_netstat_windows(text: str) -> Vec<ListeningPort> {
+    match parse_netstat_windows_checked(text) {
+        Result.Ok(v) => v,
+        Result.Err(_) => Vec.new<ListeningPort>(),
+    }
 }
 
 priv fn already_seen(findings: [ExposureFinding], proto: str, port: u16) -> bool {

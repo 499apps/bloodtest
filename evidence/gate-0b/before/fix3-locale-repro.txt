@@ -1,0 +1,20 @@
+# Before-fix repro for Fix 3 (N1): English-only Windows output parsing (commit 6e30416)
+
+1. `packages/cli/bt_cli_collectors.blood:151, 429, 472, 601`:
+   Matches English text only to decide if a registry key/value is missing:
+   `combined.contains("unable to find the specified registry key or value")`
+   On German/French/Spanish Windows, a missing key/value produces a localized message and is misclassified as `Failed`.
+
+2. `packages/engine-exposure/bt_exposure.blood:123`:
+   Matches English text only for listening TCP sockets:
+   `if toks.len() >= 5u64 && std.text.ascii_lower_str(toks[3u64]) == "listening"`
+   On German (`ABHÖREN`), French (`ÉCOUTE`), or Spanish (`ESCUCHANDO`) Windows, listening sockets disappear and report `listening=0, risky=0` with status `Checked`.
+
+3. `packages/cli/bt_cli_collectors.blood:295`:
+   Matches English text only for WinDefend service state:
+   `Option.Some(txt.contains("RUNNING"))`
+   On localized Windows, `STATE` wording can differ while the numeric Win32 state code (`4`) is locale-independent.
+
+4. `packages/engine-autoruns/bt_autoruns.blood:154-157`:
+   Uses English-only checks in `parse_schtasks_csv`:
+   `task_name == "TaskName"`, `task_cmd == "N/A"`, `status_lower == "disabled"`.

@@ -1,0 +1,7 @@
+# Before-fix repro for Fix 2 (N3): unreadable vault looks empty (commit 6e30416)
+--- quarantine list ---
+exit=0
+Quarantine Vault (<USER_HOME>\AppData\Local\Temp\bt-fix2-repro-1581146780): 0 record(s), 0 need(s) attention
+--- quarantine restore --all ---
+exit=0
+restored_all: restored=0 failed=0 needs_attention=0 to_dir=<USER_HOME>\AppData\Local\Temp\bt-fix2-repro-1581146780\restore

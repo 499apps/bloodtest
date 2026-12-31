@@ -74,3 +74,21 @@ test "parse_schtasks_csv skips Microsoft built-ins and flags suspicious task" {
     assert findings.len() == 1u64
     assert findings[0u64].rule_id == "AUTO-LOLBIN"
 }
+
+test "parse_schtasks_csv_checked handles DE, FR, ES locales and rejects garbage" {
+    let de = "\"HOSTNAME\",\"Aufgabenname\",\"Zeit\",\"Status\",\"Modus\",\"x\",\"y\",\"z\",\"Auszuführende Aufgabe\"\n\"HOST\",\"\\EvilDE\",\"Nicht zutreffend\",\"Bereit\",\"Interactive\",\"x\",\"y\",\"z\",\"powershell.exe -EncodedCommand ZABlAGwA\"\n\"HOST\",\"\\OffDE\",\"Nicht zutreffend\",\"Deaktiviert\",\"Interactive\",\"x\",\"y\",\"z\",\"C:\\Temp\\off.exe\"\n"
+    let fr = "\"HOST\",\"\\EvilFR\",\"Non applicable\",\"Prêt\",\"Interactive\",\"x\",\"y\",\"z\",\"powershell.exe -EncodedCommand ZABlAGwA\"\n\"HOST\",\"\\OffFR\",\"Non applicable\",\"Désactivé\",\"Interactive\",\"x\",\"y\",\"z\",\"C:\\Temp\\off.exe\"\n"
+    let es = "\"HOST\",\"\\EvilES\",\"N/D\",\"Listo\",\"Interactive\",\"x\",\"y\",\"z\",\"powershell.exe -EncodedCommand ZABlAGwA\"\n\"HOST\",\"\\OffES\",\"N/D\",\"Deshabilitado\",\"Interactive\",\"x\",\"y\",\"z\",\"C:\\Temp\\off.exe\"\n"
+
+    for sample in [de, fr, es] {
+        let parsed = match parse_schtasks_csv_checked(sample) {
+            Result.Ok(v) => v,
+            Result.Err(_) => {
+                assert false
+                Vec.new<AutostartEntry>()
+            }
+        }
+        assert parsed.len() == 1u64
+    }
+    assert parse_schtasks_csv_checked("FEHLER: Zugriff verweigert\n") is .Err(_)
+}

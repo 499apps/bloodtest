@@ -1,0 +1,7 @@
+# After-fix output for Fix 2 (N3): unreadable vault reports error and exits 2
+--- quarantine list ---
+exit=2
+The vault could not be read (meta: <USER_HOME>\AppData\Local\Temp\bt-fix2-after-528073252/meta: Permission denied; blobs: <USER_HOME>\AppData\Local\Temp\bt-fix2-after-528073252/blobs: Permission denied)
+--- quarantine restore --all ---
+exit=2
+The vault could not be read (meta: <USER_HOME>\AppData\Local\Temp\bt-fix2-after-528073252/meta: Permission denied; blobs: <USER_HOME>\AppData\Local\Temp\bt-fix2-after-528073252/blobs: Permission denied)

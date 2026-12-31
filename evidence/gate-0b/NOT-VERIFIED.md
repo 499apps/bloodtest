@@ -16,3 +16,7 @@ Items that could not be fully verified on this local Windows workstation or that
   - Pre-delete unchanged check is verified deterministically via `BLOODTEST_TEST_PRE_DELETE_DELAY_MS=1500` modifying the file after `.btqm` creation; OS-level concurrent writer contention outside this hook is not stress-tested.
 - **Live Windows Defender / SmartScreen / real `C:\Windows` binaries**:
   - No quarantine test was ever aimed at real Windows OS files or user personal files; signed Microsoft binary protection was verified on a temporary copy of `notepad.exe` (`type=Catalog`, `status=Valid`, `CN=Microsoft Windows`).
+- **Real non-English Windows (German / French / Spanish)**:
+  - No real German, French, or Spanish Windows VM was available locally or on GitHub Actions.
+  - All registry reads now use pure `.NET [Microsoft.Win32.Registry]`, `WinDefend` uses `ServiceControllerStatus` integer (`4` = Running) with a numeric `sc.exe` fallback, scheduled tasks use `Schedule.Service` COM (`State == 1` = Disabled), and `netstat.exe` recognizes listening TCP sockets by unspecified remote address (`0.0.0.0:0`, `[::]:0`, `*:*`) + numeric PID.
+  - German, French, and Spanish samples were verified using saved synthetic fixtures matching Microsoft Windows localized output shapes in `packages/engine-exposure/bt_exposure_tests.blood`, `packages/engine-autoruns/bt_autoruns_tests.blood`, `packages/cli/bt_cli_tests.blood`, and `tests/gate0b-reliability.test.mjs` (POSIX fake `netstat.exe` on `PATH`).

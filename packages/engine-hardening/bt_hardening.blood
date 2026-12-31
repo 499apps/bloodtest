@@ -12,6 +12,7 @@ pub enum HardeningProfile {
 pub enum CheckStatus {
     Pass,
     Fail,
+    NotApplicable,
     Unknown,
 }
 
@@ -20,6 +21,7 @@ pub fn status_name(s: CheckStatus) -> str {
     match s {
         CheckStatus.Pass => "pass",
         CheckStatus.Fail => "fail",
+        CheckStatus.NotApplicable => "not_applicable",
         CheckStatus.Unknown => "unknown",
     }
 }
@@ -33,21 +35,21 @@ pub fn profile_name(p: HardeningProfile) -> str {
 }
 
 /// Read-only snapshot of key OS security settings.
-/// `.None` represents a key that was unavailable or unreadable (never treated as a false fail).
+/// Distinguishes confirmed missing (`Pass`/`Fail`/`NotApplicable`) from unreadable (`Unknown`).
 @derive(Copy)
 pub struct OsPostureSnapshot {
-    pub firewall_private_on: Option<bool>,
-    pub firewall_public_on: Option<bool>,
-    pub uac_enabled: Option<bool>,
-    pub realtime_av_on: Option<bool>,
-    pub smbv1_disabled: Option<bool>,
-    pub rdp_disabled: Option<bool>,
-    pub rdp_nla_required: Option<bool>,
-    pub wdigest_disabled: Option<bool>,
-    pub autorun_disabled: Option<bool>,
-    pub llmnr_disabled: Option<bool>,
-    pub powershell_scriptblock_log: Option<bool>,
-    pub secure_boot_on: Option<bool>,
+    pub firewall_private_on: CheckStatus,
+    pub firewall_public_on: CheckStatus,
+    pub uac_enabled: CheckStatus,
+    pub realtime_av_on: CheckStatus,
+    pub smbv1_disabled: CheckStatus,
+    pub rdp_disabled: CheckStatus,
+    pub rdp_nla_required: CheckStatus,
+    pub wdigest_disabled: CheckStatus,
+    pub autorun_disabled: CheckStatus,
+    pub llmnr_disabled: CheckStatus,
+    pub powershell_scriptblock_log: CheckStatus,
+    pub secure_boot_on: CheckStatus,
 }
 
 /// Single evaluated hardening rule with benchmark reference and plain-English fix guidance.
@@ -64,22 +66,18 @@ pub struct HardeningCheck {
 }
 
 /// Aggregated posture score (0..=100), letter grade, and per-check breakdown.
+/// `complete` is false whenever any check that counts toward `profile` is `Unknown`.
 pub struct HardeningReport {
     pub profile: HardeningProfile,
     pub score: u32,
     pub grade: str,
     pub passed: u32,
     pub failed: u32,
+    pub not_applicable: u32,
     pub unknown: u32,
+    pub scored_unknown: u32,
+    pub complete: bool,
     pub checks: Vec<HardeningCheck>,
-}
-
-priv fn bool_to_status(v: Option<bool>) -> CheckStatus {
-    match v {
-        Option.Some(true) => CheckStatus.Pass,
-        Option.Some(false) => CheckStatus.Fail,
-        Option.None => CheckStatus.Unknown,
-    }
 }
 
 priv fn grade_for_score(score: u32) -> str {
@@ -103,7 +101,7 @@ priv fn push_check(
     id: str,
     benchmark_ref: str,
     title: str,
-    value: Option<bool>,
+    status: CheckStatus,
     severity: bt_core.Severity,
     weight: u32,
     home_safe_fix: bool,
@@ -114,7 +112,7 @@ priv fn push_check(
         id: id.clone(),
         benchmark_ref: benchmark_ref.clone(),
         title: title.clone(),
-        status: bool_to_status(value),
+        status,
         severity,
         weight,
         home_safe_fix,
@@ -146,7 +144,9 @@ pub fn evaluate_posture(snap: OsPostureSnapshot, profile: HardeningProfile) -> H
     let possible: u32 = 0u32
     let passed: u32 = 0u32
     let failed: u32 = 0u32
+    let not_applicable: u32 = 0u32
     let unknown: u32 = 0u32
+    let scored_unknown: u32 = 0u32
 
     for c in checks {
         let count_in_score = match profile {
@@ -167,17 +167,24 @@ pub fn evaluate_posture(snap: OsPostureSnapshot, profile: HardeningProfile) -> H
                     possible = possible + c.weight
                 }
             }
+            CheckStatus.NotApplicable => {
+                not_applicable = not_applicable + 1u32
+            }
             CheckStatus.Unknown => {
                 unknown = unknown + 1u32
+                if count_in_score {
+                    scored_unknown = scored_unknown + 1u32
+                }
             }
         }
     }
-    let score: u32 = if possible == 0u32 {
+    let complete = scored_unknown == 0u32 && possible > 0u32
+    let score: u32 = if !complete {
         0u32
     } else {
         (earned * 100u32) / possible
     }
-    let grade: str = if possible == 0u32 {
+    let grade: str = if !complete {
         "N/A"
     } else {
         grade_for_score(score)
@@ -188,7 +195,10 @@ pub fn evaluate_posture(snap: OsPostureSnapshot, profile: HardeningProfile) -> H
         grade,
         passed,
         failed,
+        not_applicable,
         unknown,
+        scored_unknown,
+        complete,
         checks: move checks,
     }
 }
@@ -196,17 +206,17 @@ pub fn evaluate_posture(snap: OsPostureSnapshot, profile: HardeningProfile) -> H
 /// Returns an empty snapshot where every check is `.Unknown` (useful for non-Windows hosts).
 pub fn unknown_snapshot() -> OsPostureSnapshot {
     OsPostureSnapshot {
-        firewall_private_on: Option.None,
-        firewall_public_on: Option.None,
-        uac_enabled: Option.None,
-        realtime_av_on: Option.None,
-        smbv1_disabled: Option.None,
-        rdp_disabled: Option.None,
-        rdp_nla_required: Option.None,
-        wdigest_disabled: Option.None,
-        autorun_disabled: Option.None,
-        llmnr_disabled: Option.None,
-        powershell_scriptblock_log: Option.None,
-        secure_boot_on: Option.None,
+        firewall_private_on: CheckStatus.Unknown,
+        firewall_public_on: CheckStatus.Unknown,
+        uac_enabled: CheckStatus.Unknown,
+        realtime_av_on: CheckStatus.Unknown,
+        smbv1_disabled: CheckStatus.Unknown,
+        rdp_disabled: CheckStatus.Unknown,
+        rdp_nla_required: CheckStatus.Unknown,
+        wdigest_disabled: CheckStatus.Unknown,
+        autorun_disabled: CheckStatus.Unknown,
+        llmnr_disabled: CheckStatus.Unknown,
+        powershell_scriptblock_log: CheckStatus.Unknown,
+        secure_boot_on: CheckStatus.Unknown,
     }
 }

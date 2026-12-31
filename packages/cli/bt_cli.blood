@@ -142,28 +142,29 @@ pub fn main() -> u8 {
         if cmd == "audit-ports" {
             let pc = collect_listening_ports_status()
             let findings = bt_exposure.audit_listening_ports(pc.ports.view_of())
-            if !write_out_quiet(format_ports_output(pc.ports.view_of(), findings.view_of(), as_json)) { return 2u8 }
+            if !write_out_quiet(format_ports_output(pc.status, pc.reason, pc.ports.view_of(), findings.view_of(), as_json)) { return 2u8 }
             if !findings.is_empty() { return 1u8 }
             return if pc.status == CollectStatus.Checked { 0u8 } else { 3u8 }
         }
         if cmd == "audit-hardening" {
             let profile = parse_profile_flag(args.view_of())
-            let pc = collect_windows_posture_status()
+            let pc = collect_windows_posture_status(profile)
             let rep = bt_hardening.evaluate_posture(pc.snapshot, profile)
-            if !write_out_quiet(format_hardening_output(rep, as_json)) { return 2u8 }
+            if !write_out_quiet(format_hardening_output(pc.status, pc.reason, rep, as_json)) { return 2u8 }
             if rep.failed > 0u32 { return 1u8 }
-            return if pc.status == CollectStatus.Checked { 0u8 } else { 3u8 }
+            return if pc.status == CollectStatus.Checked && rep.complete { 0u8 } else { 3u8 }
         }
         if cmd == "audit-autoruns" {
             let ac = collect_windows_autoruns_status()
             let findings = bt_autoruns.audit_autostarts(ac.entries.view_of())
-            if !write_out_quiet(format_autoruns_output(ac.entries.view_of(), findings.view_of(), as_json)) { return 2u8 }
+            if !write_out_quiet(format_autoruns_output(ac.status, ac.reason, ac.entries.view_of(), findings.view_of(), as_json)) { return 2u8 }
             if !findings.is_empty() { return 1u8 }
             return if ac.status == CollectStatus.Checked { 0u8 } else { 3u8 }
         }
         if cmd == "audit-vulns" {
             let items = Vec.new<bt_vuln.InstalledItem>()
             let coll_status = CollectStatus.Checked
+            let coll_reason = ""
             match parse_path_flag(args.view_of()) {
                 Option.Some(dir) => {
                     collect_lockfile_items(dir, 0u32, mut items)
@@ -171,6 +172,7 @@ pub fn main() -> u8 {
                 Option.None => {
                     let appsc = collect_windows_installed_apps_status()
                     coll_status = appsc.status
+                    coll_reason = appsc.reason
                     for a in move appsc.items {
                         items.push(move a)
                     }
@@ -188,7 +190,7 @@ pub fn main() -> u8 {
                 FeedLoadResult.Failed => { return 2u8 }
             }
             let findings = bt_vuln.audit_items(items.view_of(), db)
-            if !write_out_quiet(format_vulns_output(items.view_of(), findings.view_of(), as_json)) { return 2u8 }
+            if !write_out_quiet(format_vulns_output(coll_status, coll_reason, items.view_of(), findings.view_of(), as_json)) { return 2u8 }
             if !findings.is_empty() { return 1u8 }
             return if coll_status == CollectStatus.Checked { 0u8 } else { 3u8 }
         }

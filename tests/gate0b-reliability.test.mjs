@@ -746,3 +746,312 @@ test("N5: single shared quarantine guard blocks OS paths, relative/case/8.3/syml
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable shows no score in CLI, JSON, UI; normal Windows PC scores", async () => {
+  const { cli } = getBins();
+
+  if (process.platform === "win32") {
+    // Normal Windows PC (including values confirmed missing) must still get a valid score.
+    const normH = spawnSync(cli, ["health", "--json"], { cwd: ROOT, encoding: "utf8", timeout: 45000 });
+    const nh = JSON.parse(normH.stdout);
+    assert.equal(nh.complete, true, `Normal Windows PC should complete checkup: ${normH.stdout}`);
+    assert.equal(typeof nh.health_score, "number", `Normal Windows PC should get a health_score: ${normH.stdout}`);
+    assert.equal(typeof nh.hardening_score, "number", `Normal Windows PC should get a hardening_score: ${normH.stdout}`);
+
+    const normA = spawnSync(cli, ["audit-hardening", "--json"], { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+    const na = JSON.parse(normA.stdout);
+    assert.equal(na.collector_status, "checked", `Normal Windows PC hardening should be checked: ${normA.stdout}`);
+    assert.equal(typeof na.score, "number");
+    assert.notEqual(na.grade, null);
+
+    // Every scored HomeSafe setting forced to failed and timed_out, one at a time -> no score or grade.
+    const homeIds = [
+      "win-fw-priv", "win-fw-pub", "win-uac", "win-av-rt", "win-smbv1",
+      "win-rdp-off", "win-rdp-nla", "win-wdigest", "win-autorun", "win-secboot",
+    ];
+    for (const id of homeIds) {
+      for (const mode of ["failed", "timeout"]) {
+        const env = { ...process.env, BLOODTEST_COLLECTOR_FAULT: `setting:${id}=${mode}` };
+        const res = spawnSync(cli, ["audit-hardening", "--json"], { cwd: ROOT, env, encoding: "utf8", timeout: 30000 });
+        const j = JSON.parse(res.stdout);
+        assert.equal(j.score, null, `${id}=${mode} must NOT give a score: ${res.stdout}`);
+        assert.equal(j.grade, null, `${id}=${mode} must NOT give a grade: ${res.stdout}`);
+        assert.equal(j.collector_status, mode === "timeout" ? "timed_out" : "failed");
+        assert.ok(Array.isArray(j.checks) && j.checks.length === 12);
+      }
+    }
+
+    // 1 of 12 readable (leave only win-secboot readable; fail all other 11).
+    const fail11 = [
+      "win-fw-priv", "win-fw-pub", "win-uac", "win-av-rt", "win-smbv1",
+      "win-rdp-off", "win-rdp-nla", "win-wdigest", "win-autorun", "win-llmnr", "win-ps-log",
+    ].map((x) => `setting:${x}=failed`).join(",");
+    const env11 = { ...process.env, BLOODTEST_COLLECTOR_FAULT: fail11 };
+
+    const tRes = spawnSync(cli, ["health"], { cwd: ROOT, env: env11, encoding: "utf8", timeout: 45000 });
+    assert.ok(tRes.stdout.includes("Checkup incomplete"), `Text missing incomplete banner: ${tRes.stdout}`);
+    assert.ok(!tRes.stdout.includes("Health Score:"), `Text must NOT show Health Score: ${tRes.stdout}`);
+    assert.ok(!tRes.stdout.includes("Grade "), `Text must NOT show Grade: ${tRes.stdout}`);
+
+    const jRes = spawnSync(cli, ["health", "--json"], { cwd: ROOT, env: env11, encoding: "utf8", timeout: 45000 });
+    const hj = JSON.parse(jRes.stdout);
+    assert.equal(hj.complete, false);
+    assert.equal(hj.health_score, null);
+    assert.equal(hj.hardening_score, null);
+    assert.equal(hj.hardening_grade, null);
+
+    // Live CDP dashboard with 1 of 12 readable shows "--" and "Not checked", still listing readable checks.
+    const port = await getFreePort();
+    const uiProc = spawn(cli, ["ui", "--port", String(port), "--no-open"], {
+      cwd: ROOT,
+      env: env11,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let outBuf = "";
+    uiProc.stdout.on("data", (d) => { outBuf += String(d); });
+    uiProc.stderr.on("data", (d) => { outBuf += String(d); });
+    try {
+      const deadline = Date.now() + 10000;
+      let launchUrl = "";
+      while (Date.now() < deadline) {
+        const m = outBuf.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[0-9a-f]+/);
+        if (m) { launchUrl = m[0]; break; }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.ok(launchUrl);
+      await withCdp(async (send) => {
+        await send("Page.navigate", { url: launchUrl });
+        const wd = Date.now() + 15000;
+        let txt = "";
+        while (Date.now() < wd) {
+          const ev = await send("Runtime.evaluate", { expression: "document.body.innerText", returnByValue: true });
+          txt = String(ev.result?.value || "");
+          if (txt.includes("Checkup incomplete") && txt.includes("Not checked")) break;
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        assert.ok(txt.includes("Checkup incomplete"), `UI missing incomplete banner: ${txt.slice(0, 400)}`);
+        const sc = await send("Runtime.evaluate", { expression: "document.getElementById('hscore')?.textContent", returnByValue: true });
+        assert.equal(sc.result?.value, "--");
+      });
+    } finally {
+      uiProc.kill("SIGKILL");
+      await new Promise((r) => uiProc.once("exit", r));
+    }
+  }
+});
+
+test("Fix 2 (N3): unreadable vault never looks empty across list, restore --all, and dashboard API", async () => {
+  const { cli } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-fix2-vault-"));
+  const metaDir = path.join(tmpDir, "unreadable-both", "meta");
+  const blobsDir = path.join(tmpDir, "unreadable-both", "blobs");
+  const mOnlyMeta = path.join(tmpDir, "unreadable-meta", "meta");
+  const bOnlyBlobs = path.join(tmpDir, "unreadable-blobs", "blobs");
+
+  const lockDir = (dir) => {
+    if (process.platform === "win32") {
+      const user = process.env.USERNAME || "";
+      if (!user) return false;
+      return spawnSync("icacls", [dir, "/deny", `${user}:(OI)(CI)(R)`], { encoding: "utf8" }).status === 0;
+    }
+    if (typeof process.getuid === "function" && process.getuid() === 0) return false;
+    fs.chmodSync(dir, 0o000);
+    return true;
+  };
+  const unlockDir = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    if (process.platform === "win32") {
+      const user = process.env.USERNAME || "";
+      if (user) spawnSync("icacls", [dir, "/remove:d", user], { encoding: "utf8" });
+    } else {
+      try { fs.chmodSync(dir, 0o700); } catch { /* ignore */ }
+    }
+  };
+
+  try {
+    // 1. No vault yet -> empty, exit 0.
+    const noVault = path.join(tmpDir, "does-not-exist-vault");
+    const nvRes = spawnSync(cli, ["quarantine", "list", "--vault", noVault, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(nvRes.status, 0);
+    const nvJson = JSON.parse(nvRes.stdout);
+    assert.equal(nvJson.readable, true);
+    assert.equal(nvJson.records.length, 0);
+
+    // 2. Empty existing vault -> empty, exit 0.
+    const emptyVault = path.join(tmpDir, "empty-vault");
+    fs.mkdirSync(path.join(emptyVault, "meta"), { recursive: true });
+    fs.mkdirSync(path.join(emptyVault, "blobs"), { recursive: true });
+    const evRes = spawnSync(cli, ["quarantine", "list", "--vault", emptyVault, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(evRes.status, 0);
+    const evJson = JSON.parse(evRes.stdout);
+    assert.equal(evJson.readable, true);
+    assert.equal(evJson.records.length, 0);
+
+    // Helper to seed a valid vault with 1 quarantined file.
+    const seedVault = (vDir, name) => {
+      fs.mkdirSync(vDir, { recursive: true });
+      const sPath = path.join(tmpDir, `${name}.ps1`);
+      fs.writeFileSync(sPath, makeTriggerPayload(Buffer.from(name)));
+      const q = spawnSync(cli, ["scan", sPath, "--quarantine", "--yes", "--vault", vDir, "--json"], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(q.status, 1, q.stdout + q.stderr);
+    };
+
+    const vMeta = path.join(tmpDir, "unreadable-meta");
+    const vBlobs = path.join(tmpDir, "unreadable-blobs");
+    const vBoth = path.join(tmpDir, "unreadable-both");
+    seedVault(vMeta, "seed_m");
+    seedVault(vBlobs, "seed_b");
+    seedVault(vBoth, "seed_both");
+
+    // 3. meta unreadable -> exit 2, partial=true, readable=false, never empty.
+    if (lockDir(mOnlyMeta)) {
+      const lm = spawnSync(cli, ["quarantine", "list", "--vault", vMeta, "--json"], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(lm.status, 2, `Expected exit 2 for unreadable meta: ${lm.stdout}`);
+      const lmj = JSON.parse(lm.stdout);
+      assert.equal(lmj.readable, false);
+      assert.equal(lmj.partial, true);
+      assert.ok(lmj.error.includes("The vault could not be read"));
+      const rm = spawnSync(cli, ["quarantine", "restore", "--all", "--to-dir", path.join(tmpDir, "out_m"), "--vault", vMeta], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(rm.status, 2);
+      assert.ok(rm.stdout.includes("The vault could not be read"));
+    }
+
+    // 4. blobs unreadable -> exit 2, partial=true, readable=false, never says missing_blob.
+    if (lockDir(bOnlyBlobs)) {
+      const lb = spawnSync(cli, ["quarantine", "list", "--vault", vBlobs, "--json"], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(lb.status, 2, `Expected exit 2 for unreadable blobs: ${lb.stdout}`);
+      const lbj = JSON.parse(lb.stdout);
+      assert.equal(lbj.readable, false);
+      assert.equal(lbj.partial, true);
+      assert.ok(!lbj.needs_attention.some((x) => x.kind === "missing_blob"), `Must NOT claim missing_blob when blobs unreadable: ${lb.stdout}`);
+      assert.ok(lbj.needs_attention.some((x) => x.kind === "blob_unreadable"), `Expected blob_unreadable issue: ${lb.stdout}`);
+      const rb = spawnSync(cli, ["quarantine", "restore", "--all", "--to-dir", path.join(tmpDir, "out_b"), "--vault", vBlobs], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(rb.status, 2);
+    }
+
+    // 5. both unreadable -> exit 2, readable=false, partial=false, dashboard /api/quarantine reports error.
+    if (lockDir(metaDir) && lockDir(blobsDir)) {
+      const l2 = spawnSync(cli, ["quarantine", "list", "--vault", vBoth], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(l2.status, 2);
+      assert.ok(l2.stdout.includes("The vault could not be read"));
+      const r2 = spawnSync(cli, ["quarantine", "restore", "--all", "--to-dir", path.join(tmpDir, "out_both"), "--vault", vBoth], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(r2.status, 2);
+
+      const port = await getFreePort();
+      const uiProc = spawn(cli, ["ui", "--port", String(port), "--vault", vBoth, "--no-open"], {
+        cwd: ROOT,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let outBuf = "";
+      uiProc.stdout.on("data", (d) => { outBuf += String(d); });
+      uiProc.stderr.on("data", (d) => { outBuf += String(d); });
+      try {
+        const deadline = Date.now() + 10000;
+        let token = "";
+        while (Date.now() < deadline) {
+          const m = outBuf.match(/\?token=([0-9a-f]+)/);
+          if (m) { token = m[1]; break; }
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        assert.ok(token);
+        const res = await fetch(`http://127.0.0.1:${port}/api/quarantine`, {
+          headers: { "X-BloodTest-Token": token },
+        });
+        assert.equal(res.status, 200);
+        const qj = await res.json();
+        assert.equal(qj.readable, false);
+        assert.ok(qj.error.includes("The vault could not be read"));
+      } finally {
+        uiProc.kill("SIGKILL");
+        await new Promise((r) => uiProc.once("exit", r));
+      }
+    }
+  } finally {
+    unlockDir(mOnlyMeta);
+    unlockDir(bOnlyBlobs);
+    unlockDir(metaDir);
+    unlockDir(blobsDir);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.exe on PATH", () => {
+  if (process.platform === "win32") {
+    // On Windows, real netstat parsing + DE/FR/ES samples are covered by bt_exposure & bt_cli Blood unit tests.
+    return;
+  }
+  const { cli } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-fix3-locale-"));
+  try {
+    const samples = {
+      de: "Aktive Verbindungen\n  Proto  Lokale Adresse         Remoteadresse          Status           PID\n  TCP    0.0.0.0:3389           0.0.0.0:0              ABHÖREN          1024\n",
+      fr: "Connexions actives\n  Proto  Adresse locale         Adresse distante       État             PID\n  TCP    0.0.0.0:3389           0.0.0.0:0              ÉCOUTE           1024\n",
+      es: "Conexiones activas\n  Proto  Dirección local        Dirección remota       Estado           PID\n  TCP    0.0.0.0:3389           0.0.0.0:0              ESCUCHANDO       1024\n",
+    };
+    const fakeBin = path.join(tmpDir, "netstat.exe");
+    for (const [loc, txt] of Object.entries(samples)) {
+      const sampleFile = path.join(tmpDir, `${loc}.txt`);
+      fs.writeFileSync(sampleFile, txt, "utf8");
+      fs.writeFileSync(fakeBin, `#!/bin/sh\ncat "${sampleFile}"\n`, "utf8");
+      fs.chmodSync(fakeBin, 0o755);
+      const env = { ...process.env, OS: "Windows_NT", PATH: `${tmpDir}:${process.env.PATH}` };
+      const res = spawnSync(cli, ["audit-ports", "--json"], { cwd: ROOT, env, encoding: "utf8" });
+      assert.equal(res.status, 1, `Expected exit 1 (port 3389 risk) for ${loc}: ${res.stdout}${res.stderr}`);
+      const j = JSON.parse(res.stdout);
+      assert.equal(j.collector_status, "checked");
+      assert.equal(j.listening_ports, 1);
+      assert.equal(j.exposure_findings[0].port, 3389);
+    }
+
+    // Unparseable output must return failed (exit 3), never 0 listening.
+    const badFile = path.join(tmpDir, "bad.txt");
+    fs.writeFileSync(badFile, "Zugriff verweigert\n", "utf8");
+    fs.writeFileSync(fakeBin, `#!/bin/sh\ncat "${badFile}"\n`, "utf8");
+    fs.chmodSync(fakeBin, 0o755);
+    const badEnv = { ...process.env, OS: "Windows_NT", PATH: `${tmpDir}:${process.env.PATH}` };
+    const badRes = spawnSync(cli, ["audit-ports", "--json"], { cwd: ROOT, env: badEnv, encoding: "utf8" });
+    assert.equal(badRes.status, 3, `Expected exit 3 on garbage netstat output: ${badRes.stdout}`);
+    const bj = JSON.parse(badRes.stdout);
+    assert.equal(bj.collector_status, "failed");
+    assert.equal(bj.listening_ports, null);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Fix 4 (N1): single commands say 'Not checked' with null counts/score for not_supported, timed_out, failed", () => {
+  const { cli } = getBins();
+  const specs = [
+    ["audit-hardening", ["score", "grade", "passed", "failed"]],
+    ["audit-ports", ["listening_ports"]],
+    ["audit-autoruns", ["entries_scanned"]],
+    ["audit-vulns", ["items_scanned"]],
+  ];
+  const modes = [
+    ["not_supported", "not_supported"],
+    ["timeout", "timed_out"],
+    ["failed", "failed"],
+  ];
+
+  for (const [mode, expectedStatus] of modes) {
+    const env = { ...process.env, BLOODTEST_COLLECTOR_FAULT: `all=${mode}` };
+    for (const [cmd, nullKeys] of specs) {
+      const tRes = spawnSync(cli, [cmd], { cwd: ROOT, env, encoding: "utf8", timeout: 20000 });
+      assert.equal(tRes.status, 3, `${cmd} ${mode} text exit must be 3: ${tRes.stdout}`);
+      assert.ok(tRes.stdout.includes("Not checked"), `${cmd} ${mode} missing 'Not checked': ${tRes.stdout}`);
+      assert.ok(!tRes.stdout.includes("listening=0"), `${cmd} ${mode} must not print listening=0`);
+      assert.ok(!tRes.stdout.includes("entries=0"), `${cmd} ${mode} must not print entries=0`);
+      assert.ok(!tRes.stdout.includes("items=0"), `${cmd} ${mode} must not print items=0`);
+      assert.ok(!tRes.stdout.includes("score=0/100"), `${cmd} ${mode} must not print score=0/100`);
+
+      const jRes = spawnSync(cli, [cmd, "--json"], { cwd: ROOT, env, encoding: "utf8", timeout: 20000 });
+      assert.equal(jRes.status, 3, `${cmd} ${mode} json exit must be 3: ${jRes.stdout}`);
+      const j = JSON.parse(jRes.stdout);
+      assert.equal(j.collector_status, expectedStatus, `${cmd} ${mode} wrong collector_status`);
+      assert.ok(typeof j.collector_reason === "string" && j.collector_reason.length > 0);
+      for (const k of nullKeys) {
+        assert.equal(j[k], null, `${cmd} ${mode} field '${k}' must be null, got ${j[k]}`);
+      }
+    }
+  }
+});

@@ -12,7 +12,7 @@ priv fn build_quarantine_json(vault_dir: str) -> str needs { std.sys.Fs } {
     let out = std.bytes.Bytes.with_capacity(384u64)
     out.push_str("{\"vault\":\"")
     out.push_str(json_escape(vault_dir))
-    out.push_str("\",\"records\":[")
+    out.push_str("\",\"readable\":${if inv.readable { "true" } else { "false" }},\"partial\":${if inv.partial { "true" } else { "false" }},\"error\":\"${json_escape(inv.read_error)}\",\"records\":[")
     for i in 0u64..inv.records.len() {
         if i > 0u64 { out.push_str(",") }
         let r = inv.records[i]
@@ -41,7 +41,7 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
         if as_json {
             out.push_str("{\"vault\":\"")
             out.push_str(json_escape(vault_dir))
-            out.push_str("\",\"records\":[")
+            out.push_str("\",\"readable\":${if inv.readable { "true" } else { "false" }},\"partial\":${if inv.partial { "true" } else { "false" }},\"error\":\"${json_escape(inv.read_error)}\",\"records\":[")
             for i in 0u64..inv.records.len() {
                 if i > 0u64 { out.push_str(",") }
                 let r = inv.records[i]
@@ -55,7 +55,14 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
             }
             out.push_str("]}\n")
         } else {
-            out.push_str("Quarantine Vault (${vault_dir}): ${inv.records.len()} record(s), ${inv.issues.len()} need(s) attention\n")
+            if !inv.readable {
+                out.push_str("${inv.read_error}\n")
+                if inv.partial {
+                    out.push_str("Warning: vault listing is incomplete (${inv.records.len()} record(s), ${inv.issues.len()} need(s) attention shown from readable folder).\n")
+                }
+            } else {
+                out.push_str("Quarantine Vault (${vault_dir}): ${inv.records.len()} record(s), ${inv.issues.len()} need(s) attention\n")
+            }
             for r in inv.records {
                 out.push_str("  - [")
                 out.push_str(bt_quarantine.status_name(r.status))
@@ -66,7 +73,7 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
             }
         }
         if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
-        return 0u8
+        return if inv.readable { 0u8 } else { 2u8 }
     }
     if sub == "restore" {
         let allow_overwrite = has_flag(args, "--overwrite")
@@ -76,6 +83,16 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
         if has_flag(args, "--all") {
             let Option.Some(to_dir) = parse_named_flag(args, "--to-dir") else {
                 let _ok = write_out_quiet("error: quarantine restore --all requires --to-dir <dir>\n")
+                return 2u8
+            }
+            let inv = bt_quarantine.inspect_vault(vault_dir)
+            if !inv.readable {
+                let err_msg = if as_json {
+                    "{\"readable\":false,\"partial\":${if inv.partial { "true" } else { "false" }},\"error\":\"${json_escape(inv.read_error)}\",\"restored\":0,\"failed\":0,\"needs_attention\":${inv.issues.len()}}\n"
+                } else {
+                    "${inv.read_error}\n"
+                }
+                let _ok = write_out_quiet(err_msg)
                 return 2u8
             }
             let vk = try {
@@ -96,7 +113,6 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
                 let _ok = write_out_quiet("error: failed to create output directory '${to_dir}'\n")
                 return 2u8
             }
-            let inv = bt_quarantine.inspect_vault(vault_dir)
             let restored_count: u64 = 0u64
             let failed_count: u64 = 0u64
             for r in inv.records {

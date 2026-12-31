@@ -1,13 +1,17 @@
-✔ N1: health never scores incomplete checks across all 4 areas, failure modes, and UI (87936.1245ms)
-✔ N2: 8 concurrent processes never create two vault keys across 50 rounds; key_id mismatch refused (214096.8588ms)
-✔ N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and needs_attention listing (13948.7566ms)
-✔ N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missing dir exits 2 on CLI and daemon (519.9802ms)
-✔ N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only (732.9469ms)
-ℹ tests 5
+✔ N1: health never scores incomplete checks across all 4 areas, failure modes, and UI (28691.5532ms)
+✔ N2: 8 concurrent processes never create two vault keys across 50 rounds; key_id mismatch refused (205239.5767ms)
+✔ N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and needs_attention listing (13285.3508ms)
+✔ N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missing dir exits 2 on CLI and daemon (1494.9072ms)
+✔ N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only (628.8375ms)
+✔ Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable shows no score in CLI, JSON, UI; normal Windows PC scores (24121.8927ms)
+✔ Fix 2 (N3): unreadable vault never looks empty across list, restore --all, and dashboard API (4303.0066ms)
+✔ Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.exe on PATH (0.3694ms)
+✔ Fix 4 (N1): single commands say 'Not checked' with null counts/score for not_supported, timed_out, failed (1488.2983ms)
+ℹ tests 9
 ℹ suites 0
-ℹ pass 5
+ℹ pass 9
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 317334.3103
+ℹ duration_ms 279353.4495

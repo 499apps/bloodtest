@@ -1,0 +1,30 @@
+# Before-fix repro for Fix 4 (N1): single checks print zeros/score (commit 6e30416)
+--- audit-hardening (text, exit=3) ---
+OS Hardening Audit (profile=home, score=0/100, grade=N/A)
+  Passed=0 Failed=0 Unknown=12
+  [SKIP] Windows Firewall (Private Network) (CIS-9.2.1)
+  [SKIP] Windows Firewall (Public Wi-Fi) (CIS-9.3.1)
+  [SKIP] User Account Control (UAC) (CIS-2.3.17.1)
+  [SKIP] Real-Time Antivirus Protection (CIS-18.10.43)
+  [SKIP] Legacy SMBv1 Disabled (CIS-18.4.1)
+  [SKIP] Remote Desktop (RDP) Disabled (CIS-18.10.57)
+  [SKIP] RDP Network Level Authentication (CIS-18.10.57.3.9)
+  [SKIP] WDigest Plaintext Credentials Disabled (CIS-18.4.5)
+  [SKIP] USB/Removable AutoRun Disabled (CIS-18.10.5)
+  [SKIP] UEFI Secure Boot Enabled (CIS-18.5.1)
+  [SKIP] Turn off LLMNR multicast name resolution (CIS-18.6.4.2)
+  [SKIP] PowerShell Script Block Logging (CIS-18.10.88)
+--- audit-hardening (--json, exit=3) ---
+{"profile":"home","score":0,"grade":"N/A","passed":0,"failed":0,"unknown":12,"checks":[{"id":"WIN-FW-PRIV","ref":"CIS-9.2.1","title":"Windows Firewall (Private Network)","status":"unknown","severity":"critical","home_safe":true,"explanation":"Blocks unsolicited inbound connections on your home network","fix":"Windows Security -> Firewall & network protection -> Private network -> On"},{"id":"WIN-FW-PUB","ref":"CIS-9.3.1","title":"Windows Firewall (Public Wi-Fi)","status":"unknown","severity":"critical","home_safe":true,"explanation":"Protects your PC from other devices on coffee-shop, hotel, or public Wi-Fi","fix":"Windows Security -> Firewall & network protection -> Public network -> On"},{"id":"WIN-UAC","ref":"CIS-2.3.17.1","title":"User Account Control (UAC)","status":"unknown","severity":"critical","home_safe":true,"explanation":"Prevents silent malware from making administrator-level changes","fix":"Control Panel -> User Accounts -> Change User Account Control settings -> Default or higher"},{"id":"WIN-AV-RT","ref":"CIS-18.10.43","title":"Real-Time Antivirus Protection","status":"unknown","severity":"critical","home_safe":true,"explanation":"Intercepts malware before it executes on disk or in memory","fix":"Windows Security -> Virus & threat protection -> Real-time protection -> On"},{"id":"WIN-SMBV1","ref":"CIS-18.4.1","title":"Legacy SMBv1 Disabled","status":"unknown","severity":"high","home_safe":true,"explanation":"SMBv1 is exploited by worms like WannaCry and is not needed on modern Windows","fix":"Turn off 'SMB 1.0/CIFS File Sharing Support' in Windows Features"},{"id":"WIN-RDP-OFF","ref":"CIS-18.10.57","title":"Remote Desktop (RDP) Disabled","status":"unknown","severity":"high","home_safe":true,"explanation":"RDP is one of the most common entry points for ransomware attacks","fix":"Settings -> System -> Remote Desktop -> Off (unless you actively need it)"},{"id":"WIN-RDP-NLA","ref":"CIS-18.10.57.3.9","title":"RDP Network Level Authentication","status":"unknown","severity":"high","home_safe":true,"explanation":"Requires sign-in before creating a full Remote Desktop session","fix":"Settings -> System -> Remote Desktop -> Require devices to use NLA -> On"},{"id":"WIN-WDIGEST","ref":"CIS-18.4.5","title":"WDigest Plaintext Credentials Disabled","status":"unknown","severity":"high","home_safe":true,"explanation":"Stops Windows from caching passwords in readable memory (prevents Mimikatz theft)","fix":"Set HKLM\\...\\WDigest UseLogonCredential = 0"},{"id":"WIN-AUTORUN","ref":"CIS-18.10.5","title":"USB/Removable AutoRun Disabled","status":"unknown","severity":"medium","home_safe":true,"explanation":"Prevents infected USB drives from launching malware automatically","fix":"Settings -> Bluetooth & devices -> AutoPlay -> Off"},{"id":"WIN-SECBOOT","ref":"CIS-18.5.1","title":"UEFI Secure Boot Enabled","status":"unknown","severity":"high","home_safe":true,"explanation":"Blocks unauthorized rootkits and bootkits from running before Windows starts","fix":"Enable Secure Boot in your PC BIOS/UEFI firmware settings"},{"id":"WIN-LLMNR","ref":"CIS-18.6.4.2","title":"Turn off LLMNR multicast name resolution","status":"unknown","severity":"medium","home_safe":false,"explanation":"Prevents local-network credential relay attacks (may affect legacy LAN name lookup)","fix":"Group Policy -> DNS Client -> Turn off multicast name resolution -> Enabled"},{"id":"WIN-PS-LOG","ref":"CIS-18.10.88","title":"PowerShell Script Block Logging","status":"unknown","severity":"low","home_safe":false,"explanation":"Records deobfuscated PowerShell commands for forensic incident investigation","fix":"Group Policy -> Windows PowerShell -> Turn on PowerShell Script Block Logging -> Enabled"}]}
+--- audit-ports (text, exit=3) ---
+Open Port & LAN Exposure Audit (listening=0, risky=0)
+--- audit-ports (--json, exit=3) ---
+{"listening_ports":0,"exposure_findings":[],"ports":[]}
+--- audit-autoruns (text, exit=3) ---
+Autostart & Persistence Audit (entries=0, findings=0)
+--- audit-autoruns (--json, exit=3) ---
+{"entries_scanned":0,"findings":[],"entries":[]}
+--- audit-vulns (text, exit=3) ---
+Vulnerability & Outdated Software Audit (items=0, vulns=0)
+--- audit-vulns (--json, exit=3) ---
+{"items_scanned":0,"vulnerabilities":[],"items":[]}

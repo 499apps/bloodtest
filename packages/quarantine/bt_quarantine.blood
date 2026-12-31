@@ -143,7 +143,11 @@ pub struct VaultIssue {
 }
 
 /// Full vault inventory: valid metadata records plus damaged records, orphan blobs, or missing blobs.
+/// `readable` is false whenever the vault root, `meta/`, or `blobs/` could not be read (other than NotFound).
 pub struct VaultInventory {
+    pub readable: bool,
+    pub partial: bool,
+    pub read_error: str,
     pub records: Vec<QuarantineRecord>,
     pub issues: Vec<VaultIssue>,
 }
@@ -506,101 +510,178 @@ pub fn quarantine_file(
 }
 
 /// Inspects the entire vault, returning valid records AND surfacing damaged metadata records,
-/// orphan encrypted blobs without a valid record, and records whose blob is missing.
+/// orphan encrypted blobs without a valid record, missing blobs, and unreadable vault folders.
+/// Only `NotFound` counts as empty; any other I/O error sets `readable = false`.
 pub fn inspect_vault(vault_dir: str) -> VaultInventory needs { std.sys.Fs } {
     let records = Vec.new<QuarantineRecord>()
     let issues = Vec.new<VaultIssue>()
     let valid_ids = Vec.new<str>()
 
+    let root_state: Result<bool, str> = try {
+        let _st = std.sys.Fs.lstat(vault_dir)?
+        Result.Ok(true)
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => Result.Ok(false)
+        e => Result.Err("${e}")
+    }
+    match root_state {
+        Result.Ok(false) => {
+            return VaultInventory {
+                readable: true,
+                partial: false,
+                read_error: "",
+                records,
+                issues,
+            }
+        }
+        Result.Err(err_txt) => {
+            return VaultInventory {
+                readable: false,
+                partial: false,
+                read_error: "The vault could not be read: ${err_txt}",
+                records,
+                issues,
+            }
+        }
+        Result.Ok(true) => {}
+    }
+
     let mdir = std.path.join(vault_dir, "meta")
     let bdir = std.path.join(vault_dir, "blobs")
 
-    let m_entries_opt: Option<Vec<std.sys.DirEntry>> = try {
-        Option.Some(std.sys.Fs.list(mdir)?)
+    let m_res: Result<Vec<std.sys.DirEntry>, str> = try {
+        Result.Ok(std.sys.Fs.list(mdir)?)
     } catch {
-        std.sys.IoError { .. } => { Option.None }
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => Result.Ok(Vec.new<std.sys.DirEntry>())
+        e => Result.Err("meta: ${e}")
     }
-    match m_entries_opt {
-        Option.Some(entries) => {
-            for e in entries {
-                if !e.name.ends_with(".btqm") {
-                    continue
-                }
-                let stem = strip_suffix(e.name, ".btqm")
-                let mp = std.path.join(mdir, e.name)
-                let txt_opt: Option<str> = try {
-                    Option.Some(std.sys.Fs.read_text(mp)?)
-                } catch {
-                    std.sys.IoError { .. } => { Option.None }
-                    std.Malformed { .. } => { Option.None }
-                }
-                match txt_opt {
-                    Option.Some(txt) => {
-                        match parse_meta(txt) {
-                            Option.Some(rec) => {
-                                let rec_id = rec.id.clone()
-                                if rec.status == VaultStatus.Quarantined {
-                                    let bp = blob_path(vault_dir, rec_id)
-                                    let has_blob = try {
-                                        std.sys.Fs.exists(bp)?
+    let meta_ok = true
+    let meta_err = ""
+    let meta_entries = Vec.new<std.sys.DirEntry>()
+    match m_res {
+        Result.Ok(entries) => { meta_entries = move entries }
+        Result.Err(err_txt) => {
+            meta_ok = false
+            meta_err = err_txt
+        }
+    }
+
+    let b_res: Result<Vec<std.sys.DirEntry>, str> = try {
+        Result.Ok(std.sys.Fs.list(bdir)?)
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => Result.Ok(Vec.new<std.sys.DirEntry>())
+        e => Result.Err("blobs: ${e}")
+    }
+    let blobs_ok = true
+    let blobs_err = ""
+    let blob_entries = Vec.new<std.sys.DirEntry>()
+    match b_res {
+        Result.Ok(entries) => { blob_entries = move entries }
+        Result.Err(err_txt) => {
+            blobs_ok = false
+            blobs_err = err_txt
+        }
+    }
+
+    if meta_ok {
+        for e in meta_entries {
+            if !e.name.ends_with(".btqm") {
+                continue
+            }
+            let stem = strip_suffix(e.name, ".btqm")
+            let mp = std.path.join(mdir, e.name)
+            let txt_opt: Option<str> = try {
+                Option.Some(std.sys.Fs.read_text(mp)?)
+            } catch {
+                std.sys.IoError { .. } => { Option.None }
+                std.Malformed { .. } => { Option.None }
+            }
+            match txt_opt {
+                Option.Some(txt) => {
+                    match parse_meta(txt) {
+                        Option.Some(rec) => {
+                            let rec_id = rec.id.clone()
+                            if rec.status == VaultStatus.Quarantined {
+                                let bp = blob_path(vault_dir, rec_id)
+                                if !blobs_ok {
+                                    issues.push(VaultIssue {
+                                        id: rec_id.clone(),
+                                        kind: "blob_unreadable",
+                                        path: bp,
+                                        reason: "could_not_check_locked_file",
+                                    })
+                                } else {
+                                    let blob_check: Result<bool, str> = try {
+                                        Result.Ok(std.sys.Fs.exists(bp)?)
                                     } catch {
-                                        std.sys.IoError { .. } => false
+                                        std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => Result.Ok(false)
+                                        e2 => Result.Err("${e2}")
                                     }
-                                    if !has_blob {
-                                        issues.push(VaultIssue {
-                                            id: rec_id.clone(),
-                                            kind: "missing_blob",
-                                            path: bp,
-                                            reason: "record_exists_but_encrypted_blob_missing",
-                                        })
+                                    match blob_check {
+                                        Result.Ok(true) => {}
+                                        Result.Ok(false) => {
+                                            issues.push(VaultIssue {
+                                                id: rec_id.clone(),
+                                                kind: "missing_blob",
+                                                path: bp,
+                                                reason: "record_exists_but_encrypted_blob_missing",
+                                            })
+                                        }
+                                        Result.Err(_) => {
+                                            issues.push(VaultIssue {
+                                                id: rec_id.clone(),
+                                                kind: "blob_unreadable",
+                                                path: bp,
+                                                reason: "could_not_check_locked_file",
+                                            })
+                                        }
                                     }
                                 }
-                                valid_ids.push(rec_id)
-                                records.push(move rec)
                             }
-                            Option.None => {
-                                issues.push(VaultIssue {
-                                    id: stem,
-                                    kind: "damaged_record",
-                                    path: mp,
-                                    reason: "corrupt_or_incomplete_metadata",
-                                })
-                            }
+                            valid_ids.push(rec_id)
+                            records.push(move rec)
+                        }
+                        Option.None => {
+                            issues.push(VaultIssue {
+                                id: stem,
+                                kind: "damaged_record",
+                                path: mp,
+                                reason: "corrupt_or_incomplete_metadata",
+                            })
                         }
                     }
-                    Option.None => {
-                        issues.push(VaultIssue {
-                            id: stem,
-                            kind: "damaged_record",
-                            path: mp,
-                            reason: "unreadable_metadata",
-                        })
-                    }
+                }
+                Option.None => {
+                    issues.push(VaultIssue {
+                        id: stem,
+                        kind: "damaged_record",
+                        path: mp,
+                        reason: "unreadable_metadata",
+                    })
                 }
             }
         }
-        Option.None => {}
     }
 
-    let b_entries_opt: Option<Vec<std.sys.DirEntry>> = try {
-        Option.Some(std.sys.Fs.list(bdir)?)
-    } catch {
-        std.sys.IoError { .. } => { Option.None }
-    }
-    match b_entries_opt {
-        Option.Some(entries) => {
-            for e in entries {
-                if !e.name.ends_with(".btq") {
-                    continue
-                }
-                let stem = strip_suffix(e.name, ".btq")
-                let seen = false
-                for vid in valid_ids {
+    if blobs_ok {
+        for e in blob_entries {
+            if !e.name.ends_with(".btq") {
+                continue
+            }
+            let stem = strip_suffix(e.name, ".btq")
+            if !meta_ok {
+                issues.push(VaultIssue {
+                    id: stem,
+                    kind: "unverified_blob",
+                    path: std.path.join(bdir, e.name),
+                    reason: "meta_unreadable_could_not_verify",
+                })
+            } else {
+                let seen = for vid in valid_ids {
                     if vid == stem {
-                        seen = true
-                        break
+                        break true
                     }
-                }
+                } else { false }
                 if !seen {
                     issues.push(VaultIssue {
                         id: stem,
@@ -611,10 +692,24 @@ pub fn inspect_vault(vault_dir: str) -> VaultInventory needs { std.sys.Fs } {
                 }
             }
         }
-        Option.None => {}
+    }
+
+    let readable = meta_ok && blobs_ok
+    let partial = (meta_ok && !blobs_ok) || (!meta_ok && blobs_ok)
+    let read_error = if readable {
+        ""
+    } else if !meta_ok && !blobs_ok {
+        "The vault could not be read (${meta_err}; ${blobs_err})"
+    } else if !meta_ok {
+        "The vault could not be read (${meta_err})"
+    } else {
+        "The vault could not be read (${blobs_err})"
     }
 
     VaultInventory {
+        readable,
+        partial,
+        read_error,
         records,
         issues,
     }

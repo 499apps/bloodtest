@@ -85,3 +85,33 @@ Baseline commit audited: `4d64dd4` (`main`), audited on `2026-12-30`.
 
 ### D9. Cross-Process Vault Key Locking & Key ID (N2)
 - **Decision:** Wrap every key load, create, and legacy plain-text migration in an exclusive OS file lock on `<vault_dir>/vault.key.lock` via `std.sys.Fs.lock(fd, std.os.FlockMode.Exclusive)`. Replace silent `Fs.exists` `IoError => false` catches with fail-closed `KeyError.IoError`. Persist new keys via temp file + durable sync + exclusive hard-link (`link_os`) or `CreateNew` fallback so an existing key can never be overwritten. Record a 16-hex `key_id` (`SHA-256("BloodTestKeyIdV1:" || key)[0..16]`) in `vault.key.id` and in new `.btqm` records (empty `key_id` stays readable for pre-Gate-0b vaults).
+
+### D10. Hardening Missing-Value Semantics (Gate 0b Fix 1)
+- **Decision:** Distinguish unreadable (`CheckStatus.Unknown`, blocks score & grade) from confirmed-missing (`Pass`, `Fail`, or `NotApplicable`, never blocks score). `NotApplicable` checks are shown to the user and excluded from `possible`. If **any** check that counts toward the active profile (`HomeSafe` = 10 `home_safe_fix` checks; `Strict` = all 12) fails, is denied, times out, or is unparseable, the settings area is NOT `Checked` and emits no score or grade (while still listing partial reads and failures).
+
+| Check ID | Registry Value | Missing Means | Microsoft Source |
+|---|---|---|---|
+| `WIN-FW-PRIV` | `StandardProfile\EnableFirewall` | **Pass** (Windows Firewall defaults On) | Microsoft Learn — *Windows Defender Firewall with Advanced Security* |
+| `WIN-FW-PUB` | `PublicProfile\EnableFirewall` | **Pass** (Windows Firewall defaults On) | Microsoft Learn — *Windows Defender Firewall with Advanced Security* |
+| `WIN-UAC` | `Policies\System\EnableLUA` | **Fail** (cannot confirm UAC active without value) | Microsoft Learn — *User Account Control Group Policy and registry key settings* |
+| `WIN-AV-RT` | Defender `DisableRealtimeMonitoring` (Policy -> Local) -> `WinDefend` service | Check `WinDefend` numeric state (`4` = **Pass**, else **Fail**; service missing = **NotApplicable**; denied = **Unknown**) | Microsoft Learn — *ServiceControllerStatus Enum* |
+| `WIN-SMBV1` | `LanmanServer\Parameters\SMB1` | **Pass** (SMBv1 disabled by default on Win10 1709+/Win11) | Microsoft Learn — *SMBv1 is not installed by default in Windows 10/11* |
+| `WIN-RDP-OFF` | `Terminal Server\fDenyTSConnections` | **Pass** (RDP disabled by default when value unset) | Microsoft Learn — *Remote Desktop Services registry settings* |
+| `WIN-RDP-NLA` | `RDP-Tcp\UserAuthentication` | **NotApplicable** (value absent when RDP stack unconfigured) | Microsoft Learn — *Configure Network Level Authentication for RDS* |
+| `WIN-WDIGEST` | `WDigest\UseLogonCredential` | **Pass** (WDigest cleartext caching disabled by default since Win8.1/Server 2012 R2) | Microsoft Learn — *KB2871997 / WDigest Authentication* |
+| `WIN-AUTORUN` | `Policies\Explorer\NoDriveTypeAutoRun` | **Pass** (modern Windows disables AutoRun for USB/removable drives by default) | Microsoft Learn — *Disable AutoRun in Windows (KB967715)* |
+| `WIN-SECBOOT` | `SecureBoot\State\UEFISecureBootEnabled` | **NotApplicable** (absent on legacy BIOS / non-UEFI VMs) | Microsoft Learn — *Confirm-SecureBootUEFI / Secure Boot state key* |
+| `WIN-LLMNR` | `Policies\...\DNSClient\EnableMulticast` | **Fail** (LLMNR multicast enabled by default unless policy disables it) | Microsoft Learn — *Turn off multicast name resolution* |
+| `WIN-PS-LOG` | `Policies\...\PowerShell\ScriptBlockLogging\EnableScriptBlockLogging` | **Fail** (Script Block Logging off by default unless enabled) | Microsoft Learn — *About Logging Windows (PowerShell)* |
+
+### D11. Locale-Independent Windows Collectors Audit (Gate 0b Fix 3)
+- **Audit of every Windows command parsed as text:**
+  1. **`reg.exe` (posture, autoruns, installed apps, ADW proxy):** Previously matched English `"unable to find the specified registry key or value"`. Replaced with pure `.NET [Microsoft.Win32.Registry]` via `powershell.exe -NoProfile -NonInteractive`, emitting fixed ASCII records (`FOUND|`, `MISSING|`, `DENIED|`, `ERROR|`). Zero dependency on Windows display language or `PSModulePath`.
+  2. **`sc.exe query WinDefend`:** Previously matched English `"RUNNING"`. Primary path now uses .NET `ServiceController.Status` integer (`4` = Running); fallback `sc.exe` parser (`parse_sc_query_running`) reads the numeric Win32 state code (`1..7`, `4` = Running) across localized labels (`STATE`/`ZUSTAND`/`ÉTAT`/`ESTADO`).
+  3. **`netstat.exe -ano`:** Previously matched English `"listening"`. `parse_netstat_windows_checked` now identifies listening TCP sockets by their unspecified remote address (`0.0.0.0:0`, `[::]:0`, `*:*`) + numeric PID, and returns `Result.Err` (status `Failed`, never `0`) when non-empty output has zero understandable socket lines.
+  4. **`schtasks.exe /query /fo csv /nh /v`:** Primary path now uses `Schedule.Service` COM (`$t.State -eq 1` = Disabled, `\`-prefixed path); `parse_schtasks_csv_checked` also hardened to skip translated headers (requiring `\`-prefixed `TaskName`) and EN/DE/FR/ES `Disabled`/`N/A` tokens, returning `Result.Err` on unparseable non-empty output.
+  5. **Kernel drivers (`build_rootkit_json_with`):** Queries `reg.exe` for `REG_SZ`/`REG_EXPAND_SZ` tokens (type identifiers are never localized by Windows) and returns `Failed`/`TimedOut` on nonzero/timeout.
+- **Note:** Real non-English Windows VMs were not available locally or on GitHub Actions; German/French/Spanish samples were tested via saved synthetic fixtures matching Windows localized formats (documented in `evidence/gate-0b/NOT-VERIFIED.md`).
+
+### D12. Unreadable Vault Contract (Gate 0b Fix 2)
+- **Decision:** In `bt_quarantine.inspect_vault`, only `IoKind.NotFound` on the vault root, `meta/`, or `blobs/` means empty. Any other I/O error sets `readable = false` and `read_error = "The vault could not be read (...)"`. When one folder is readable and the other is not, `partial = true` surfaces readable items alongside an incomplete-listing warning. Failed blob existence checks emit `blob_unreadable` (`could_not_check_locked_file`), never `missing_blob`. Both `quarantine list` and `quarantine restore --all` exit **`2`** when `!readable`, and the dashboard displays the error banner (never `"Vault is empty"`).

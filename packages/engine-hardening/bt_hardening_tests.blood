@@ -2,47 +2,53 @@ namespace bt_hardening
 
 test "fully hardened snapshot scores 100 grade A" {
     let snap = OsPostureSnapshot {
-        firewall_private_on: Option.Some(true),
-        firewall_public_on: Option.Some(true),
-        uac_enabled: Option.Some(true),
-        realtime_av_on: Option.Some(true),
-        smbv1_disabled: Option.Some(true),
-        rdp_disabled: Option.Some(true),
-        rdp_nla_required: Option.Some(true),
-        wdigest_disabled: Option.Some(true),
-        autorun_disabled: Option.Some(true),
-        llmnr_disabled: Option.Some(true),
-        powershell_scriptblock_log: Option.Some(true),
-        secure_boot_on: Option.Some(true),
+        firewall_private_on: CheckStatus.Pass,
+        firewall_public_on: CheckStatus.Pass,
+        uac_enabled: CheckStatus.Pass,
+        realtime_av_on: CheckStatus.Pass,
+        smbv1_disabled: CheckStatus.Pass,
+        rdp_disabled: CheckStatus.Pass,
+        rdp_nla_required: CheckStatus.Pass,
+        wdigest_disabled: CheckStatus.Pass,
+        autorun_disabled: CheckStatus.Pass,
+        llmnr_disabled: CheckStatus.Pass,
+        powershell_scriptblock_log: CheckStatus.Pass,
+        secure_boot_on: CheckStatus.Pass,
     }
     let rep = evaluate_posture(snap, HardeningProfile.Strict)
+    assert rep.complete
     assert rep.score == 100u32
     assert rep.grade == "A"
     assert rep.passed == 12u32
     assert rep.failed == 0u32
+    assert rep.not_applicable == 0u32
+    assert rep.scored_unknown == 0u32
 }
 
 test "HomeSafe ignores strict-only failures while Strict penalizes them" {
     let snap = OsPostureSnapshot {
-        firewall_private_on: Option.Some(true),
-        firewall_public_on: Option.Some(true),
-        uac_enabled: Option.Some(true),
-        realtime_av_on: Option.Some(true),
-        smbv1_disabled: Option.Some(true),
-        rdp_disabled: Option.Some(true),
-        rdp_nla_required: Option.Some(true),
-        wdigest_disabled: Option.Some(true),
-        autorun_disabled: Option.Some(true),
-        llmnr_disabled: Option.Some(false),
-        powershell_scriptblock_log: Option.Some(false),
-        secure_boot_on: Option.Some(true),
+        firewall_private_on: CheckStatus.Pass,
+        firewall_public_on: CheckStatus.Pass,
+        uac_enabled: CheckStatus.Pass,
+        realtime_av_on: CheckStatus.Pass,
+        smbv1_disabled: CheckStatus.Pass,
+        rdp_disabled: CheckStatus.Pass,
+        rdp_nla_required: CheckStatus.Pass,
+        wdigest_disabled: CheckStatus.Pass,
+        autorun_disabled: CheckStatus.Pass,
+        llmnr_disabled: CheckStatus.Fail,
+        powershell_scriptblock_log: CheckStatus.Fail,
+        secure_boot_on: CheckStatus.Pass,
     }
     let home = evaluate_posture(snap, HardeningProfile.HomeSafe)
     let strict = evaluate_posture(snap, HardeningProfile.Strict)
+    assert home.complete
     assert home.score == 100u32
+    assert strict.complete
     assert strict.score < 100u32
     assert profile_name(HardeningProfile.HomeSafe) == "home"
     assert status_name(CheckStatus.Pass) == "pass"
+    assert status_name(CheckStatus.NotApplicable) == "not_applicable"
     let saw_llmnr = false
     for c in home.checks {
         if c.id == "WIN-LLMNR" {
@@ -53,8 +59,47 @@ test "HomeSafe ignores strict-only failures while Strict penalizes them" {
     assert saw_llmnr
 }
 
-test "unknown snapshot produces 0 score without false fails" {
+test "1 of 12 readable blocks score and NotApplicable does not block score" {
+    let one = unknown_snapshot()
+    one.secure_boot_on = CheckStatus.Pass
+    let r_one = evaluate_posture(one, HardeningProfile.HomeSafe)
+    assert !r_one.complete
+    assert r_one.score == 0u32
+    assert r_one.grade == "N/A"
+    assert r_one.passed == 1u32
+    assert r_one.scored_unknown == 9u32
+
+    let with_na = OsPostureSnapshot {
+        firewall_private_on: CheckStatus.Pass,
+        firewall_public_on: CheckStatus.Pass,
+        uac_enabled: CheckStatus.Pass,
+        realtime_av_on: CheckStatus.Pass,
+        smbv1_disabled: CheckStatus.Pass,
+        rdp_disabled: CheckStatus.Pass,
+        rdp_nla_required: CheckStatus.NotApplicable,
+        wdigest_disabled: CheckStatus.Pass,
+        autorun_disabled: CheckStatus.Pass,
+        llmnr_disabled: CheckStatus.Unknown,
+        powershell_scriptblock_log: CheckStatus.Unknown,
+        secure_boot_on: CheckStatus.NotApplicable,
+    }
+    let r_home = evaluate_posture(with_na, HardeningProfile.HomeSafe)
+    assert r_home.complete
+    assert r_home.score == 100u32
+    assert r_home.grade == "A"
+    assert r_home.not_applicable == 2u32
+    assert r_home.scored_unknown == 0u32
+    let r_strict = evaluate_posture(with_na, HardeningProfile.Strict)
+    assert !r_strict.complete
+    assert r_strict.grade == "N/A"
+    assert r_strict.scored_unknown == 2u32
+}
+
+test "unknown snapshot produces incomplete N/A without false fails" {
     let rep = evaluate_posture(unknown_snapshot(), HardeningProfile.HomeSafe)
+    assert !rep.complete
+    assert rep.grade == "N/A"
     assert rep.failed == 0u32
     assert rep.unknown == 12u32
+    assert rep.scored_unknown == 10u32
 }

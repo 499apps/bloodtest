@@ -10,7 +10,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     }
     if path == "/api/hardening" {
         let out = std.bytes.Bytes.with_capacity(2048u64)
-        out.push_str("{\"profile\":\"home\",\"score\":92,\"grade\":\"A\",\"passed\":7,\"failed\":1,\"unknown\":0,\"checks\":[")
+        out.push_str("{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"profile\":\"home\",\"score\":92,\"grade\":\"A\",\"passed\":7,\"failed\":1,\"not_applicable\":0,\"unknown\":0,\"checks\":[")
         out.push_str("{\"id\":\"WIN-FW-PRIV\",\"ref\":\"CIS-9.1.1\",\"title\":\"Windows Firewall (Private Profile)\",\"status\":\"pass\",\"severity\":\"high\",\"home_safe\":true,\"explanation\":\"Blocks unsolicited inbound network connections on trusted home networks.\",\"fix\":\"Windows Security -> Firewall -> Private network -> On\"},")
         out.push_str("{\"id\":\"WIN-FW-PUB\",\"ref\":\"CIS-9.3.1\",\"title\":\"Windows Firewall (Public Profile)\",\"status\":\"pass\",\"severity\":\"critical\",\"home_safe\":true,\"explanation\":\"Protects your PC on public Wi-Fi by blocking inbound traffic.\",\"fix\":\"Windows Security -> Firewall -> Public network -> On\"},")
         out.push_str("{\"id\":\"WIN-UAC\",\"ref\":\"CIS-2.3.17.1\",\"title\":\"User Account Control (UAC)\",\"status\":\"pass\",\"severity\":\"high\",\"home_safe\":true,\"explanation\":\"Prompts before programs make system-wide administrator changes.\",\"fix\":\"Control Panel -> Change User Account Control settings -> Default\"},")
@@ -24,7 +24,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     }
     if path == "/api/ports" {
         let out = std.bytes.Bytes.with_capacity(2048u64)
-        out.push_str("{\"listening_ports\":14,\"exposure_findings\":[")
+        out.push_str("{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"listening_ports\":14,\"exposure_findings\":[")
         out.push_str("{\"port\":445,\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"service\":\"SMB File Sharing\",\"severity\":\"high\",\"summary\":\"Windows file sharing (SMB) is reachable from devices on your Wi-Fi/LAN.\",\"fix\":\"Block TCP 445 on Public Wi-Fi profiles and keep SMBv1 disabled.\"}")
         out.push_str("],\"ports\":[")
         out.push_str("{\"proto\":\"tcp\",\"bind\":\"0.0.0.0\",\"port\":445,\"pid\":4,\"scope\":\"all_interfaces\",\"risky\":true},")
@@ -46,7 +46,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     }
     if path == "/api/autoruns" {
         let out = std.bytes.Bytes.with_capacity(2048u64)
-        out.push_str("{\"entries_scanned\":6,\"findings\":[")
+        out.push_str("{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"entries_scanned\":6,\"findings\":[")
         out.push_str("{\"rule_id\":\"AUTO-DROPZONE\",\"name\":\"TempUpdater\",\"location\":\"HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"command\":\"powershell.exe -File C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\updater.ps1\",\"severity\":\"medium\",\"reason\":\"Startup entry runs a script directly from a user-writable temporary folder.\",\"recommendation\":\"Confirm you intentionally installed this software; otherwise remove the Run entry.\"}")
         out.push_str("],\"entries\":[")
         out.push_str("{\"kind\":\"registry_run\",\"location\":\"HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Run\",\"name\":\"TempUpdater\",\"command\":\"powershell.exe -File C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\Temp\\\\updater.ps1\",\"flagged\":true},")
@@ -60,7 +60,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     }
     if path == "/api/vulns" {
         let out = std.bytes.Bytes.with_capacity(2048u64)
-        out.push_str("{\"items_scanned\":9,\"vulnerabilities\":[")
+        out.push_str("{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"items_scanned\":9,\"vulnerabilities\":[")
         out.push_str("{\"cve\":\"CVE-2025-0411\",\"item\":\"7-Zip\",\"installed\":\"23.01\",\"fixed\":\"24.09\",\"kev\":true,\"cvss_x10\":70,\"severity\":\"high\",\"summary\":\"7-Zip bypasses Mark-of-the-Web protection when extracting files from a crafted archive.\",\"fix\":\"Upgrade 7-Zip to version 24.09 or newer from 7-zip.org.\"}")
         out.push_str("],\"items\":[")
         out.push_str("{\"name\":\"7-Zip\",\"version\":\"23.01\",\"ecosystem\":\"windows_app\",\"source\":\"windows_registry\",\"vulnerable\":true},")
@@ -82,7 +82,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
         return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"drivers_checked\":6,\"findings\":[],\"drivers\":[\"SystemRoot\\\\System32\\\\drivers\\\\ntfs.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\tcpip.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\fltmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\ndis.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\volmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\http.sys\"]}\n"))
     }
     if path == "/api/quarantine" {
-        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"vault\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\BloodTest\\\\vault\",\"records\":[{\"id\":\"bt-demo-0001\",\"original_path\":\"C:\\\\Users\\\\demo\\\\Downloads\\\\eicar.com\",\"sha256\":\"275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f\",\"rule_id\":\"SIG-EICAR-001\",\"threat\":\"EICAR-Test-File\",\"category\":\"malware\",\"severity\":\"critical\",\"status\":\"quarantined\",\"key_id\":\"demo000000000000\",\"size\":68}],\"needs_attention\":[]}\n"))
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"vault\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\BloodTest\\\\vault\",\"readable\":true,\"partial\":false,\"error\":\"\",\"records\":[{\"id\":\"bt-demo-0001\",\"original_path\":\"C:\\\\Users\\\\demo\\\\Downloads\\\\eicar.com\",\"sha256\":\"275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f\",\"rule_id\":\"SIG-EICAR-001\",\"threat\":\"EICAR-Test-File\",\"category\":\"malware\",\"severity\":\"critical\",\"status\":\"quarantined\",\"key_id\":\"demo000000000000\",\"size\":68}],\"needs_attention\":[]}\n"))
     }
     Option.None
 }
@@ -148,34 +148,19 @@ priv fn route_ui_request(
         return bt_webui.http_response("200 OK", "application/json", build_health_json_with(on_windows, fault_spec, profile, feed_opt))
     }
     if req.path == "/api/hardening" {
-        let pc = collect_windows_posture_status_with(on_windows, fault_spec)
+        let pc = collect_windows_posture_status_with(on_windows, fault_spec, profile)
         let rep = bt_hardening.evaluate_posture(pc.snapshot, profile)
-        let body = format_hardening_output(rep, true)
-        let injected = if body.starts_with("{") {
-            let tail = body[1u64..body.len()]
-            "{\"collector_status\":\"${collect_status_name(pc.status)}\",\"collector_reason\":\"${json_escape(pc.reason)}\",${tail}"
-        } else { body }
-        return bt_webui.http_response("200 OK", "application/json", injected)
+        return bt_webui.http_response("200 OK", "application/json", format_hardening_output(pc.status, pc.reason, rep, true))
     }
     if req.path == "/api/ports" {
         let pc = collect_listening_ports_status_with(on_windows, fault_spec)
         let findings = bt_exposure.audit_listening_ports(pc.ports.view_of())
-        let body = format_ports_output(pc.ports.view_of(), findings.view_of(), true)
-        let injected = if body.starts_with("{") {
-            let tail = body[1u64..body.len()]
-            "{\"collector_status\":\"${collect_status_name(pc.status)}\",\"collector_reason\":\"${json_escape(pc.reason)}\",${tail}"
-        } else { body }
-        return bt_webui.http_response("200 OK", "application/json", injected)
+        return bt_webui.http_response("200 OK", "application/json", format_ports_output(pc.status, pc.reason, pc.ports.view_of(), findings.view_of(), true))
     }
     if req.path == "/api/autoruns" {
         let ac = collect_windows_autoruns_status_with(on_windows, fault_spec)
         let findings = bt_autoruns.audit_autostarts(ac.entries.view_of())
-        let body = format_autoruns_output(ac.entries.view_of(), findings.view_of(), true)
-        let injected = if body.starts_with("{") {
-            let tail = body[1u64..body.len()]
-            "{\"collector_status\":\"${collect_status_name(ac.status)}\",\"collector_reason\":\"${json_escape(ac.reason)}\",${tail}"
-        } else { body }
-        return bt_webui.http_response("200 OK", "application/json", injected)
+        return bt_webui.http_response("200 OK", "application/json", format_autoruns_output(ac.status, ac.reason, ac.entries.view_of(), findings.view_of(), true))
     }
     if req.path == "/api/vulns" {
         let appsc = collect_windows_installed_apps_status_with(on_windows, fault_spec)
@@ -190,12 +175,7 @@ priv fn route_ui_request(
             Option.None => {}
         }
         let findings = bt_vuln.audit_items(appsc.items.view_of(), db)
-        let body = format_vulns_output(appsc.items.view_of(), findings.view_of(), true)
-        let injected = if body.starts_with("{") {
-            let tail = body[1u64..body.len()]
-            "{\"collector_status\":\"${collect_status_name(appsc.status)}\",\"collector_reason\":\"${json_escape(appsc.reason)}\",${tail}"
-        } else { body }
-        return bt_webui.http_response("200 OK", "application/json", injected)
+        return bt_webui.http_response("200 OK", "application/json", format_vulns_output(appsc.status, appsc.reason, appsc.items.view_of(), findings.view_of(), true))
     }
     if req.path == "/api/adw" {
         return bt_webui.http_response("200 OK", "application/json", build_adw_json_with(on_windows, fault_spec))

@@ -86,10 +86,25 @@ priv fn format_result_text(res: bt_core.ScanResult) -> str {
     out.to_str() ?? ""
 }
 
-priv fn format_ports_output(ports: [bt_exposure.ListeningPort], findings: [bt_exposure.ExposureFinding], as_json: bool) -> str {
+priv fn format_ports_output(
+    status: CollectStatus,
+    reason: str,
+    ports: [bt_exposure.ListeningPort],
+    findings: [bt_exposure.ExposureFinding],
+    as_json: bool,
+) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
+    let st_name = collect_status_name(status)
+    if status != CollectStatus.Checked {
+        if as_json {
+            out.push_str("{\"collector_status\":\"${st_name}\",\"collector_reason\":\"${json_escape(reason)}\",\"listening_ports\":null,\"exposure_findings\":[],\"ports\":[]}\n")
+        } else {
+            out.push_str("Open Port & LAN Exposure Audit: Not checked (${st_name}: ${reason})\n")
+        }
+        return out.to_str() ?? ""
+    }
     if as_json {
-        out.push_str("{\"listening_ports\":")
+        out.push_str("{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"listening_ports\":")
         out.push_u64(ports.len())
         out.push_str(",\"exposure_findings\":[")
         for i in 0u64..findings.len() {
@@ -159,21 +174,49 @@ priv fn format_ports_output(ports: [bt_exposure.ListeningPort], findings: [bt_ex
     out.to_str() ?? ""
 }
 
-priv fn format_hardening_output(rep: bt_hardening.HardeningReport, as_json: bool) -> str {
+priv fn format_hardening_output(
+    status: CollectStatus,
+    reason: str,
+    rep: bt_hardening.HardeningReport,
+    as_json: bool,
+) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
+    let st_name = collect_status_name(status)
+    let scored_ok = status == CollectStatus.Checked && rep.complete
+    let any_read = rep.passed > 0u32 || rep.failed > 0u32 || rep.not_applicable > 0u32
+    let eff_status = if scored_ok {
+        "checked"
+    } else if status != CollectStatus.Checked {
+        st_name
+    } else {
+        "failed"
+    }
+    let eff_reason = if scored_ok {
+        ""
+    } else if !reason.is_empty() {
+        reason
+    } else {
+        "One or more scored settings could not be read"
+    }
     if as_json {
-        out.push_str("{\"profile\":\"")
+        out.push_str("{\"collector_status\":\"${eff_status}\",\"collector_reason\":\"${json_escape(eff_reason)}\",\"profile\":\"")
         out.push_str(bt_hardening.profile_name(rep.profile))
         out.push_str("\",\"score\":")
-        out.push_u64(rep.score.to_u64())
-        out.push_str(",\"grade\":\"")
-        out.push_str(rep.grade)
-        out.push_str("\",\"passed\":")
-        out.push_u64(rep.passed.to_u64())
+        if scored_ok { out.push_u64(rep.score.to_u64()) } else { out.push_str("null") }
+        out.push_str(",\"grade\":")
+        if scored_ok {
+            out.push_str("\"${rep.grade}\"")
+        } else {
+            out.push_str("null")
+        }
+        out.push_str(",\"passed\":")
+        if scored_ok || any_read { out.push_u64(rep.passed.to_u64()) } else { out.push_str("null") }
         out.push_str(",\"failed\":")
-        out.push_u64(rep.failed.to_u64())
+        if scored_ok || any_read { out.push_u64(rep.failed.to_u64()) } else { out.push_str("null") }
+        out.push_str(",\"not_applicable\":")
+        if scored_ok || any_read { out.push_u64(rep.not_applicable.to_u64()) } else { out.push_str("null") }
         out.push_str(",\"unknown\":")
-        out.push_u64(rep.unknown.to_u64())
+        if scored_ok || any_read { out.push_u64(rep.unknown.to_u64()) } else { out.push_str("null") }
         out.push_str(",\"checks\":[")
         for i in 0u64..rep.checks.len() {
             if i > 0u64 { out.push_str(",") }
@@ -198,13 +241,21 @@ priv fn format_hardening_output(rep: bt_hardening.HardeningReport, as_json: bool
         }
         out.push_str("]}\n")
     } else {
-        out.push_str("OS Hardening Audit (profile=${bt_hardening.profile_name(rep.profile)}, score=${rep.score}/100, grade=${rep.grade})\n")
-        out.push_str("  Passed=${rep.passed} Failed=${rep.failed} Unknown=${rep.unknown}\n")
+        if scored_ok {
+            out.push_str("OS Hardening Audit (profile=${bt_hardening.profile_name(rep.profile)}, score=${rep.score}/100, grade=${rep.grade})\n")
+            out.push_str("  Passed=${rep.passed} Failed=${rep.failed} NotApplicable=${rep.not_applicable} Unknown=${rep.unknown}\n")
+        } else {
+            out.push_str("OS Hardening Audit (profile=${bt_hardening.profile_name(rep.profile)}): Not checked (${eff_status}: ${eff_reason})\n")
+            if any_read {
+                out.push_str("  Partial results: Passed=${rep.passed} Failed=${rep.failed} NotApplicable=${rep.not_applicable} Unknown=${rep.unknown}\n")
+            }
+        }
         for c in rep.checks {
             let tag = match c.status {
                 bt_hardening.CheckStatus.Pass => "PASS",
                 bt_hardening.CheckStatus.Fail => "FAIL",
-                bt_hardening.CheckStatus.Unknown => "SKIP",
+                bt_hardening.CheckStatus.NotApplicable => "N/A",
+                bt_hardening.CheckStatus.Unknown => "NOT CHECKED",
             }
             out.push_str("  [")
             out.push_str(tag)
@@ -225,11 +276,18 @@ priv fn format_hardening_output(rep: bt_hardening.HardeningReport, as_json: bool
     out.to_str() ?? ""
 }
 
-priv fn format_autoruns_output(entries: [bt_autoruns.AutostartEntry], findings: [bt_autoruns.AutostartFinding], as_json: bool) -> str {
+priv fn format_autoruns_output(
+    status: CollectStatus,
+    reason: str,
+    entries: [bt_autoruns.AutostartEntry],
+    findings: [bt_autoruns.AutostartFinding],
+    as_json: bool,
+) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
+    let st_name = collect_status_name(status)
     if as_json {
-        out.push_str("{\"entries_scanned\":")
-        out.push_u64(entries.len())
+        out.push_str("{\"collector_status\":\"${st_name}\",\"collector_reason\":\"${json_escape(reason)}\",\"entries_scanned\":")
+        if status == CollectStatus.Checked { out.push_u64(entries.len()) } else { out.push_str("null") }
         out.push_str(",\"findings\":[")
         for i in 0u64..findings.len() {
             if i > 0u64 { out.push_str(",") }
@@ -274,7 +332,11 @@ priv fn format_autoruns_output(entries: [bt_autoruns.AutostartEntry], findings: 
         }
         out.push_str("]}\n")
     } else {
-        out.push_str("Autostart & Persistence Audit (entries=${entries.len()}, findings=${findings.len()})\n")
+        if status == CollectStatus.Checked {
+            out.push_str("Autostart & Persistence Audit (entries=${entries.len()}, findings=${findings.len()})\n")
+        } else {
+            out.push_str("Autostart & Persistence Audit: Not checked (${st_name}: ${reason})\n")
+        }
         for f in findings {
             out.push_str("  - [")
             out.push_str(bt_core.severity_name(f.severity))
@@ -294,11 +356,18 @@ priv fn format_autoruns_output(entries: [bt_autoruns.AutostartEntry], findings: 
     out.to_str() ?? ""
 }
 
-priv fn format_vulns_output(items: [bt_vuln.InstalledItem], findings: [bt_vuln.VulnFinding], as_json: bool) -> str {
+priv fn format_vulns_output(
+    status: CollectStatus,
+    reason: str,
+    items: [bt_vuln.InstalledItem],
+    findings: [bt_vuln.VulnFinding],
+    as_json: bool,
+) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
+    let st_name = collect_status_name(status)
     if as_json {
-        out.push_str("{\"items_scanned\":")
-        out.push_u64(items.len())
+        out.push_str("{\"collector_status\":\"${st_name}\",\"collector_reason\":\"${json_escape(reason)}\",\"items_scanned\":")
+        if status == CollectStatus.Checked { out.push_u64(items.len()) } else { out.push_str("null") }
         out.push_str(",\"vulnerabilities\":[")
         for i in 0u64..findings.len() {
             if i > 0u64 { out.push_str(",") }
@@ -347,7 +416,11 @@ priv fn format_vulns_output(items: [bt_vuln.InstalledItem], findings: [bt_vuln.V
         }
         out.push_str("]}\n")
     } else {
-        out.push_str("Vulnerability & Outdated Software Audit (items=${items.len()}, vulns=${findings.len()})\n")
+        if status == CollectStatus.Checked {
+            out.push_str("Vulnerability & Outdated Software Audit (items=${items.len()}, vulns=${findings.len()})\n")
+        } else {
+            out.push_str("Vulnerability & Outdated Software Audit: Not checked (${st_name}: ${reason})\n")
+        }
         for f in findings {
             let kev_tag = if f.cisa_kev { " [CISA KEV]" } else { "" }
             out.push_str("  - [")
