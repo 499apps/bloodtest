@@ -22,17 +22,12 @@ function Step-Time($label, [scriptblock]$action) {
   Write-Host ("  [{0}] {1:N2}s" -f $label, $sw.Elapsed.TotalSeconds)
 }
 
-Step-Time "1/5 Blood load, check & lint" {
+Step-Time "1/4 Blood load, check & lint" {
   blood load .
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   blood check
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   blood lint
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-}
-
-Step-Time "2/5 Blood unit & fuzz tests" {
-  blood test --all-reaching
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
@@ -42,7 +37,7 @@ $tmpDaemon = Join-Path $env:TEMP "bloodtest-daemon.exe"
 $tmpFb = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
 $tmpHarness = Join-Path $env:TEMP "bloodtest-test-harness.exe"
 
-Step-Time "3/5 Build CLI, daemon, feedbuild & test harness" {
+Step-Time "2/4 Build CLI, daemon, feedbuild & test harness" {
   foreach ($p in @($tmpExe, $tmpDaemon, $tmpFb, $tmpHarness)) {
     if (Test-Path $p) { Remove-Item $p -Force }
   }
@@ -61,7 +56,14 @@ $env:BLOODTEST_DAEMON_BIN = $tmpDaemon
 $env:BLOODTEST_FEEDBUILD_BIN = $tmpFb
 $env:BLOODTEST_HARNESS_BIN = $tmpHarness
 
-Step-Time "4/5 Parallel Node test suites (R1, Gate 0b, R2, CVE Feed, Backend, UI/UX)" {
+Step-Time "3/4 Blood unit/fuzz tests || Parallel Node test suites" {
+  $btOut = Join-Path $env:TEMP "blood-test-stdout.log"
+  $btErr = Join-Path $env:TEMP "blood-test-stderr.log"
+  $bloodExe = (Get-Command blood).Source
+  $btSw = [System.Diagnostics.Stopwatch]::StartNew()
+  $btProc = Start-Process -FilePath $bloodExe -ArgumentList @("test", "--all-reaching") -WorkingDirectory (Get-Location).Path -NoNewWindow -RedirectStandardOutput $btOut -RedirectStandardError $btErr -PassThru
+  $null = $btProc.Handle
+  $nodeSw = [System.Diagnostics.Stopwatch]::StartNew()
   node scripts/run-node-tests-parallel.mjs `
     tests/safety-r1.test.mjs `
     tests/gate0b-reliability.test.mjs `
@@ -69,10 +71,26 @@ Step-Time "4/5 Parallel Node test suites (R1, Gate 0b, R2, CVE Feed, Backend, UI
     tests/cve-feed.test.mjs `
     tests/backend.test.mjs `
     tests/ui-ux.test.mjs
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  $nodeEc = $LASTEXITCODE
+  $nodeSw.Stop()
+  if (-not $btProc.HasExited) { $btProc.WaitForExit() }
+  $btSw.Stop()
+  $btSec = if ($btProc.StartTime -and $btProc.ExitTime) { ($btProc.ExitTime - $btProc.StartTime).TotalSeconds } else { $btSw.Elapsed.TotalSeconds }
+  $btEc = if ($null -eq $btProc.ExitCode) { 1 } else { [int]$btProc.ExitCode }
+  Write-Host "=== blood test --all-reaching (exit=$btEc) ==="
+  if (Test-Path $btOut) { Get-Content -Path $btOut }
+  if (Test-Path $btErr) {
+    $errText = Get-Content -Path $btErr
+    if ($errText) { $errText | ForEach-Object { Write-Host $_ } }
+  }
+  Write-Host ("  [blood test --all-reaching] {0:N2}s (exit={1})" -f $btSec, $btEc)
+  Write-Host ("  [parallel Node suites] {0:N2}s (exit={1})" -f $nodeSw.Elapsed.TotalSeconds, $nodeEc)
+  Remove-Item -Force -ErrorAction SilentlyContinue $btOut, $btErr
+  if ($btEc -ne 0) { exit $btEc }
+  if ($nodeEc -ne 0) { exit $nodeEc }
 }
 
-Step-Time "5/5 N2 vault key concurrency race (8 processes x 50 rounds)" {
+Step-Time "4/4 N2 vault key concurrency race (8 processes x 50 rounds)" {
   $env:BLOODTEST_N2_ROUNDS = "50"
   node --test tests/gate0b-n2-race.test.mjs
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
