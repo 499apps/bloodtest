@@ -7,6 +7,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
+import { launchCdpBrowser } from "./cdp-helper.mjs";
+
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 function findBinary(envName, candidates) {
@@ -49,27 +51,6 @@ function makeTriggerPayload(seedBytes) {
   return Buffer.concat([prefix, seedBytes]);
 }
 
-function findChrome() {
-  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
-    return process.env.CHROME_PATH;
-  }
-  const candidates = [
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-  ];
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
-  }
-  throw new Error("No Chromium-based browser found. Set CHROME_PATH.");
-}
-
 function getFreePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
@@ -81,81 +62,20 @@ function getFreePort() {
   });
 }
 
-async function waitForHttp(url, timeoutMs = 10000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const r = await fetch(url, { redirect: "manual" });
-      if (r.status > 0) return r;
-    } catch {
-      // retry
-    }
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  throw new Error(`Timed out waiting for ${url}`);
-}
-
-async function withCdp(fn) {
-  const chrome = findChrome();
-  const port = await getFreePort();
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-g0b-cdp-"));
-  const args = [
-    "--headless=new",
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-extensions",
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${userDataDir}`,
-    "about:blank",
-  ];
-  if (process.platform === "linux") {
-    args.push("--no-sandbox", "--disable-dev-shm-usage");
-  }
-  const proc = spawn(chrome, args, { stdio: "ignore" });
+async function withCdp(labelOrFn, maybeFn) {
+  const label = typeof labelOrFn === "string" ? labelOrFn : "gate0b-cdp";
+  const fn = typeof labelOrFn === "function" ? labelOrFn : maybeFn;
+  const browser = await launchCdpBrowser({ label, startupTimeoutMs: 30000 });
   try {
-    const verRes = await waitForHttp(`http://127.0.0.1:${port}/json/version`);
-    const ver = await verRes.json();
-    const listRes = await waitForHttp(`http://127.0.0.1:${port}/json/list`);
-    const list = await listRes.json();
-    const wsUrl = list[0]?.webSocketDebuggerUrl || ver.webSocketDebuggerUrl;
-    const ws = new WebSocket(wsUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener("open", resolve, { once: true });
-      ws.addEventListener("error", reject, { once: true });
-    });
-    let nextId = 1;
-    const pending = new Map();
-    ws.addEventListener("message", (ev) => {
-      const msg = JSON.parse(String(ev.data));
-      if (msg.id && pending.has(msg.id)) {
-        const { resolve, reject } = pending.get(msg.id);
-        pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-        else resolve(msg.result);
-      }
-    });
-    const send = (method, params = {}) =>
-      new Promise((resolve, reject) => {
-        const id = nextId++;
-        pending.set(id, { resolve, reject });
-        ws.send(JSON.stringify({ id, method, params }));
-      });
-    try {
-      await send("Page.enable");
-      await send("Runtime.enable");
-      await fn(send);
-    } finally {
-      ws.close();
-    }
+    await fn((method, params = {}) => browser.send(method, params), browser);
+  } catch (err) {
+    const diag = browser.formatDiagnostics();
+    const msg = `${err?.message || err}\n${diag}`;
+    const wrapped = new Error(msg, { cause: err });
+    wrapped.stack = `${msg}\n${err?.stack || ""}`;
+    throw wrapped;
   } finally {
-    proc.kill("SIGKILL");
-    await new Promise((r) => proc.once("exit", r));
-    try {
-      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    } catch {
-      // Ignore transient Chrome helper process lock on temp profile dir.
-    }
+    await browser.close();
   }
 }
 
@@ -237,7 +157,7 @@ test("N1: health never scores incomplete checks across all 4 areas, failure mode
     }
     assert.ok(launchUrl, `Did not find UI launch URL in stdout: ${outBuf}`);
 
-    await withCdp(async (send) => {
+    await withCdp("N1-all-failed", async (send) => {
       await send("Page.navigate", { url: launchUrl });
       const waitDeadline = Date.now() + 10000;
       let txt = "";
@@ -795,7 +715,7 @@ test("Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable 
         await new Promise((r) => setTimeout(r, 100));
       }
       assert.ok(launchUrl);
-      await withCdp(async (send) => {
+      await withCdp("Fix1-1of12", async (send) => {
         await send("Page.navigate", { url: launchUrl });
         const wd = Date.now() + 15000;
         let txt = "";
@@ -1094,7 +1014,7 @@ test("Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.ok(launchUrl, `UI URL missing: ${outBuf}`);
-    await withCdp(async (send) => {
+    await withCdp("R2-Fix2-defaults", async (send) => {
       await send("Page.navigate", { url: launchUrl });
       const wd = Date.now() + 15000;
       while (Date.now() < wd) {
@@ -1195,7 +1115,7 @@ test("Round 2 Fix 3: incomplete areas show 'Not fully checked' + findings so far
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.ok(launchUrl, `UI URL missing: ${outBuf}`);
-    await withCdp(async (send) => {
+    await withCdp("R2-Fix3-partial", async (send) => {
       await send("Page.navigate", { url: launchUrl });
       const wd = Date.now() + 15000;
       let snap = null;

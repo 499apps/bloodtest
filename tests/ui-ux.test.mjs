@@ -4,8 +4,13 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import os from "node:os";
 import path from "node:path";
+
+import {
+  countOpenTcpConnections,
+  launchCdpBrowser,
+  parseDevToolsActivePort,
+} from "./cdp-helper.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -24,27 +29,6 @@ function findBinary() {
   throw new Error(`BloodTest binary not found. Checked: ${candidates.join(", ")}`);
 }
 
-function findChrome() {
-  if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) {
-    return process.env.CHROME_PATH;
-  }
-  const candidates = [
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-  ];
-  for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
-  }
-  throw new Error("No Chromium-based browser found. Set CHROME_PATH.");
-}
-
 function getFreePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
@@ -56,241 +40,36 @@ function getFreePort() {
   });
 }
 
-async function waitForHttp(url, timeoutMs = 10000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+async function stopServerAndWait(proc) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  const exited = new Promise((resolve) => proc.once("exit", resolve));
+  try {
+    proc.kill("SIGTERM");
+  } catch {
+    // ignore
+  }
+  let timer;
+  const ok = await Promise.race([
+    exited.then(() => true),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), 500);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (!ok && proc.exitCode === null && proc.signalCode === null) {
     try {
-      const r = await fetch(url);
-      if (r.ok) return r;
-    } catch {
-      // retry
-    }
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  throw new Error(`Timed out waiting for ${url}`);
-}
-
-class CdpBrowser {
-  constructor(proc, ws, userDataDir) {
-    this.proc = proc;
-    this.ws = ws;
-    this.userDataDir = userDataDir;
-    this.nextId = 1;
-    this.pending = new Map();
-    this.consoleErrors = [];
-    this.exceptions = [];
-    this.failedRequests = [];
-
-    ws.addEventListener("message", (ev) => {
-      const msg = JSON.parse(String(ev.data));
-      if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject, timer } = this.pending.get(msg.id);
-        clearTimeout(timer);
-        this.pending.delete(msg.id);
-        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-        else resolve(msg.result);
-        return;
-      }
-      if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
-        const txt = (msg.params.args || []).map((a) => a.value ?? a.description ?? "").join(" ");
-        this.consoleErrors.push(txt);
-      } else if (msg.method === "Runtime.exceptionThrown") {
-        this.exceptions.push(msg.params.exceptionDetails?.text || "Runtime exception");
-      } else if (msg.method === "Network.loadingFailed") {
-        if (!msg.params.canceled) {
-          this.failedRequests.push(msg.params.errorText || "Network failure");
-        }
-      }
-    });
-
-    const rejectAllPending = (reason) => {
-      for (const [, entry] of this.pending.entries()) {
-        clearTimeout(entry.timer);
-        entry.reject(new Error(reason));
-      }
-      this.pending.clear();
-    };
-    ws.addEventListener("close", () => rejectAllPending("CDP WebSocket closed unexpectedly"));
-    ws.addEventListener("error", () => rejectAllPending("CDP WebSocket error"));
-  }
-
-  static async launch() {
-    const chrome = findChrome();
-    const port = await getFreePort();
-    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-cdp-"));
-    const args = [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-extensions",
-      `--remote-debugging-port=${port}`,
-      `--user-data-dir=${userDataDir}`,
-      "about:blank",
-    ];
-    if (process.platform === "linux") {
-      args.unshift("--no-sandbox", "--disable-dev-shm-usage");
-    }
-    const proc = spawn(chrome, args, { stdio: "ignore" });
-    try {
-      const listResp = await waitForHttp(`http://127.0.0.1:${port}/json/list`, 12000);
-      const targets = await listResp.json();
-      const pageTarget = targets.find((t) => t.type === "page") || targets[0];
-      assert.ok(pageTarget?.webSocketDebuggerUrl, "No CDP page target found");
-
-      const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-      let openTimer;
-      try {
-        await new Promise((resolve, reject) => {
-          openTimer = setTimeout(() => reject(new Error("CDP WebSocket open timeout after 12000ms")), 12000);
-          ws.addEventListener("open", resolve, { once: true });
-          ws.addEventListener("error", () => reject(new Error("CDP WebSocket failed to open")), { once: true });
-        });
-      } finally {
-        clearTimeout(openTimer);
-      }
-
-      const browser = new CdpBrowser(proc, ws, userDataDir);
-      await browser.send("Page.enable");
-      await browser.send("Runtime.enable");
-      await browser.send("Network.enable");
-      return browser;
-    } catch (err) {
-      try {
-        proc.kill("SIGKILL");
-      } catch {
-        // ignore
-      }
-      try {
-        fs.rmSync(userDataDir, { recursive: true, force: true });
-      } catch {
-        // ignore
-      }
-      throw err;
-    }
-  }
-
-  send(method, params = {}, timeoutMs = 15000) {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.pending.has(id)) {
-          this.pending.delete(id);
-          reject(new Error(`CDP timeout after ${timeoutMs}ms: ${method}`));
-        }
-      }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
-      try {
-        this.ws.send(JSON.stringify({ id, method, params }));
-      } catch (err) {
-        clearTimeout(timer);
-        this.pending.delete(id);
-        reject(err);
-      }
-    });
-  }
-
-  async setViewport(width, height) {
-    await this.send("Emulation.setDeviceMetricsOverride", {
-      width,
-      height,
-      deviceScaleFactor: 1,
-      mobile: width <= 480,
-    });
-  }
-
-  async goto(url) {
-    let handler;
-    const loaded = new Promise((resolve) => {
-      handler = (ev) => {
-        const msg = JSON.parse(String(ev.data));
-        if (msg.method === "Page.loadEventFired") {
-          this.ws.removeEventListener("message", handler);
-          resolve();
-        }
-      };
-      this.ws.addEventListener("message", handler);
-    });
-    await this.send("Page.navigate", { url });
-    let navTimer;
-    try {
-      await Promise.race([
-        loaded,
-        new Promise((_, reject) => {
-          navTimer = setTimeout(() => {
-            this.ws.removeEventListener("message", handler);
-            reject(new Error(`Navigation timeout: ${url}`));
-          }, 12000);
-        }),
-      ]);
-    } finally {
-      clearTimeout(navTimer);
-    }
-  }
-
-  async eval(expression) {
-    const res = await this.send("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (res.exceptionDetails) {
-      throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text || "JS eval error");
-    }
-    return res.result?.value;
-  }
-
-  async waitFor(predicateExpr, timeoutMs = 10000) {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const ok = await this.eval(`Boolean(${predicateExpr})`);
-      if (ok) return;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error(`Timed out waiting for: ${predicateExpr}`);
-  }
-
-  async pressKey(key) {
-    const vk = key === "Escape" ? 27 : key === "Enter" ? 13 : 0;
-    const base = { key, code: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
-    if (key === "Enter") {
-      await this.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base, text: "\r", unmodifiedText: "\r" });
-      await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
-    } else {
-      await this.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
-      await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
-    }
-  }
-
-  async close() {
-    for (const [, entry] of this.pending.entries()) {
-      clearTimeout(entry.timer);
-      entry.reject(new Error("CDP browser closed"));
-    }
-    this.pending.clear();
-    try {
-      this.ws.close();
+      proc.kill("SIGKILL");
     } catch {
       // ignore
     }
-    try {
-      this.proc.kill("SIGTERM");
-    } catch {
-      // ignore
-    }
-    await new Promise((r) => setTimeout(r, 250));
-    if (this.proc.exitCode === null && this.proc.signalCode === null) {
-      try {
-        this.proc.kill("SIGKILL");
-      } catch {
-        // ignore
-      }
-    }
-    try {
-      fs.rmSync(this.userDataDir, { recursive: true, force: true });
-    } catch {
-      // Windows may briefly hold lock
-    }
+    let killTimer;
+    await Promise.race([
+      exited,
+      new Promise((resolve) => {
+        killTimer = setTimeout(resolve, 3000);
+      }),
+    ]);
+    clearTimeout(killTimer);
   }
 }
 
@@ -442,7 +221,7 @@ test("UI/UX & WCAG AA audit on live bloodtest ui --demo dashboard", async () => 
   const { proc: server, token } = await startUiServer(bin, port, 100);
   let browser;
   try {
-    browser = await CdpBrowser.launch();
+    browser = await launchCdpBrowser({ label: "ui-ux-demo" });
     await browser.setViewport(1280, 800);
     await browser.goto(`${base}/?token=${token}`);
     await browser.waitFor(`document.getElementById('hscore')?.textContent?.trim() === '74' && document.querySelectorAll('#tbl-dash tbody tr').length === 4`);
@@ -634,12 +413,16 @@ test("UI/UX & WCAG AA audit on live bloodtest ui --demo dashboard", async () => 
     await browser.eval(`document.getElementById('in-scan').value = 'README.md'; document.getElementById('btn-scan').click();`);
     await browser.waitFor(`document.querySelectorAll('#tbl-scan tbody tr').length === 1`);
 
-    assert.deepEqual(browser.consoleErrors, [], `Console errors: ${browser.consoleErrors.join("; ")}`);
-    assert.deepEqual(browser.exceptions, [], `Uncaught exceptions: ${browser.exceptions.join("; ")}`);
-    assert.deepEqual(browser.failedRequests, [], `Failed network requests: ${browser.failedRequests.join("; ")}`);
+    assert.deepEqual(browser.consoleErrors, [], `Console errors: ${browser.consoleErrors.join("; ")}\n${browser.formatDiagnostics()}`);
+    assert.deepEqual(browser.exceptions, [], `Uncaught exceptions: ${browser.exceptions.join("; ")}\n${browser.formatDiagnostics()}`);
+    assert.deepEqual(
+      browser.failedRequests,
+      [],
+      `Failed network requests:\n${JSON.stringify(browser.failedRequests, null, 2)}\n${browser.formatDiagnostics()}`
+    );
   } finally {
     if (browser) await browser.close();
-    server.kill();
+    await stopServerAndWait(server);
   }
 });
 
@@ -673,7 +456,7 @@ test("UI/UX & WCAG AA audit on public website (site/public + docs/assets)", asyn
   const base = `http://127.0.0.1:${port}`;
   let browser;
   try {
-    browser = await CdpBrowser.launch();
+    browser = await launchCdpBrowser({ label: "ui-ux-site" });
     await browser.setViewport(1280, 800);
     await browser.goto(`${base}/`);
     await browser.eval(`document.getElementById('screenshots').scrollIntoView({ behavior: 'instant' })`);
@@ -714,11 +497,56 @@ test("UI/UX & WCAG AA audit on public website (site/public + docs/assets)", asyn
       assert.equal(overflow, false, `/privacy/ horizontal overflow at ${w}x${h}`);
     }
 
-    assert.deepEqual(browser.consoleErrors, [], `Public site console errors: ${browser.consoleErrors.join("; ")}`);
-    assert.deepEqual(browser.exceptions, [], `Public site exceptions: ${browser.exceptions.join("; ")}`);
-    assert.deepEqual(browser.failedRequests, [], `Public site failed requests: ${browser.failedRequests.join("; ")}`);
+    assert.deepEqual(browser.consoleErrors, [], `Public site console errors: ${browser.consoleErrors.join("; ")}\n${browser.formatDiagnostics()}`);
+    assert.deepEqual(browser.exceptions, [], `Public site exceptions: ${browser.exceptions.join("; ")}\n${browser.formatDiagnostics()}`);
+    assert.deepEqual(
+      browser.failedRequests,
+      [],
+      `Public site failed requests:\n${JSON.stringify(browser.failedRequests, null, 2)}\n${browser.formatDiagnostics()}`
+    );
   } finally {
     if (browser) await browser.close();
-    srv.close();
+    await new Promise((r) => srv.close(r));
   }
+});
+
+test("CDP helper parses DevToolsActivePort, reports TCP connections, and captures early browser exit diagnostics", async () => {
+  assert.deepEqual(
+    parseDevToolsActivePort("54321\n/devtools/browser/abc-123\n"),
+    { port: 54321, wsPath: "/devtools/browser/abc-123" }
+  );
+  assert.deepEqual(
+    parseDevToolsActivePort("9222\r\n/devtools/browser/win-crlf\r\n"),
+    { port: 9222, wsPath: "/devtools/browser/win-crlf" }
+  );
+  assert.equal(parseDevToolsActivePort(""), null);
+  assert.equal(parseDevToolsActivePort("notaport\n/devtools/browser/x\n"), null);
+  assert.equal(parseDevToolsActivePort("99999\n/devtools/browser/x\n"), null);
+  assert.equal(parseDevToolsActivePort("54321\n"), null);
+  assert.equal(parseDevToolsActivePort("54321\nbad-path\n"), null);
+
+  const tcp = countOpenTcpConnections();
+  assert.equal(typeof tcp.total, "number");
+  assert.ok(tcp.total >= 0);
+  assert.ok(typeof tcp.summary === "string" && tcp.summary.length > 0);
+
+  const t0 = Date.now();
+  await assert.rejects(
+    () =>
+      launchCdpBrowser({
+        label: "fake-early-exit",
+        startupTimeoutMs: 10000,
+        chromePath: process.execPath,
+        rawArgs: ["-e", "console.error('FAKE_CHROME_ERR'); process.exit(42);"],
+      }),
+    (err) => {
+      const msg = String(err?.message || err);
+      assert.match(msg, /FAKE_CHROME_ERR/);
+      assert.match(msg, /exitCode=42/);
+      assert.match(msg, /elapsedMs=\d+/);
+      assert.match(msg, /tcp=/);
+      return true;
+    }
+  );
+  assert.ok(Date.now() - t0 < 5000, "Early browser exit should fail fast without waiting for startup timeout");
 });

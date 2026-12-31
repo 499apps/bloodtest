@@ -84,12 +84,11 @@ jobs:
           export BLOODTEST_N2_ROUNDS=50
           node scripts/run-node-tests-parallel.mjs \
             tests/safety-r1.test.mjs \
-            tests/gate0b-reliability.test.mjs \
             tests/gate0b-n2-race.test.mjs \
             tests/security-r2.test.mjs \
             tests/cve-feed.test.mjs \
             tests/backend.test.mjs \
-            --sequential tests/ui-ux.test.mjs
+            --sequential tests/gate0b-reliability.test.mjs tests/ui-ux.test.mjs
 
   windows-main:
     name: Blood (windows-latest)
@@ -171,10 +170,10 @@ jobs:
           $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
           $env:BLOODTEST_HARNESS_BIN = (Resolve-Path target\bloodtest-test-harness.exe).Path
           node scripts/run-node-tests-parallel.mjs `
-            tests/gate0b-reliability.test.mjs `
             tests/security-r2.test.mjs `
             tests/cve-feed.test.mjs `
-            --sequential tests/backend.test.mjs
+            tests/backend.test.mjs `
+            --sequential tests/gate0b-reliability.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-n2:
