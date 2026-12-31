@@ -140,7 +140,7 @@ Every command and option currently listed in `bloodtest help` (verified automati
 .\target\bloodtest.exe help
 ```
 
-> `audit-vpn` is **Experimental / Paused** and is not part of the v1.0 checkup promise. `feed sync` downloads only over `https://` with a 30-second timeout and verifies the Ed25519 signature before writing.
+> `audit-vpn` is **Experimental / Paused** and is not part of the v1.0 checkup promise. `feed sync` downloads only over `https://` with a 10-second timeout (`CMD_TIMEOUT_NS` stops `curl` after 10 s) and verifies the Ed25519 signature before writing.
 
 ## Exit Codes
 

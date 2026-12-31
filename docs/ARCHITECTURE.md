@@ -60,7 +60,7 @@ bloodtest/
 - `bt_cli_collectors.blood` — Read-only Windows collectors (`.NET Registry`, `ServiceController` / `sc.exe`, `netstat.exe`, `Schedule.Service` / `schtasks.exe`, lockfiles)
 - `bt_cli_scan.blood` — File walker (64 MiB / depth-32 limits), `run_scan_path_with_db`, `cmd_scan` (DPAPI key, `bt_guard.blood` check, per-file prompt)
 - `bt_cli_quarantine.blood` — `quarantine list | restore [--all --to-dir <dir>] [--overwrite] | purge` (via `bt_keys`) — *note: `--all`, `--to-dir`, and `--overwrite` work in code today but are currently omitted from `help_text()` (tracked for a follow-up code fix)*
-- `bt_cli_feed.blood` — `feed test-sign | verify | sync` (HTTPS static download, 30 s timeout, fail-closed Ed25519 verify)
+- `bt_cli_feed.blood` — `feed test-sign | verify | sync` (HTTPS static download, 10 s timeout via `CMD_TIMEOUT_NS`, fail-closed Ed25519 verify)
 - `bt_cli_web.blood` — Demo routes, authenticated request router (R2), concurrent `PoolTasks` server
 - `bt_cli_harness.blood` — Test-only collector-fault harness binary (`bloodtest-test-harness`, never packaged)
 - `bt_cli_tests.blood` — Unit tests for CLI parsing and formatting
