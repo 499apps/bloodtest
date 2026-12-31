@@ -162,7 +162,7 @@ jobs:
           Copy-Item -Force $f target\bloodtest-feedbuild.exe
           Copy-Item -Force $h target\bloodtest-test-harness.exe
 
-      - name: Run blood test and non-N2 Node test suites in parallel (Windows)
+      - name: Run non-N2 Node test suites in parallel (Windows)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -170,13 +170,6 @@ jobs:
           $env:BLOODTEST_DAEMON_BIN = (Resolve-Path target\bloodtest-daemon.exe).Path
           $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
           $env:BLOODTEST_HARNESS_BIN = (Resolve-Path target\bloodtest-test-harness.exe).Path
-          $btOut = Join-Path $env:TEMP "blood-test-stdout.log"
-          $btErr = Join-Path $env:TEMP "blood-test-stderr.log"
-          $bloodExe = (Get-Command blood).Source
-          $btSw = [System.Diagnostics.Stopwatch]::StartNew()
-          $btProc = Start-Process -FilePath $bloodExe -ArgumentList @("test", "--all-reaching") -WorkingDirectory (Get-Location).Path -NoNewWindow -RedirectStandardOutput $btOut -RedirectStandardError $btErr -PassThru
-          $null = $btProc.Handle
-          $nodeSw = [System.Diagnostics.Stopwatch]::StartNew()
           node scripts/run-node-tests-parallel.mjs `
             tests/safety-r1.test.mjs `
             tests/gate0b-reliability.test.mjs `
@@ -184,28 +177,7 @@ jobs:
             tests/cve-feed.test.mjs `
             tests/backend.test.mjs `
             tests/ui-ux.test.mjs
-          $nodeEc = $LASTEXITCODE
-          $nodeSw.Stop()
-          if (-not $btProc.HasExited) { $btProc.WaitForExit() }
-          $btSw.Stop()
-          $btSec = if ($btProc.StartTime -and $btProc.ExitTime) { ($btProc.ExitTime - $btProc.StartTime).TotalSeconds } else { $btSw.Elapsed.TotalSeconds }
-          $btEc = if ($null -eq $btProc.ExitCode) { 1 } else { [int]$btProc.ExitCode }
-          Write-Host "=== blood test --all-reaching (exit=$btEc) ==="
-          if (Test-Path $btOut) { Get-Content -Path $btOut }
-          if (Test-Path $btErr) {
-            $errText = Get-Content -Path $btErr
-            if ($errText) { $errText | ForEach-Object { Write-Host $_ } }
-          }
-          Write-Host ("  [timing] blood test --all-reaching: {0:N2}s (exit={1})" -f $btSec, $btEc)
-          Write-Host ("  [timing] parallel Node suites: {0:N2}s (exit={1})" -f $nodeSw.Elapsed.TotalSeconds, $nodeEc)
-          Remove-Item -Force -ErrorAction SilentlyContinue $btOut, $btErr
-          if ($btEc -ne 0) {
-            Write-Host "::error::blood test --all-reaching failed with exit code $btEc"
-            exit $btEc
-          }
-          if ($nodeEc -ne 0) {
-            exit $nodeEc
-          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-n2:
     name: Blood (windows-latest N2 ${{ matrix.shard }}/3)
@@ -279,6 +251,18 @@ jobs:
           Copy-Item -Force $c target\bloodtest.exe
           $sw.Stop()
           Write-Host ("  [timing] load + build bt_cli.main: {0:N2}s" -f $sw.Elapsed.TotalSeconds)
+
+      - name: Run blood test --all-reaching (Windows N2 shard 3)
+        if: matrix.shard == 3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          blood test --all-reaching
+          $ec = $LASTEXITCODE
+          $sw.Stop()
+          Write-Host ("  [timing] blood test --all-reaching: {0:N2}s (exit={1})" -f $sw.Elapsed.TotalSeconds, $ec)
+          if ($ec -ne 0) { exit $ec }
 
       - name: Run N2 shard ${{ matrix.shard }}/3 (${{ matrix.rounds }} rounds)
         shell: pwsh
