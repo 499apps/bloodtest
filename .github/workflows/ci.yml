@@ -174,7 +174,7 @@ jobs:
             tests/gate0b-reliability.test.mjs `
             tests/security-r2.test.mjs `
             tests/cve-feed.test.mjs `
-            --sequential tests/safety-r1.test.mjs tests/backend.test.mjs
+            --sequential tests/backend.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   windows-n2:
@@ -249,6 +249,15 @@ jobs:
           Copy-Item -Force $c target\bloodtest.exe
           $sw.Stop()
           Write-Host ("  [timing] load + build bt_cli.main: {0:N2}s" -f $sw.Elapsed.TotalSeconds)
+          if ("${{ matrix.shard }}" -eq "2") {
+            $dsw = [System.Diagnostics.Stopwatch]::StartNew()
+            $d = Join-Path $env:TEMP "bloodtest-daemon.exe"
+            blood build bt_daemon.main -o $d
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Copy-Item -Force $d target\bloodtest-daemon.exe
+            $dsw.Stop()
+            Write-Host ("  [timing] build bt_daemon.main (shard 2): {0:N2}s" -f $dsw.Elapsed.TotalSeconds)
+          }
 
       - name: Run blood test --all-reaching (Windows N2 shard 3)
         if: matrix.shard == 3
@@ -287,6 +296,20 @@ jobs:
           $ec = $LASTEXITCODE
           $sw.Stop()
           Write-Host ("  [timing] ui-ux.test.mjs: {0:N2}s (exit={1})" -f $sw.Elapsed.TotalSeconds, $ec)
+          if ($ec -ne 0) { exit $ec }
+
+      - name: Run R1 safety tests alone (Windows N2 shard 2, D: SSD)
+        if: matrix.shard == 2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
+          $env:BLOODTEST_DAEMON_BIN = (Resolve-Path target\bloodtest-daemon.exe).Path
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          node --test tests/safety-r1.test.mjs
+          $ec = $LASTEXITCODE
+          $sw.Stop()
+          Write-Host ("  [timing] safety-r1.test.mjs: {0:N2}s (exit={1})" -f $sw.Elapsed.TotalSeconds, $ec)
           if ($ec -ne 0) { exit $ec }
 
   ci-gate:
