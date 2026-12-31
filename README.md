@@ -183,7 +183,7 @@ Vault integrity checks under `needs_attention` also report `unreadable_record` (
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test-all.ps1
 ```
 
-This runs `blood load .`, `blood check`, `blood lint`, `blood test --all-reaching`, builds `bloodtest.exe`, `bloodtest-daemon.exe`, `bloodtest-feedbuild.exe`, and the test-only `bloodtest-test-harness.exe` (never packaged), and runs the R1 safety, N2 key-concurrency (8 processes × 50 rounds), R2 localhost security, CVE feed pipeline, backend/CLI E2E, Gate 0b reliability, CLI-help/README docs sync (`tests/docs-sync.test.mjs`), and headless Chromium UI/UX/WCAG tests.
+This runs `blood load .`, `blood check`, `blood lint`, `blood test --all-reaching`, builds `bloodtest.exe`, `bloodtest-daemon.exe`, `bloodtest-feedbuild.exe`, and the test-only `bloodtest-test-harness.exe` (never packaged), and runs the R1 safety, N2 key-concurrency (8 processes × 50 rounds), R2 localhost security, CVE feed pipeline, backend/CLI E2E, Gate 0b reliability, Gate 0c reliability (`tests/gate0c-reliability.test.mjs`), CLI-help/README docs sync (`tests/docs-sync.test.mjs`), CI split/coverage guards (`tests/ci-incremental.test.mjs`), and headless Chromium UI/UX/WCAG tests.
 
 ## Architecture & Honest Disclaimer
 

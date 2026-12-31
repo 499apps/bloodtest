@@ -1,0 +1,7 @@
+2026-12-31T22:10:00.7371200Z === tests/ui-ux.test.mjs (9.35s, exit=0) ===
+2026-12-31T22:10:00.7373970Z # [cdp] ui-ux-demo: ready in 951ms (dap=540ms, port=49278, chrome=Google Chrome, tcp=total=112 (ESTAB=27 TIME_WAIT=81 CLOSE_WAIT=0 LISTEN=4 OTHER=0))
+2026-12-31T22:10:00.7374830Z # [cdp] ui-ux-demo: closed (exitCode=0, signal=none, startMs=951, failedRequests=0)
+2026-12-31T22:10:00.7385510Z # [cdp] ui-ux-site: ready in 958ms (dap=504ms, port=49296, chrome=Google Chrome, tcp=total=142 (ESTAB=32 TIME_WAIT=106 CLOSE_WAIT=0 LISTEN=4 OTHER=0))
+2026-12-31T22:10:00.7386630Z # [cdp] ui-ux-site: closed (exitCode=0, signal=none, startMs=958, failedRequests=0)
+2026-12-31T22:10:00.7402700Z   PASS       9.35s  tests/ui-ux.test.mjs
+2026-12-31T22:10:00.7403070Z Total wall time: 42.09s (0 failed of 9)
