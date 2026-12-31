@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 permissions:
@@ -18,14 +19,21 @@ env:
   BLOOD_VERSION: "0.0.28"
 
 jobs:
-  linux-macos:
-    name: Blood (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'ubuntu-latest' && 6 || 10 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15]
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      windows_fp: ${{ steps.fp.outputs.windows_fp }}
+      windows_cache_key: ${{ steps.fp.outputs.windows_cache_key }}
+      macos_fp: ${{ steps.fp.outputs.macos_fp }}
+      macos_cache_key: ${{ steps.fp.outputs.macos_cache_key }}
+      run_windows: ${{ steps.decide.outputs.run_windows }}
+      skip_windows: ${{ steps.decide.outputs.skip_windows }}
+      windows_prev_run: ${{ steps.decide.outputs.windows_prev_run }}
+      run_macos: ${{ steps.decide.outputs.run_macos }}
+      skip_macos: ${{ steps.decide.outputs.skip_macos }}
+      macos_prev_run: ${{ steps.decide.outputs.macos_prev_run }}
     steps:
       - name: Checkout (LF endings, no symlinks)
         uses: actions/checkout@v4
@@ -33,7 +41,62 @@ jobs:
           lfs: false
           persist-credentials: false
 
-      - name: Install Blood (Linux / macOS)
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Compute exact SHA-256 fingerprints
+        id: fp
+        shell: bash
+        env:
+          CI_PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -euo pipefail
+          node scripts/ci-plan.mjs compute
+
+      - name: Restore exact Windows pass marker
+        id: restore-windows
+        if: steps.fp.outputs.force_full != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-markers/windows.json
+          key: ${{ steps.fp.outputs.windows_cache_key }}
+
+      - name: Restore exact macOS pass marker
+        id: restore-macos
+        if: steps.fp.outputs.force_full != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-markers/macos.json
+          key: ${{ steps.fp.outputs.macos_cache_key }}
+
+      - name: Decide which groups must run
+        id: decide
+        shell: bash
+        env:
+          FORCE_FULL: ${{ steps.fp.outputs.force_full }}
+          FORCE_REASON: ${{ steps.fp.outputs.force_reason }}
+          WINDOWS_FP: ${{ steps.fp.outputs.windows_fp }}
+          MACOS_FP: ${{ steps.fp.outputs.macos_fp }}
+        run: |
+          set -euo pipefail
+          node scripts/ci-plan.mjs decide
+
+  linux:
+    name: Blood (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Checkout (LF endings, no symlinks)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Install Blood (Linux)
         shell: bash
         run: |
           set -euo pipefail
@@ -51,7 +114,7 @@ jobs:
           blood --version
           node --version
 
-      - name: Load, check, lint, test, and build (Linux / macOS)
+      - name: Load, check, lint, test, and build (Linux)
         shell: bash
         run: |
           set -euo pipefail
@@ -73,7 +136,7 @@ jobs:
           step_t "build bt_feedbuild.main" blood build bt_feedbuild.main -o target/bloodtest-feedbuild
           step_t "build bt_cli.harness.main" blood build bt_cli.harness.main -o target/bloodtest-test-harness
 
-      - name: Run all Node test suites in parallel (Linux / macOS)
+      - name: Run all Node test suites in parallel (Linux)
         shell: bash
         run: |
           set -euo pipefail
@@ -84,6 +147,7 @@ jobs:
           export BLOODTEST_N2_ROUNDS=50
           node scripts/run-node-tests-parallel.mjs \
             tests/docs-sync.test.mjs \
+            tests/ci-incremental.test.mjs \
             tests/safety-r1.test.mjs \
             tests/gate0b-n2-race.test.mjs \
             tests/security-r2.test.mjs \
@@ -91,16 +155,141 @@ jobs:
             tests/backend.test.mjs \
             --sequential tests/gate0b-reliability.test.mjs tests/ui-ux.test.mjs
 
-  windows-main:
-    name: Blood (windows-latest)
-    runs-on: windows-latest
-    timeout-minutes: 10
+  macos-blood:
+    name: Blood (macos-15) Blood Tests
+    runs-on: macos-15
+    timeout-minutes: 6
+    needs: [plan]
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.run_macos != 'false')
     steps:
       - name: Checkout (LF endings, no symlinks)
         uses: actions/checkout@v4
         with:
           lfs: false
           persist-credentials: false
+
+      - name: Install Blood (macOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Verify toolchain
+        run: blood --version
+
+      - name: Load, check, lint, and Blood tests (macOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          step_t() {
+            local lbl="$1"; shift
+            local s=$(date +%s)
+            echo "=== $lbl ==="
+            "$@"
+            local e=$(date +%s)
+            echo "  [timing] $lbl: $((e - s))s"
+          }
+          step_t "blood load" blood load .
+          step_t "blood check" blood check
+          step_t "blood lint" blood lint
+          step_t "blood test --all-reaching" blood test --all-reaching
+
+  macos-node:
+    name: Blood (macos-15) Node Tests
+    runs-on: macos-15
+    timeout-minutes: 8
+    needs: [plan]
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.run_macos != 'false')
+    steps:
+      - name: Checkout (LF endings, no symlinks)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Install Blood (macOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
+          sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify toolchain
+        run: |
+          blood --version
+          node --version
+
+      - name: Load and build binaries (macOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p target
+          step_t() {
+            local lbl="$1"; shift
+            local s=$(date +%s)
+            echo "=== $lbl ==="
+            "$@"
+            local e=$(date +%s)
+            echo "  [timing] $lbl: $((e - s))s"
+          }
+          step_t "blood load" blood load .
+          step_t "build bt_cli.main" blood build bt_cli.main -o target/bloodtest
+          step_t "build bt_daemon.main" blood build bt_daemon.main -o target/bloodtest-daemon
+          step_t "build bt_feedbuild.main" blood build bt_feedbuild.main -o target/bloodtest-feedbuild
+          step_t "build bt_cli.harness.main" blood build bt_cli.harness.main -o target/bloodtest-test-harness
+
+      - name: Run all Node test suites in parallel (macOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BLOODTEST_BIN="$PWD/target/bloodtest"
+          export BLOODTEST_DAEMON_BIN="$PWD/target/bloodtest-daemon"
+          export BLOODTEST_FEEDBUILD_BIN="$PWD/target/bloodtest-feedbuild"
+          export BLOODTEST_HARNESS_BIN="$PWD/target/bloodtest-test-harness"
+          export BLOODTEST_N2_ROUNDS=50
+          node scripts/run-node-tests-parallel.mjs \
+            tests/docs-sync.test.mjs \
+            tests/ci-incremental.test.mjs \
+            tests/safety-r1.test.mjs \
+            tests/gate0b-n2-race.test.mjs \
+            tests/security-r2.test.mjs \
+            tests/cve-feed.test.mjs \
+            tests/backend.test.mjs \
+            --sequential tests/gate0b-reliability.test.mjs tests/ui-ux.test.mjs
+
+  windows-core:
+    name: Blood (windows-latest) Core
+    runs-on: windows-latest
+    timeout-minutes: 8
+    needs: [plan]
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.run_windows != 'false')
+    steps:
+      - name: Checkout (LF endings, no symlinks)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Use D:\ temporary SSD for TEMP/TMP (Windows)
+        shell: pwsh
+        run: |
+          if (Test-Path "D:\") {
+            $dTmp = "D:\bt-tmp"
+            New-Item -ItemType Directory -Force -Path $dTmp | Out-Null
+            "TEMP=$dTmp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            "TMP=$dTmp"  | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            Write-Host "Set TEMP/TMP to $dTmp"
+          } else {
+            Write-Host "D:\ not present, using default TEMP/TMP"
+          }
 
       - name: Configure MSVC x64 (Windows)
         uses: ilammy/msvc-dev-cmd@v1
@@ -134,7 +323,7 @@ jobs:
           blood --version
           node --version
 
-      - name: Load, check, lint, and build (Windows)
+      - name: Load, check, lint, and build (Windows Core)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -152,43 +341,38 @@ jobs:
           $c = Join-Path $env:TEMP "bloodtest.exe"
           $d = Join-Path $env:TEMP "bloodtest-daemon.exe"
           $f = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
-          $h = Join-Path $env:TEMP "bloodtest-test-harness.exe"
           Step-Time "build bt_cli.main" { blood build bt_cli.main -o $c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           Step-Time "build bt_daemon.main" { blood build bt_daemon.main -o $d; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
-          Step-Time "build bt_feedbuild.main" { blood build bt_feedbuild.main -o $f; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
-          Step-Time "build bt_cli.harness.main" { blood build bt_cli.harness.main -o $h; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step_Time "build bt_feedbuild.main" { blood build bt_feedbuild.main -o $f; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           Copy-Item -Force $c target\bloodtest.exe
           Copy-Item -Force $d target\bloodtest-daemon.exe
           Copy-Item -Force $f target\bloodtest-feedbuild.exe
-          Copy-Item -Force $h target\bloodtest-test-harness.exe
 
-      - name: Run non-N2 Node test suites in parallel (Windows)
+      - name: Run core Node test suites in parallel (Windows Core)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
           $env:BLOODTEST_DAEMON_BIN = (Resolve-Path target\bloodtest-daemon.exe).Path
           $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
-          $env:BLOODTEST_HARNESS_BIN = (Resolve-Path target\bloodtest-test-harness.exe).Path
           node scripts/run-node-tests-parallel.mjs `
             tests/docs-sync.test.mjs `
+            tests/ci-incremental.test.mjs `
             tests/security-r2.test.mjs `
             tests/cve-feed.test.mjs `
-            tests/backend.test.mjs `
-            --sequential tests/gate0b-reliability.test.mjs
+            tests/backend.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  windows-n2:
-    name: Blood (windows-latest N2 ${{ matrix.shard }}/3)
+  windows-gate0b:
+    name: Blood (windows-latest) Gate 0b Part ${{ matrix.part }}/2
     runs-on: windows-latest
     timeout-minutes: 8
+    needs: [plan]
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.run_windows != 'false')
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { shard: 1, rounds: 17 }
-          - { shard: 2, rounds: 17 }
-          - { shard: 3, rounds: 16 }
+        part: [1, 2]
     steps:
       - name: Checkout (LF endings, no symlinks)
         uses: actions/checkout@v4
@@ -206,7 +390,110 @@ jobs:
             "TMP=$dTmp"  | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
             Write-Host "Set TEMP/TMP to $dTmp"
           } else {
-            Write-Host "D:\ not present; keeping default TEMP=$env:TEMP"
+            Write-Host "D:\ not present, using default TEMP/TMP"
+          }
+
+      - name: Configure MSVC x64 (Windows)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install LLVM & Blood (Windows)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            if (Test-Path "C:\Program Files\LLVM\bin\clang.exe") {
+              "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            } else {
+              choco install llvm -y --no-progress
+              "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
+          $tmp = Join-Path $env:TEMP "blood-install.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1" -OutFile $tmp
+          pwsh -NoProfile -ExecutionPolicy Bypass -File $tmp -Version $env:BLOOD_VERSION -NoPathUpdate -SkipDoctor
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify toolchain
+        run: |
+          blood --version
+          node --version
+
+      - name: Load and build CLI, daemon, and test harness (Windows Gate 0b)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path target | Out-Null
+          function Step-Time($lbl, [scriptblock]$act) {
+            Write-Host "=== $lbl ==="
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            & $act
+            $sw.Stop()
+            Write-Host ("  [timing] {0}: {1:N2}s" -f $lbl, $sw.Elapsed.TotalSeconds)
+          }
+          Step-Time "blood load" { blood load .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          $c = Join-Path $env:TEMP "bloodtest.exe"
+          $d = Join-Path $env:TEMP "bloodtest-daemon.exe"
+          $h = Join-Path $env:TEMP "bloodtest-test-harness.exe"
+          Step-Time "build bt_cli.main" { blood build bt_cli.main -o $c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "build bt_daemon.main" { blood build bt_daemon.main -o $d; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "build bt_cli.harness.main" { blood build bt_cli.harness.main -o $h; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Copy-Item -Force $c target\bloodtest.exe
+          Copy-Item -Force $d target\bloodtest-daemon.exe
+          Copy-Item -Force $h target\bloodtest-test-harness.exe
+
+      - name: Run Gate 0b reliability Part ${{ matrix.part }}/2 alone (Windows)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
+          $env:BLOODTEST_DAEMON_BIN = (Resolve-Path target\bloodtest-daemon.exe).Path
+          $env:BLOODTEST_HARNESS_BIN = (Resolve-Path target\bloodtest-test-harness.exe).Path
+          $env:BLOODTEST_GATE0B_PART = "${{ matrix.part }}"
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          node --test tests/gate0b-reliability.test.mjs
+          $ec = $LASTEXITCODE
+          $sw.Stop()
+          Write-Host ("  [timing] gate0b-reliability Part {0}/2: {1:N2}s (exit={2})" -f "${{ matrix.part }}", $sw.Elapsed.TotalSeconds, $ec)
+          if ($ec -ne 0) { exit $ec }
+
+  windows-n2:
+    name: Blood (windows-latest) N2 ${{ matrix.shard }}/3 (${{ matrix.extra }})
+    runs-on: windows-latest
+    timeout-minutes: 8
+    needs: [plan]
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.run_windows != 'false')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 1, rounds: 20, extra: "UI/UX" }
+          - { shard: 2, rounds: 20, extra: "R1 Safety" }
+          - { shard: 3, rounds: 10, extra: "Blood Tests" }
+    steps:
+      - name: Checkout (LF endings, no symlinks)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Use D:\ temporary SSD for TEMP/TMP (Windows)
+        shell: pwsh
+        run: |
+          if (Test-Path "D:\") {
+            $dTmp = "D:\bt-tmp"
+            New-Item -ItemType Directory -Force -Path $dTmp | Out-Null
+            "TEMP=$dTmp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            "TMP=$dTmp"  | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            Write-Host "Set TEMP/TMP to $dTmp"
+          } else {
+            Write-Host "D:\ not present, using default TEMP/TMP"
           }
 
       - name: Configure MSVC x64 (Windows)
@@ -318,23 +605,72 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [linux-macos, windows-main, windows-n2]
+    needs: [plan, linux, macos-blood, macos-node, windows-core, windows-gate0b, windows-n2]
     steps:
-      - name: Require all jobs to succeed (fail on failure, cancelled, or skipped)
+      - name: Checkout (LF endings, no symlinks)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Write exact Windows pass marker (only if all Windows jobs passed)
+        if: always() && needs.plan.result == 'success' && needs.plan.outputs.run_windows == 'true' && needs.windows-core.result == 'success' && needs.windows-gate0b.result == 'success' && needs.windows-n2.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
-          echo "linux-macos:  ${{ needs.linux-macos.result }}"
-          echo "windows-main: ${{ needs.windows-main.result }}"
-          echo "windows-n2:   ${{ needs.windows-n2.result }}"
-          failed=0
-          for r in "${{ needs.linux-macos.result }}" "${{ needs.windows-main.result }}" "${{ needs.windows-n2.result }}"; do
-            if [ "$r" != "success" ]; then
-              echo "::error::Required job group did not succeed (result=$r)"
-              failed=1
-            fi
-          done
-          if [ "$failed" -ne 0 ]; then
-            exit 1
-          fi
-          echo "All required CI jobs succeeded."
+          node scripts/ci-plan.mjs write-marker \
+            --group windows \
+            --fingerprint "${{ needs.plan.outputs.windows_fp }}" \
+            --out .ci-markers/windows.json
+
+      - name: Save exact Windows pass marker
+        if: always() && needs.plan.result == 'success' && needs.plan.outputs.run_windows == 'true' && needs.windows-core.result == 'success' && needs.windows-gate0b.result == 'success' && needs.windows-n2.result == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-markers/windows.json
+          key: ${{ needs.plan.outputs.windows_cache_key }}
+
+      - name: Write exact macOS pass marker (only if all macOS jobs passed)
+        if: always() && needs.plan.result == 'success' && needs.plan.outputs.run_macos == 'true' && needs.macos-blood.result == 'success' && needs.macos-node.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/ci-plan.mjs write-marker \
+            --group macos \
+            --fingerprint "${{ needs.plan.outputs.macos_fp }}" \
+            --out .ci-markers/macos.json
+
+      - name: Save exact macOS pass marker
+        if: always() && needs.plan.result == 'success' && needs.plan.outputs.run_macos == 'true' && needs.macos-blood.result == 'success' && needs.macos-node.result == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-markers/macos.json
+          key: ${{ needs.plan.outputs.macos_cache_key }}
+
+      - name: Enforce CI Gate & write summary
+        if: always()
+        shell: bash
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          LINUX_RESULT: ${{ needs.linux.result }}
+          MACOS_BLOOD_RESULT: ${{ needs.macos-blood.result }}
+          MACOS_NODE_RESULT: ${{ needs.macos-node.result }}
+          WINDOWS_CORE_RESULT: ${{ needs.windows-core.result }}
+          WINDOWS_GATE0B_RESULT: ${{ needs.windows-gate0b.result }}
+          WINDOWS_N2_RESULT: ${{ needs.windows-n2.result }}
+          RUN_WINDOWS: ${{ needs.plan.outputs.run_windows }}
+          SKIP_WINDOWS: ${{ needs.plan.outputs.skip_windows }}
+          WINDOWS_PREV_RUN: ${{ needs.plan.outputs.windows_prev_run }}
+          RUN_MACOS: ${{ needs.plan.outputs.run_macos }}
+          SKIP_MACOS: ${{ needs.plan.outputs.skip_macos }}
+          MACOS_PREV_RUN: ${{ needs.plan.outputs.macos_prev_run }}
+        run: |
+          set -euo pipefail
+          node scripts/ci-plan.mjs gate

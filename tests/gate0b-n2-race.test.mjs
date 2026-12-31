@@ -158,7 +158,7 @@ test("CI config guard: Windows N2 shards total exactly 50 rounds, use matrix.rou
   const ciPath = path.join(ROOT, ".github", "workflows", "ci.yml");
   const ciSrc = fs.readFileSync(ciPath, "utf8");
 
-  const shardMatches = [...ciSrc.matchAll(/\{\s*shard:\s*(\d+),\s*rounds:\s*(\d+)\s*\}/g)];
+  const shardMatches = [...ciSrc.matchAll(/\{\s*shard:\s*(\d+),\s*rounds:\s*(\d+)(?:,\s*extra:\s*"[^"]*")?\s*\}/g)];
   assert.equal(shardMatches.length, 3, `Expected exactly 3 Windows N2 shards in ci.yml, found ${shardMatches.length}`);
   const roundsList = shardMatches.map((m) => Number(m[2]));
   const total = roundsList.reduce((acc, n) => acc + n, 0);
