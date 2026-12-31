@@ -67,8 +67,8 @@ Step-Time "4/5 Parallel Node test suites (R1, Gate 0b, R2, CVE Feed, Backend, UI
     tests/gate0b-reliability.test.mjs `
     tests/security-r2.test.mjs `
     tests/cve-feed.test.mjs `
-    tests/backend.test.mjs `
-    tests/ui-ux.test.mjs
+    tests/ui-ux.test.mjs `
+    --sequential tests/backend.test.mjs
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
