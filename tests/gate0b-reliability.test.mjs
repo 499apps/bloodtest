@@ -11,10 +11,10 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 
 function findBinary(envName, candidates) {
   if (process.env[envName] && fs.existsSync(process.env[envName])) {
-    return process.env[envName];
+    return path.resolve(process.env[envName]);
   }
   for (const c of candidates) {
-    if (fs.existsSync(c)) return c;
+    if (fs.existsSync(c)) return path.resolve(c);
   }
   throw new Error(`Binary not found for ${envName}. Checked: ${candidates.join(", ")}`);
 }
@@ -144,7 +144,11 @@ async function withCdp(fn) {
   } finally {
     proc.kill("SIGKILL");
     await new Promise((r) => proc.once("exit", r));
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {
+      // Ignore transient Chrome helper process lock on temp profile dir.
+    }
   }
 }
 
@@ -283,7 +287,7 @@ test("N2: 8 concurrent processes never create two vault keys across 50 rounds; k
           let stderr = "";
           cp.stdout.on("data", (d) => { stdout += String(d); });
           cp.stderr.on("data", (d) => { stderr += String(d); });
-          cp.once("exit", (code) => resolve({ code, stdout, stderr }));
+          cp.once("close", (code) => resolve({ code, stdout, stderr }));
         });
         children.push(p);
       }
@@ -440,7 +444,7 @@ test("N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and
           }
         } catch { /* retry */ }
       }, 10);
-      cp.once("exit", (code) => {
+      cp.once("close", (code) => {
         clearInterval(timer);
         resolve({ code, stdout, stderr, modified });
       });
