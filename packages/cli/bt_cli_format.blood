@@ -373,11 +373,12 @@ pub fn format_autoruns_output(
     out.to_str() ?? ""
 }
 
-pub fn format_vulns_output(
+pub fn format_vulns_output_detailed(
     status: CollectStatus,
     reason: str,
     items: [bt_vuln.InstalledItem],
     findings: [bt_vuln.VulnFinding],
+    uncomparable: [bt_vuln.UncomparableItem],
     as_json: bool,
 ) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
@@ -388,7 +389,7 @@ pub fn format_vulns_output(
         if partial { out.push_u64(findings.len()) } else { out.push_str("null") }
         out.push_str(",\"items_scanned\":")
         if status == CollectStatus.Checked { out.push_u64(items.len()) } else { out.push_str("null") }
-        out.push_str(",\"vulnerabilities\":[")
+        out.push_str(",\"uncomparable_count\":${uncomparable.len()},\"vulnerabilities\":[")
         for i in 0u64..findings.len() {
             if i > 0u64 { out.push_str(",") }
             let f = findings[i]
@@ -400,6 +401,8 @@ pub fn format_vulns_output(
             out.push_str(json_escape(f.installed_version))
             out.push_str("\",\"fixed\":\"")
             out.push_str(json_escape(f.fixed_version))
+            out.push_str("\",\"rule\":\"")
+            out.push_str(bt_vuln.rule_name(f.version_rule))
             out.push_str("\",\"kev\":")
             out.push_str(if f.cisa_kev { "true" } else { "false" })
             out.push_str(",\"cvss_x10\":")
@@ -412,6 +415,20 @@ pub fn format_vulns_output(
             out.push_str(json_escape(f.fix_hint))
             out.push_str("\"}")
         }
+        out.push_str("],\"uncomparable\":[")
+        for i in 0u64..uncomparable.len() {
+            if i > 0u64 { out.push_str(",") }
+            let u = uncomparable[i]
+            out.push_str("{\"item\":\"")
+            out.push_str(json_escape(u.item_name))
+            out.push_str("\",\"installed\":\"")
+            out.push_str(json_escape(u.installed_version))
+            out.push_str("\",\"ecosystem\":\"")
+            out.push_str(bt_vuln.ecosystem_name(u.ecosystem))
+            out.push_str("\",\"status\":\"could_not_compare\",\"reason\":\"")
+            out.push_str(json_escape(u.reason))
+            out.push_str("\"}")
+        }
         out.push_str("],\"items\":[")
         for i in 0u64..items.len() {
             if i > 0u64 { out.push_str(",") }
@@ -422,6 +439,13 @@ pub fn format_vulns_output(
                     break true
                 }
             } else { false }
+            let is_uncomp = !is_vuln && (for j in 0u64..uncomparable.len() {
+                let u = uncomparable[j]
+                if u.item_name == it.name && u.installed_version == it.version {
+                    break true
+                }
+            } else { false })
+            let item_status = if is_vuln { "vulnerable" } else if is_uncomp { "could_not_compare" } else { "clean" }
             out.push_str("{\"name\":\"")
             out.push_str(json_escape(it.name))
             out.push_str("\",\"version\":\"")
@@ -432,12 +456,14 @@ pub fn format_vulns_output(
             out.push_str(json_escape(it.source))
             out.push_str("\",\"vulnerable\":")
             out.push_str(if is_vuln { "true" } else { "false" })
-            out.push_str("}")
+            out.push_str(",\"status\":\"")
+            out.push_str(item_status)
+            out.push_str("\"}")
         }
         out.push_str("]}\n")
     } else {
         if status == CollectStatus.Checked {
-            out.push_str("Vulnerability & Outdated Software Audit (items=${items.len()}, vulns=${findings.len()})\n")
+            out.push_str("Vulnerability & Outdated Software Audit (items=${items.len()}, vulns=${findings.len()}, could_not_compare=${uncomparable.len()})\n")
         } else if partial {
             out.push_str("Vulnerability & Outdated Software Audit: Not fully checked (${st_name}: ${reason}) — ${findings.len()} found so far\n")
         } else {
@@ -445,6 +471,7 @@ pub fn format_vulns_output(
         }
         for f in findings {
             let kev_tag = if f.cisa_kev { " [CISA KEV]" } else { "" }
+            let op = if f.version_rule == bt_vuln.VersionRule.AffectedUpTo { "affected <= " } else { "fix >= " }
             out.push_str("  - [")
             out.push_str(bt_core.severity_name(f.severity))
             out.push_str("] ")
@@ -454,10 +481,20 @@ pub fn format_vulns_output(
             out.push_str(f.item_name)
             out.push_str(" ")
             out.push_str(f.installed_version)
-            out.push_str(" (fix >= ")
+            out.push_str(" (")
+            out.push_str(op)
             out.push_str(f.fixed_version)
             out.push_str(")\n    Fix: ")
             out.push_str(f.fix_hint)
+            out.push_str("\n")
+        }
+        for u in uncomparable {
+            out.push_str("  - [Could not compare] ")
+            out.push_str(u.item_name)
+            out.push_str(" ")
+            out.push_str(u.installed_version)
+            out.push_str(": ")
+            out.push_str(u.reason)
             out.push_str("\n")
         }
     }

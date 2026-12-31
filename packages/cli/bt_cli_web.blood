@@ -1,8 +1,54 @@
 namespace bt_cli
 
 priv const UI_READ_TIMEOUT_NS: u64 = 2000000000u64
+priv const UI_WRITE_TIMEOUT_NS: u64 = 30000000000u64
+priv const UI_BUSY_WRITE_TIMEOUT_NS: u64 = 200000000u64
 priv const UI_MAX_REQUEST_BYTES: u64 = 20480u64
 priv const UI_MAX_HEADER_BYTES: u64 = 16384u64
+priv const UI_ACCEPT_BACKOFF_MIN_NS: i64 = 5000000i64
+priv const UI_ACCEPT_BACKOFF_MAX_NS: i64 = 200000000i64
+
+/// Classification for `std.sys.Net.accept` errors (N6).
+@derive(Copy, Eq, Show)
+pub enum AcceptErrorAction {
+    Retry,
+    Fatal,
+}
+
+/// Returns whether an `accept` I/O error is temporary (retry with backoff) or fatal.
+pub fn classify_accept_error(err: std.sys.IoError) -> AcceptErrorAction {
+    match err.kind {
+        std.sys.IoKind.WouldBlock | std.sys.IoKind.TimedOut => AcceptErrorAction.Retry,
+        std.sys.IoKind.Other { code } => {
+            // POSIX: EINTR(4), EAGAIN(11/35), ECONNABORTED(103/53), EMFILE(24), ENFILE(23), ENOBUFS(105/55), ENOMEM(12)
+            // Win32: WSAEINTR(10004), WSAEMFILE(10024), WSAEWOULDBLOCK(10035), WSAECONNABORTED(10053), WSAECONNRESET(10054), WSAENOBUFS(10055)
+            if code == 4i32 || code == 11i32 || code == 12i32 || code == 23i32 || code == 24i32
+                || code == 35i32 || code == 53i32 || code == 55i32 || code == 103i32 || code == 105i32
+                || code == 10004i32 || code == 10024i32 || code == 10035i32 || code == 10053i32
+                || code == 10054i32 || code == 10055i32 {
+                AcceptErrorAction.Retry
+            } else {
+                AcceptErrorAction.Fatal
+            }
+        }
+        std.sys.IoKind.BrokenPipe => AcceptErrorAction.Retry,
+        _ => AcceptErrorAction.Fatal,
+    }
+}
+
+/// Returns whether a `send_from` error indicates temporary non-blocking backpressure.
+pub fn is_retryable_send_error(err: std.sys.IoError) -> bool {
+    match err.kind {
+        std.sys.IoKind.WouldBlock => true,
+        std.sys.IoKind.Other { code } => {
+            // POSIX: EINTR(4), EAGAIN(11/35), ENOBUFS(105/55)
+            // Win32: WSAEINTR(10004), WSAEWOULDBLOCK(10035), WSAENOBUFS(10055)
+            code == 4i32 || code == 11i32 || code == 35i32 || code == 55i32 || code == 105i32
+                || code == 10004i32 || code == 10035i32 || code == 10055i32
+        }
+        _ => false,
+    }
+}
 
 priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     if path == "/api/health" {
@@ -132,6 +178,9 @@ priv fn route_ui_request(
     if req.path == "/" || req.path == "/index.html" {
         return bt_webui.http_response("200 OK", "text/html; charset=utf-8", bt_webui.dashboard_html_with_csrf(session_token))
     }
+    if req.path == "/favicon.ico" {
+        return bt_webui.http_response("204 No Content", "image/x-icon", "")
+    }
     if demo_mode {
         match route_demo_api(req.path) {
             Option.Some(resp) => { return resp }
@@ -174,8 +223,8 @@ priv fn route_ui_request(
             }
             Option.None => {}
         }
-        let findings = bt_vuln.audit_items(appsc.items.view_of(), db)
-        return bt_webui.http_response("200 OK", "application/json", format_vulns_output(appsc.status, appsc.reason, appsc.items.view_of(), findings.view_of(), true))
+        let report = bt_vuln.audit_items_detailed(appsc.items.view_of(), db)
+        return bt_webui.http_response("200 OK", "application/json", format_vulns_output_detailed(appsc.status, appsc.reason, appsc.items.view_of(), report.findings.view_of(), report.uncomparable.view_of(), true))
     }
     if req.path == "/api/adw" {
         return bt_webui.http_response("200 OK", "application/json", build_adw_json_with(on_windows, fault_spec))
@@ -238,13 +287,76 @@ priv fn route_ui_request(
     bt_webui.http_response("404 Not Found", "application/json", "{\"error\":\"not_found\"}")
 }
 
-priv fn send_all(client: std.os.Fd, data: [u8]) -> bool needs { std.sys.Net } {
-    try {
-        std.sys.Net.send(client, data)?
+priv fn send_all_with_timeout(client: std.os.Fd, move data: Vec<u8>, timeout_ns: u64) -> bool needs { std.sys.Net, std.sys.Clock } {
+    let tx = std.bytes.Bytes.from_vec(move data)
+    let total = tx.len()
+    let offset: u64 = 0u64
+    let deadline = std.sys.Clock.now() + timeout_ns
+    let backoff_ns: i64 = 2000000i64
+    while offset < total {
+        let step: i64 = try {
+            let n = std.sys.Net.send_from(client, tx, offset)?
+            n.to_i64()
+        } catch {
+            e => {
+                if is_retryable_send_error(e) {
+                    -1i64
+                } else {
+                    -2i64
+                }
+            }
+        }
+        if step == -2i64 || step == 0i64 {
+            return false
+        }
+        if step == -1i64 {
+            if std.sys.Clock.now() >= deadline {
+                return false
+            }
+            std.sys.Clock.sleep(std.time.Duration { ns: backoff_ns })
+            backoff_ns = std.num.min(backoff_ns * 2i64, 20000000i64)
+            continue
+        }
+        offset = offset + step.to_u64()
+        backoff_ns = 2000000i64
+    }
+    let _sd = try {
+        std.sys.Net.shutdown_write(client)?
         true
     } catch {
         std.sys.IoError { .. } => false
     }
+    true
+}
+
+priv fn send_all(client: std.os.Fd, move data: Vec<u8>) -> bool needs { std.sys.Net, std.sys.Clock } {
+    send_all_with_timeout(client, move data, UI_WRITE_TIMEOUT_NS)
+}
+
+priv fn send_503_and_close(move client: std.os.Fd) needs { std.sys.Net, std.sys.Clock } {
+    defer std.sys.Net.close_quiet(move client)
+    let _nb = try {
+        std.sys.Net.set_nonblocking(client, true)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    // Drain any already-arrived request bytes (non-blocking) so closing after 503 sends FIN, not Win32 RST.
+    let sink = std.bytes.Bytes.with_capacity(2048u64)
+    let _drain = try {
+        let _n = std.sys.Net.recv_upto(client, mut sink, 2048u64)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    let resp = bt_webui.http_response_with_headers(
+        "503 Service Unavailable",
+        "application/json",
+        "Retry-After: 1\r\n",
+        "{\"error\":\"server_busy\",\"message\":\"Dashboard server is busy, please try again.\"}",
+    )
+    let _sent = send_all_with_timeout(client, move resp, UI_BUSY_WRITE_TIMEOUT_NS)
+    std.sys.Clock.sleep(std.time.Duration { ns: 10000000i64 })
 }
 
 priv fn has_complete_http_request(raw: str) -> (bool, bool) {
@@ -369,12 +481,13 @@ priv fn handle_ui_client(
             Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
         }
     }
-    let _sent = send_all(client, resp.view_of())
+    let _sent = send_all(client, move resp)
     true
 }
 
 priv fn clone_verified_bundle(vb: bt_intel.VerifiedBundle) -> bt_intel.VerifiedBundle {
     bt_intel.VerifiedBundle {
+        format_version: vb.format_version,
         version: vb.version,
         created: vb.created.clone(),
         pubkey_hex: vb.pubkey_hex.clone(),
@@ -425,6 +538,7 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
     let on_windows = bt_keys.is_windows()
     let fault_spec = collector_fault_env()
     let served = std.sync.Atomic.new(0u64)
+    let exit_code: u8 = 0u8
     let client_ch = std.sync.Channel.new<std.os.Fd>(32u64)
     scope {
         let workers = Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
@@ -448,17 +562,39 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
             }
             workers.push(move worker)
         }
+        let accept_backoff_ns: i64 = UI_ACCEPT_BACKOFF_MIN_NS
         while max_requests == 0u64 || served.load(std.sync.Ordering.Acquire) < max_requests {
-            let client_opt: Option<std.os.Fd> = try {
-                Option.Some(std.sys.Net.accept(listener)?)
+            let accept_res: Result<std.os.Fd, std.sys.IoError> = try {
+                Result.Ok(std.sys.Net.accept(listener)?)
             } catch {
-                std.sys.IoError { .. } => Option.None
+                e => Result.Err(e)
             }
-            let Option.Some(client) = client_opt else { break }
+            let client = match accept_res {
+                Result.Ok(fd) => {
+                    accept_backoff_ns = UI_ACCEPT_BACKOFF_MIN_NS
+                    fd
+                }
+                Result.Err(err) => {
+                    match classify_accept_error(err) {
+                        AcceptErrorAction.Retry => {
+                            std.sys.Clock.sleep(std.time.Duration { ns: accept_backoff_ns })
+                            accept_backoff_ns = std.num.min(accept_backoff_ns * 2i64, UI_ACCEPT_BACKOFF_MAX_NS)
+                            continue
+                        }
+                        AcceptErrorAction.Fatal => {
+                            let msg = "error: dashboard listener stopped due to fatal socket error: ${err.kind.message()}\n"
+                            std.sys.Stdio.eprintln(msg)
+                            let _ok = write_out_quiet(msg)
+                            exit_code = 2u8
+                            break
+                        }
+                    }
+                }
+            }
             match client_ch.try_send(move client) {
                 std.Result.Ok(_) => {}
                 std.Result.Err(std.sync.SendError.Full { item }) => {
-                    std.sys.Net.close_quiet(move item)
+                    send_503_and_close(move item)
                 }
                 std.Result.Err(std.sync.SendError.Closed { item }) => {
                     std.sys.Net.close_quiet(move item)
@@ -474,5 +610,5 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
     std.sync.Channel.close_drain(move client_ch) { move fd =>
         std.sys.Net.close_quiet(move fd)
     }
-    0u8
+    exit_code
 }

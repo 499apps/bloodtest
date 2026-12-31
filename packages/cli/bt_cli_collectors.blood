@@ -3,6 +3,7 @@ namespace bt_cli
 priv const MAX_LOCKFILE_BYTES: u64 = 8388608u64
 priv const MAX_LOCKFILE_WALK_DEPTH: u32 = 8u32
 priv const CMD_TIMEOUT_NS: u64 = 10000000000u64
+priv const FEED_DOWNLOAD_TIMEOUT_NS: u64 = 45000000000u64
 
 /// Honest collection outcome for every host audit area (N1).
 @derive(Copy, Eq, Show)
@@ -101,8 +102,8 @@ priv fn collector_fault_env() -> str needs { std.sys.Env } {
     std.sys.Env.var("BLOODTEST_COLLECTOR_FAULT") ?? ""
 }
 
-/// Runs a bounded, read-only child command and preserves exact timeout vs nonzero vs I/O failure.
-priv fn run_readonly_cmd_status(program: str, move args: Vec<str>) -> CmdOutcome needs { std.sys.Process } {
+/// Runs a bounded, read-only child command with an explicit timeout and preserves exact outcome.
+priv fn run_readonly_cmd_status_with_timeout(program: str, move args: Vec<str>, timeout_ns: u64) -> CmdOutcome needs { std.sys.Process } {
     let base = std.sys.command(program)
     let cmd = std.sys.Command {
         program: base.program,
@@ -111,7 +112,7 @@ priv fn run_readonly_cmd_status(program: str, move args: Vec<str>) -> CmdOutcome
         env: base.env,
         stdout: base.stdout,
         stderr: base.stderr,
-        timeout_ns: CMD_TIMEOUT_NS,
+        timeout_ns,
         raw_win_args: base.raw_win_args,
     }
     try {
@@ -122,6 +123,18 @@ priv fn run_readonly_cmd_status(program: str, move args: Vec<str>) -> CmdOutcome
         std.sys.IoError { .. } => CmdOutcome.Failed("Command failed to run"),
         std.sys.Nonzero { output } => CmdOutcome.Nonzero { stderr: output.stderr, stdout: output.stdout },
     }
+}
+
+priv fn run_readonly_cmd_with_timeout(program: str, move args: Vec<str>, timeout_ns: u64) -> Option<str> needs { std.sys.Process } {
+    match run_readonly_cmd_status_with_timeout(program, move args, timeout_ns) {
+        CmdOutcome.Ok(s) => Option.Some(s),
+        _ => Option.None,
+    }
+}
+
+/// Runs a bounded, read-only child command and preserves exact timeout vs nonzero vs I/O failure.
+priv fn run_readonly_cmd_status(program: str, move args: Vec<str>) -> CmdOutcome needs { std.sys.Process } {
+    run_readonly_cmd_status_with_timeout(program, move args, CMD_TIMEOUT_NS)
 }
 
 priv fn run_readonly_cmd(program: str, move args: Vec<str>) -> Option<str> needs { std.sys.Process } {

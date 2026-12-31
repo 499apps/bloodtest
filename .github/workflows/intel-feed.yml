@@ -29,12 +29,40 @@ jobs:
           sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Download previous published feed (memory / anti-drop baseline)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/prev
+          if gh release download intel-feed-latest \
+            --pattern "community.btfeed" \
+            --pattern "community.btfeed.pub" \
+            --dir target/prev; then
+            echo "PREV_READY=1" >> "$GITHUB_ENV"
+          else
+            echo "PREV_READY=0" >> "$GITHUB_ENV"
+            echo "notice: no prior intel-feed-latest release found; running initial backfill"
+          fi
+
       - name: Aggregate real-time CVE & IOC feeds (CISA KEV + cvelistV5 + GHSA + TweetFeed)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           mkdir -p target
-          node scripts/fetch-cve-feed.mjs --out target/community.payload.txt --meta target/community.meta.json
+          if [ "${PREV_READY:-0}" = "1" ] && [ -s target/prev/community.btfeed ] && [ -s target/prev/community.btfeed.pub ]; then
+            node scripts/fetch-cve-feed.mjs \
+              --prev-feed target/prev/community.btfeed \
+              --prev-pubkey target/prev/community.btfeed.pub \
+              --out target/community.payload.txt \
+              --meta target/community.meta.json
+          else
+            node scripts/fetch-cve-feed.mjs \
+              --backfill \
+              --out target/community.payload.txt \
+              --meta target/community.meta.json
+          fi
 
       - name: Build feed compiler & CLI, compile, Zero-FP gate, and Ed25519 sign (.btfeed)
         env:

@@ -128,7 +128,8 @@ test "newer feed advisory overrides built-in CVE without duplicating findings" {
         cve_id: "CVE-2025-0411",
         product: "7-zip",
         ecosystem: Ecosystem.WindowsApp,
-        fixed_before: SemVer { major: 25u64, minor: 0u64, patch: 0u64 },
+        target_version: "25.0.0",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 91u32,
         cisa_kev: true,
         severity: bt_core.Severity.Critical,
@@ -148,4 +149,41 @@ test "newer feed advisory overrides built-in CVE without duplicating findings" {
     assert findings[0u64].fixed_version == "25.0.0"
     assert findings[0u64].cvss_x10 == 91u32
     assert findings[0u64].summary == "Updated override summary"
+}
+
+test "N8 full multi-part version comparison, prerelease, lt vs lte, exact aliases, and uncomparable" {
+    let Option.Some(c1) = parse_full_version("128.0.6613.36") else { assert false; return }
+    let Option.Some(c2) = parse_full_version("128.0.6613.84") else { assert false; return }
+    assert is_version_affected(c1, c2, VersionRule.FixedBefore)
+    assert !is_version_affected(c2, c2, VersionRule.FixedBefore)
+    assert is_version_affected(c2, c2, VersionRule.AffectedUpTo)
+
+    let Option.Some(p5a) = parse_full_version("1.2.3.4.5") else { assert false; return }
+    let Option.Some(p5b) = parse_full_version("1.2.3.4.6") else { assert false; return }
+    assert compare_full_versions(p5a, p5b) < 0i32
+
+    let Option.Some(pre1) = parse_full_version("1.0.0-alpha.2") else { assert false; return }
+    let Option.Some(pre2) = parse_full_version("1.0.0-alpha.10") else { assert false; return }
+    let Option.Some(rel) = parse_full_version("1.0.0") else { assert false; return }
+    assert compare_full_versions(pre1, pre2) < 0i32
+    assert compare_full_versions(pre2, rel) < 0i32
+
+    assert parse_full_version("unknown").is_none()
+    assert parse_full_version("1.2.x").is_none()
+    assert parse_full_version("1.0..2").is_none()
+
+    // Negative exact alias checks.
+    assert normalize_product("Git LFS") != "git"
+    assert normalize_product("Zoom Outlook Plugin") != "zoom"
+    assert normalize_product("FileZilla Server") != "filezilla"
+    assert normalize_product("Microsoft Edge WebView2 Runtime") != "edge"
+    assert normalize_product("Python Launcher") != "python"
+
+    let db = default_db(test_key())
+    let items = Vec.new<InstalledItem>()
+    items.push(InstalledItem { name: "Google Chrome", version: "not-a-version", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    let rep = audit_items_detailed(items.view_of(), db)
+    assert rep.findings.is_empty()
+    assert rep.uncomparable.len() == 1u64
+    assert rep.uncomparable[0u64].item_name == "Google Chrome"
 }

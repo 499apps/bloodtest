@@ -276,8 +276,8 @@ priv fn route_harness(
     if req.path == "/api/vulns" {
         let appsc = harness_apps(fault_spec)
         let db = bt_vuln.default_db(sip_key())
-        let findings = bt_vuln.audit_items(appsc.items.view_of(), db)
-        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_vulns_output(appsc.status, appsc.reason, appsc.items.view_of(), findings.view_of(), true))
+        let report = bt_vuln.audit_items_detailed(appsc.items.view_of(), db)
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_vulns_output_detailed(appsc.status, appsc.reason, appsc.items.view_of(), report.findings.view_of(), report.uncomparable.view_of(), true))
     }
     if req.path == "/api/adw" {
         return bt_webui.http_response("200 OK", "application/json", "{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"findings\":[]}\n")

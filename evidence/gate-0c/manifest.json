@@ -1,0 +1,58 @@
+{
+  "gate": "gate-0c",
+  "title": "Server resilience (N6), Threat feed memory & anti-downgrade (N7), Full version comparison & exact product matching (N8)",
+  "base_commit": "d2fc610",
+  "branch": "gate0c/server-feed-versions",
+  "utc_date": "2026-12-31",
+  "environment": "Windows 11 local workstation (paired with 3-OS GitHub Actions CI: ubuntu-latest, macos-15, windows-latest + N2 shards)",
+  "commands": [
+    "node --test tests/gate0c-reliability.test.mjs (against unmodified d2fc610 binaries)",
+    "pwsh -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\test-all.ps1",
+    "node --test tests/gate0c-reliability.test.mjs (against Gate 0c fixed binaries)"
+  ],
+  "proof_files": [
+    "evidence/gate-0c/before-fix-fail.txt",
+    "evidence/gate-0c/after-fix-pass.txt",
+    "evidence/gate-0c/NOT-VERIFIED.md",
+    "tests/fixtures/version-pairs-n8.json",
+    "tests/gate0c-reliability.test.mjs"
+  ],
+  "items": {
+    "N6": {
+      "files": [
+        "packages/cli/bt_cli_web.blood",
+        "packages/cli/bt_cli_tests.blood"
+      ],
+      "before_fix": "N6b returned ECONNRESET on all 5 excess clients instead of HTTP 503; accept exited on first error; send_all used single-shot std.sys.Net.send.",
+      "after_fix": "6/6 Gate 0c tests pass: 5.9 MB slow reader intact with SHA-256 parity (N6a), HTTP 503 Retry-After: 1 on full queue (N6b), 1,000 dropped connections leave server healthy (N6c), retryable vs fatal accept/send classification unit tests."
+    },
+    "N7": {
+      "files": [
+        "scripts/fetch-cve-feed.mjs",
+        ".github/workflows/intel-feed.yml",
+        "packages/cli/bt_cli_collectors.blood",
+        "packages/cli/bt_cli_feed.blood",
+        "packages/cli/bt_cli.blood",
+        "docs/FEED-SIGNING.md"
+      ],
+      "before_fix": "N7a dropped prior advisories missing from today's delta; N7b lacked stale warning, anti-downgrade state, and used 10s outer timeout.",
+      "after_fix": "Verified --prev-feed memory, withdrawal-only removal, fail-closed tamper / source failure / >10% drop refusal, client state anti-downgrade, 7-day stale warning, interrupted download preservation, 45s outer timeout for curl --max-time 30."
+    },
+    "N8": {
+      "files": [
+        "packages/engine-vuln/bt_vuln.blood",
+        "packages/threat-intel/bt_intel.blood",
+        "packages/cli/bt_cli_format.blood",
+        "packages/cli/bt_cli.blood",
+        "packages/cli/bt_cli_web.blood",
+        "packages/cli/bt_cli_collectors.blood",
+        "packages/cli/bt_cli_harness.blood",
+        "packages/webui/bt_webui.blood",
+        "scripts/fetch-cve-feed.mjs",
+        "tests/fixtures/version-pairs-n8.json"
+      ],
+      "before_fix": "3-part truncation in both Blood and JS; lte conflated with lt; prefix matching misidentified Git LFS/Zoom Outlook Plugin/FileZilla Server/WebView2/Python Launcher; unparseable versions skipped as clean.",
+      "after_fix": "All 50 version pairs (2/3/4/5 parts, SemVer 2.0.0 pre-release, build metadata, lt vs lte, unparseable) and 24 product-match cases produce identical results in JS and Blood; V2 format rejects V99 and unknown rules; uncomparable versions return exit 3 and 'Could not compare'."
+    }
+  }
+}

@@ -154,7 +154,7 @@ pub fn main() -> u8 {
             bt_intel.verify_bundle(bundle, trusted.view_of(), version)?
         } catch {
             e => {
-                let _ok = write_out("error: self-verify failed: ${bt_intel.bundle_error_name(e)}\n")
+                let _ok = write_out("error: self-verify failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)}\n")
                 return 2u8
             }
         }

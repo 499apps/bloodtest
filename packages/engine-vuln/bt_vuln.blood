@@ -23,7 +23,36 @@ pub fn ecosystem_name(e: Ecosystem) -> str {
     }
 }
 
-/// Three-component semantic version (`major.minor.patch`).
+/// Version boundary rule used by vulnerability advisories (N8).
+@derive(Copy, Eq, Show)
+pub enum VersionRule {
+    /// Installed version is affected when strictly older (`< target`).
+    FixedBefore,
+    /// Installed version is affected when older than or equal (`<= target`).
+    AffectedUpTo,
+}
+
+/// Stable lowercase rule label for `.btfeed` V2 rows, JSON, and CLI reports.
+pub fn rule_name(r: VersionRule) -> str {
+    match r {
+        VersionRule.FixedBefore => "lt",
+        VersionRule.AffectedUpTo => "lte",
+    }
+}
+
+/// Strictly parses a `.btfeed` version rule (`"lt"` or `"lte"`).
+pub fn parse_version_rule(raw: str) -> Option<VersionRule> {
+    let l = std.text.ascii_lower_str(raw.trim())
+    if l == "lt" {
+        return Option.Some(VersionRule.FixedBefore)
+    }
+    if l == "lte" {
+        return Option.Some(VersionRule.AffectedUpTo)
+    }
+    Option.None
+}
+
+/// Legacy three-component semantic version (`major.minor.patch`) kept for compatibility.
 @derive(Copy, Eq, Show)
 pub struct SemVer {
     pub major: u64,
@@ -31,14 +60,64 @@ pub struct SemVer {
     pub patch: u64,
 }
 
+/// Full arbitrary-length version with optional SemVer 2.0.0 pre-release identifiers.
+pub struct FullVersion {
+    pub nums: Vec<u64>,
+    pub prerelease: Vec<str>,
+}
+
 /// Formats a SemVer cleanly as `"major.minor.patch"`.
 pub fn format_semver(v: SemVer) -> str {
     "${v.major}.${v.minor}.${v.patch}"
 }
 
-/// Parses a version string such as `"1.2.3"`, `"v126.0.6478"`, `"23.01"`, or `"1.4.0-rc1"`.
-/// Strips leading `v`/`V`/`=`, stops at `-`/`+`/` `, and returns `.None` if no leading digit.
-pub fn parse_semver(raw: str) -> Option<SemVer> {
+priv fn is_all_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn parse_u64_sat(s: str) -> Option<u64> {
+    if !is_all_digits(s) {
+        return Option.None
+    }
+    let val: u64 = 0u64
+    for i in 0u64..s.len() {
+        let d = (s.byte(i) - 48u8).to_u64()
+        if val <= 1844674407370955160u64 {
+            val = val * 10u64 + d
+        }
+    }
+    Option.Some(val)
+}
+
+priv fn is_valid_pre_id(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        let is_digit = b >= 48u8 && b <= 57u8
+        let is_upper = b >= 65u8 && b <= 90u8
+        let is_lower = b >= 97u8 && b <= 122u8
+        let is_dash = b == 45u8
+        if !is_digit && !is_upper && !is_lower && !is_dash {
+            return false
+        }
+    }
+    true
+}
+
+/// Parses an arbitrary-length full version (2, 3, 4, 5+ numeric parts + optional SemVer pre-release).
+/// Build metadata (`+...`) is ignored. Rejects unparseable strings strictly (returns `.None`).
+pub fn parse_full_version(raw: str) -> Option<FullVersion> {
     let s = raw.trim()
     let start: u64 = 0u64
     while start < s.len() {
@@ -52,57 +131,166 @@ pub fn parse_semver(raw: str) -> Option<SemVer> {
     if start >= s.len() {
         return Option.None
     }
-    let parts = [0u64, 0u64, 0u64]
-    let part_idx: u64 = 0u64
-    let cur: u64 = 0u64
-    let saw_digit_in_part = false
-    let saw_any_digit = false
-
-    let i = start
-    while i < s.len() {
-        let b = s.byte(i)
-        if b >= 48u8 && b <= 57u8 {
-            let d = (b - 48u8).to_u64()
-            // Saturate to prevent overflow on malformed version strings.
-            if cur <= 1844674407370955160u64 {
-                cur = cur * 10u64 + d
-            }
-            saw_digit_in_part = true
-            saw_any_digit = true
-        } else if b == 46u8 {
-            if !saw_digit_in_part {
-                return Option.None
-            }
-            if part_idx < 3u64 {
-                parts[part_idx] = cur
-            }
-            part_idx = part_idx + 1u64
-            if part_idx >= 3u64 {
-                break
-            }
-            cur = 0u64
-            saw_digit_in_part = false
-        } else if b == 45u8 || b == 43u8 || b == 32u8 {
-            break
-        } else {
-            if !saw_any_digit {
-                return Option.None
-            }
-            break
-        }
-        i = i + 1u64
+    let rest = s[start..s.len()].clone()
+    // Strip build metadata (+...).
+    let plus_opt: Option<u64> = try {
+        Option.Some(rest.find("+")?)
+    } catch {
+        std.NotFound => Option.None
     }
-    if !saw_any_digit {
+    let no_build = match plus_opt {
+        Option.Some(pi) => rest[0u64..pi].clone(),
+        Option.None => rest.clone(),
+    }
+    if no_build.is_empty() {
         return Option.None
     }
-    if saw_digit_in_part && part_idx < 3u64 {
-        parts[part_idx] = cur
+    // Split optional SemVer pre-release (-...).
+    let dash_opt: Option<u64> = try {
+        Option.Some(no_build.find("-")?)
+    } catch {
+        std.NotFound => Option.None
     }
-    Option.Some(SemVer {
-        major: parts[0u64],
-        minor: parts[1u64],
-        patch: parts[2u64],
-    })
+    let core = match dash_opt {
+        Option.Some(di) => no_build[0u64..di].clone(),
+        Option.None => no_build.clone(),
+    }
+    let pre_raw = match dash_opt {
+        Option.Some(di) => {
+            let tail = no_build[di + 1u64..no_build.len()].clone()
+            if tail.is_empty() {
+                return Option.None
+            }
+            tail
+        }
+        Option.None => "",
+    }
+    if core.is_empty() {
+        return Option.None
+    }
+    let nums = Vec.new<u64>()
+    let prerelease = Vec.new<str>()
+    let core_parts = core.split(".")
+    let idx: u64 = 0u64
+    while idx < core_parts.len() {
+        let seg = core_parts[idx]
+        if seg.is_empty() {
+            return Option.None
+        }
+        match parse_u64_sat(seg) {
+            Option.Some(n) => {
+                nums.push(n)
+                idx = idx + 1u64
+            }
+            Option.None => {
+                // Support Git for Windows suffix form (e.g. `2.47.0.windows.1`) as pre-release tail.
+                if nums.len() >= 2u64 && std.text.ascii_lower_str(seg) == "windows" && pre_raw.is_empty() {
+                    while idx < core_parts.len() {
+                        let pseg = core_parts[idx]
+                        if !is_valid_pre_id(pseg) {
+                            return Option.None
+                        }
+                        prerelease.push(pseg.clone())
+                        idx = idx + 1u64
+                    }
+                    break
+                }
+                return Option.None
+            }
+        }
+    }
+    if nums.is_empty() {
+        return Option.None
+    }
+    if !pre_raw.is_empty() {
+        for pseg in pre_raw.split(".") {
+            if !is_valid_pre_id(pseg) {
+                return Option.None
+            }
+            prerelease.push(pseg.clone())
+        }
+    }
+    Option.Some(FullVersion { nums, prerelease })
+}
+
+priv fn cmp_u64(a: u64, b: u64) -> i32 {
+    if a < b { return -1i32 }
+    if a > b { return 1i32 }
+    0i32
+}
+
+priv fn cmp_str_ascii(a: str, b: str) -> i32 {
+    let min_len = std.num.min(a.len(), b.len())
+    for i in 0u64..min_len {
+        let ba = a.byte(i)
+        let bb = b.byte(i)
+        if ba < bb { return -1i32 }
+        if ba > bb { return 1i32 }
+    }
+    if a.len() < b.len() { return -1i32 }
+    if a.len() > b.len() { return 1i32 }
+    0i32
+}
+
+/// Compares two full versions per SemVer 2.0.0 (-1 if a < b, 0 if equal, +1 if a > b).
+pub fn compare_full_versions(a: FullVersion, b: FullVersion) -> i32 {
+    let max_n = std.num.max(a.nums.len(), b.nums.len())
+    for i in 0u64..max_n {
+        let na = if i < a.nums.len() { a.nums[i] } else { 0u64 }
+        let nb = if i < b.nums.len() { b.nums[i] } else { 0u64 }
+        let c = cmp_u64(na, nb)
+        if c != 0i32 {
+            return c
+        }
+    }
+    let a_pre = !a.prerelease.is_empty()
+    let b_pre = !b.prerelease.is_empty()
+    if !a_pre && !b_pre {
+        return 0i32
+    }
+    if a_pre && !b_pre {
+        return -1i32
+    }
+    if !a_pre && b_pre {
+        return 1i32
+    }
+    let min_p = std.num.min(a.prerelease.len(), b.prerelease.len())
+    for i in 0u64..min_p {
+        let ia = a.prerelease[i]
+        let ib = b.prerelease[i]
+        let a_num = parse_u64_sat(ia)
+        let b_num = parse_u64_sat(ib)
+        let c = match (a_num, b_num) {
+            (Option.Some(va), Option.Some(vb)) => cmp_u64(va, vb),
+            (Option.Some(_), Option.None) => -1i32,
+            (Option.None, Option.Some(_)) => 1i32,
+            (Option.None, Option.None) => cmp_str_ascii(ia, ib),
+        }
+        if c != 0i32 {
+            return c
+        }
+    }
+    if a.prerelease.len() < b.prerelease.len() { return -1i32 }
+    if a.prerelease.len() > b.prerelease.len() { return 1i32 }
+    0i32
+}
+
+/// Evaluates whether `installed` matches `target` under `rule` (`<` or `<=`).
+pub fn is_version_affected(installed: FullVersion, target: FullVersion, rule: VersionRule) -> bool {
+    let c = compare_full_versions(installed, target)
+    match rule {
+        VersionRule.FixedBefore => c < 0i32,
+        VersionRule.AffectedUpTo => c <= 0i32,
+    }
+}
+
+/// Parses a version string into a legacy 3-part SemVer (wraps `parse_full_version`).
+pub fn parse_semver(raw: str) -> Option<SemVer> {
+    let Option.Some(fv) = parse_full_version(raw) else { return Option.None }
+    let major = if fv.nums.len() > 0u64 { fv.nums[0u64] } else { 0u64 }
+    let minor = if fv.nums.len() > 1u64 { fv.nums[1u64] } else { 0u64 }
+    let patch = if fv.nums.len() > 2u64 { fv.nums[2u64] } else { 0u64 }
+    Option.Some(SemVer { major, minor, patch })
 }
 
 /// Returns true iff `a` is strictly older than `b`.
@@ -116,12 +304,13 @@ pub fn semver_lt(a: SemVer, b: SemVer) -> bool {
     a.patch < b.patch
 }
 
-/// Known vulnerability advisory affecting versions strictly older than `fixed_before`.
+/// Known vulnerability advisory affecting versions matching `target_version` and `version_rule`.
 pub struct Advisory {
     pub cve_id: str,
     pub product: str,
     pub ecosystem: Ecosystem,
-    pub fixed_before: SemVer,
+    pub target_version: str,
+    pub version_rule: VersionRule,
     /// CVSS v3/v4 base score multiplied by 10 (e.g. 98 == 9.8).
     pub cvss_x10: u32,
     pub cisa_kev: bool,
@@ -144,11 +333,26 @@ pub struct VulnFinding {
     pub item_name: str,
     pub installed_version: str,
     pub fixed_version: str,
+    pub version_rule: VersionRule,
     pub cvss_x10: u32,
     pub cisa_kev: bool,
     pub severity: bt_core.Severity,
     pub summary: str,
     pub fix_hint: str,
+}
+
+/// Tracked application whose installed version could not be compared ("Could not compare").
+pub struct UncomparableItem {
+    pub item_name: str,
+    pub installed_version: str,
+    pub ecosystem: Ecosystem,
+    pub reason: str,
+}
+
+/// Combined vulnerability audit result including uncomparable tracked items.
+pub struct AuditReport {
+    pub findings: Vec<VulnFinding>,
+    pub uncomparable: Vec<UncomparableItem>,
 }
 
 /// HashDoS-safe advisory index keyed by normalized canonical product name.
@@ -163,72 +367,131 @@ pub fn new_db(key: std.crypto.SipKey) -> AdvisoryDb {
     }
 }
 
-/// Normalizes Windows Uninstall display names and package names into canonical keys.
+priv fn is_arch_or_locale_paren(inner: str) -> bool {
+    let l = std.text.ascii_lower_str(inner.trim())
+    if l == "64-bit" || l == "32-bit" || l == "x64" || l == "x86" || l == "x86_64" || l == "arm64" || l == "amd64" || l == "win64" || l == "win32" {
+        return true
+    }
+    if l == "x64 en-us" || l == "x86 en-us" || l == "en-us" || l == "en-gb" {
+        return true
+    }
+    false
+}
+
+priv fn is_arch_token(tok: str) -> bool {
+    let l = std.text.ascii_lower_str(tok.trim())
+    l == "64-bit" || l == "32-bit" || l == "x64" || l == "x86" || l == "x86_64" || l == "arm64" || l == "amd64" || l == "win64" || l == "win32"
+}
+
+priv fn is_pure_version_token(tok: str) -> bool {
+    let t = tok.trim()
+    if t.is_empty() {
+        return false
+    }
+    let start: u64 = if t.byte(0u64) == 118u8 || t.byte(0u64) == 86u8 { 1u64 } else { 0u64 }
+    if start >= t.len() {
+        return false
+    }
+    let body = t[start..t.len()].clone()
+    let parts = body.split(".")
+    if parts.len() < 2u64 {
+        return false
+    }
+    for p in parts {
+        if !is_all_digits(p) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn strip_trailing_noise(raw: str) -> str {
+    let s = raw.trim()
+    let stripped_version = false
+    while true {
+        s = s.trim()
+        // 1. Strip trailing parenthesized arch/locale tags like "(x64)", "(64-bit)", "(x64 en-US)".
+        if s.ends_with(")") {
+            let open_idx: Option<u64> = Option.None
+            for i in 0u64..s.len() {
+                let pos = s.len() - 1u64 - i
+                if s.byte(pos) == 40u8 {
+                    open_idx = Option.Some(pos)
+                    break
+                }
+            }
+            match open_idx {
+                Option.Some(oi) => {
+                    if oi > 0u64 {
+                        let inner = s[oi + 1u64..s.len() - 1u64]
+                        if is_arch_or_locale_paren(inner) {
+                            s = s[0u64..oi].trim().clone()
+                            continue
+                        }
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        // 2. Find last space to inspect trailing token (never strip the sole word).
+        let sp_idx: Option<u64> = Option.None
+        for i in 0u64..s.len() {
+            let pos = s.len() - 1u64 - i
+            if s.byte(pos) == 32u8 {
+                sp_idx = Option.Some(pos)
+                break
+            }
+        }
+        let Option.Some(si) = sp_idx else { break }
+        let tail = s[si + 1u64..s.len()].trim()
+        if is_arch_token(tail) {
+            s = s[0u64..si].trim().clone()
+            continue
+        }
+        if is_pure_version_token(tail) {
+            s = s[0u64..si].trim().clone()
+            stripped_version = true
+            continue
+        }
+        if stripped_version && (tail == "version" || tail == "release" || tail == "ver") {
+            s = s[0u64..si].trim().clone()
+            continue
+        }
+        break
+    }
+    s.trim().clone()
+}
+
+/// Normalizes Windows Uninstall display names and package names using exact reviewed aliases
+/// after stripping only trailing architecture/locale/version tokens (never prefix matching).
 pub fn normalize_product(name: str) -> str {
     let lower = std.text.ascii_lower_str(name.trim())
-    if lower.starts_with("google chrome") || lower == "chrome" {
-        return "chrome"
-    }
-    if lower.starts_with("mozilla firefox") || lower == "firefox" {
-        return "firefox"
-    }
-    if lower.starts_with("7-zip") || lower == "7zip" {
-        return "7-zip"
-    }
-    if lower.starts_with("winrar") {
-        return "winrar"
-    }
-    if lower.starts_with("vlc media player") || lower == "vlc" {
-        return "vlc"
-    }
-    if lower.starts_with("adobe acrobat") || lower.starts_with("adobe reader") {
+    let base = strip_trailing_noise(lower)
+    if base == "google chrome" || base == "chrome" { return "chrome" }
+    if base == "mozilla firefox" || base == "firefox" { return "firefox" }
+    if base == "7-zip" || base == "7zip" { return "7-zip" }
+    if base == "winrar" { return "winrar" }
+    if base == "vlc media player" || base == "vlc" { return "vlc" }
+    if base == "adobe acrobat" || base == "adobe reader" || base == "adobe acrobat reader" || base == "adobe acrobat reader dc" || base == "acrobat reader" {
         return "adobe-acrobat"
     }
-    if lower.starts_with("openssl") {
-        return "openssl"
-    }
-    if lower.starts_with("python 3.") {
-        return "python"
-    }
-    if lower.starts_with("node.js") || lower == "nodejs" {
-        return "nodejs"
-    }
-    if lower.starts_with("notepad++") || lower == "notepadplusplus" {
-        return "notepad++"
-    }
-    if lower.starts_with("git ") || lower == "git" || lower.starts_with("git version") {
-        return "git"
-    }
-    if lower.starts_with("visual studio code") || lower.starts_with("microsoft visual studio code") || lower == "vscode" || lower == "code" {
+    if base == "openssl" { return "openssl" }
+    if base == "python" { return "python" }
+    if base == "node.js" || base == "nodejs" || base == "node" { return "nodejs" }
+    if base == "notepad++" || base == "notepadplusplus" { return "notepad++" }
+    if base == "git" || base == "git for windows" { return "git" }
+    if base == "visual studio code" || base == "microsoft visual studio code" || base == "vscode" || base == "code" {
         return "vscode"
     }
-    if lower.starts_with("obs studio") || lower == "obs-studio" {
-        return "obs-studio"
-    }
-    if lower.starts_with("libreoffice") {
-        return "libreoffice"
-    }
-    if lower.starts_with("wireshark") {
-        return "wireshark"
-    }
-    if lower.starts_with("putty") {
-        return "putty"
-    }
-    if lower.starts_with("filezilla") {
-        return "filezilla"
-    }
-    if lower.starts_with("zoom") {
-        return "zoom"
-    }
-    if lower.starts_with("discord") {
-        return "discord"
-    }
-    if lower.starts_with("microsoft edge") || lower == "edge" {
-        return "edge"
-    }
-    if lower.starts_with("curl ") || lower == "curl" {
-        return "curl"
-    }
+    if base == "obs studio" || base == "obs-studio" { return "obs-studio" }
+    if base == "libreoffice" { return "libreoffice" }
+    if base == "wireshark" { return "wireshark" }
+    if base == "putty" { return "putty" }
+    if base == "filezilla" || base == "filezilla client" { return "filezilla" }
+    if base == "zoom" || base == "zoom workplace" { return "zoom" }
+    if base == "discord" { return "discord" }
+    if base == "microsoft edge" || base == "edge" { return "edge" }
+    if base == "curl" { return "curl" }
     lower
 }
 
@@ -255,7 +518,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2024-7971",
         product: "chrome",
         ecosystem: Ecosystem.WindowsApp,
-        fixed_before: SemVer { major: 128u64, minor: 0u64, patch: 6613u64 },
+        target_version: "128.0.6613.84",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 88u32,
         cisa_kev: true,
         severity: bt_core.Severity.Critical,
@@ -266,7 +530,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2024-9680",
         product: "firefox",
         ecosystem: Ecosystem.WindowsApp,
-        fixed_before: SemVer { major: 131u64, minor: 0u64, patch: 2u64 },
+        target_version: "131.0.2",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 98u32,
         cisa_kev: true,
         severity: bt_core.Severity.Critical,
@@ -277,7 +542,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2025-0411",
         product: "7-zip",
         ecosystem: Ecosystem.WindowsApp,
-        fixed_before: SemVer { major: 24u64, minor: 9u64, patch: 0u64 },
+        target_version: "24.09",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 70u32,
         cisa_kev: true,
         severity: bt_core.Severity.High,
@@ -288,7 +554,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2024-11477",
         product: "7-zip",
         ecosystem: Ecosystem.WindowsApp,
-        fixed_before: SemVer { major: 24u64, minor: 9u64, patch: 0u64 },
+        target_version: "24.09",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 78u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
@@ -299,7 +566,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2023-38831",
         product: "winrar",
         ecosystem: Ecosystem.WindowsApp,
-        fixed_before: SemVer { major: 6u64, minor: 23u64, patch: 0u64 },
+        target_version: "6.23",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 78u32,
         cisa_kev: true,
         severity: bt_core.Severity.Critical,
@@ -310,7 +578,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2023-47359",
         product: "vlc",
         ecosystem: Ecosystem.WindowsApp,
-        fixed_before: SemVer { major: 3u64, minor: 0u64, patch: 20u64 },
+        target_version: "3.0.20",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 78u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
@@ -321,7 +590,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2024-4181",
         product: "adobe-acrobat",
         ecosystem: Ecosystem.WindowsApp,
-        fixed_before: SemVer { major: 24u64, minor: 2u64, patch: 20687u64 },
+        target_version: "24.2.20687",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 86u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
@@ -332,7 +602,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2022-3602",
         product: "openssl",
         ecosystem: Ecosystem.System,
-        fixed_before: SemVer { major: 3u64, minor: 0u64, patch: 7u64 },
+        target_version: "3.0.7",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 75u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
@@ -343,7 +614,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2024-43796",
         product: "express",
         ecosystem: Ecosystem.Npm,
-        fixed_before: SemVer { major: 4u64, minor: 20u64, patch: 0u64 },
+        target_version: "4.20.0",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 54u32,
         cisa_kev: false,
         severity: bt_core.Severity.Medium,
@@ -354,7 +626,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2023-49083",
         product: "cryptography",
         ecosystem: Ecosystem.PyPi,
-        fixed_before: SemVer { major: 41u64, minor: 0u64, patch: 6u64 },
+        target_version: "41.0.6",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 75u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
@@ -365,7 +638,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2023-26964",
         product: "h2",
         ecosystem: Ecosystem.Cargo,
-        fixed_before: SemVer { major: 0u64, minor: 3u64, patch: 17u64 },
+        target_version: "0.3.17",
+        version_rule: VersionRule.FixedBefore,
         cvss_x10: 75u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
@@ -375,17 +649,34 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
     db
 }
 
-/// Checks installed applications or dependencies against `db` advisories.
-/// Iterates newest-to-oldest per product so signed `.btfeed` overrides take precedence
-/// over built-in entries for the same CVE ID without duplicating findings.
-pub fn audit_items(items: [InstalledItem], db: AdvisoryDb) -> Vec<VulnFinding> {
+/// Checks installed applications or dependencies against `db` advisories, reporting both
+/// matched vulnerabilities and tracked apps whose version string could not be compared.
+pub fn audit_items_detailed(items: [InstalledItem], db: AdvisoryDb) -> AuditReport {
     let findings = Vec.new<VulnFinding>()
+    let uncomparable = Vec.new<UncomparableItem>()
     for item in items {
-        let ver_opt = parse_semver(item.version)
-        let Option.Some(ver) = ver_opt else { continue }
         let key = normalize_product(item.name)
         match db.by_product.get_view_str(key) {
             Option.Some(adv_list) => {
+                let has_eco_match = for i in 0u64..adv_list.len() {
+                    let adv = adv_list[i]
+                    if adv.ecosystem == item.ecosystem || adv.ecosystem == Ecosystem.System || item.ecosystem == Ecosystem.System {
+                        break true
+                    }
+                } else { false }
+                if !has_eco_match {
+                    continue
+                }
+                let ver_opt = parse_full_version(item.version)
+                let Option.Some(ver) = ver_opt else {
+                    uncomparable.push(UncomparableItem {
+                        item_name: item.name.clone(),
+                        installed_version: item.version.clone(),
+                        ecosystem: item.ecosystem,
+                        reason: "Could not compare version '${item.version}'",
+                    })
+                    continue
+                }
                 let seen_cves = Vec.new<str>()
                 let len = adv_list.len()
                 for offset in 0u64..len {
@@ -405,18 +696,24 @@ pub fn audit_items(items: [InstalledItem], db: AdvisoryDb) -> Vec<VulnFinding> {
                         || item.ecosystem == Ecosystem.System
                     if eco_match {
                         seen_cves.push(adv.cve_id.clone())
-                        if semver_lt(ver, adv.fixed_before) {
-                            findings.push(VulnFinding {
-                                cve_id: adv.cve_id.clone(),
-                                item_name: item.name.clone(),
-                                installed_version: item.version.clone(),
-                                fixed_version: format_semver(adv.fixed_before),
-                                cvss_x10: adv.cvss_x10,
-                                cisa_kev: adv.cisa_kev,
-                                severity: adv.severity,
-                                summary: adv.summary.clone(),
-                                fix_hint: adv.fix_hint.clone(),
-                            })
+                        match parse_full_version(adv.target_version) {
+                            Option.Some(target_ver) => {
+                                if is_version_affected(ver, target_ver, adv.version_rule) {
+                                    findings.push(VulnFinding {
+                                        cve_id: adv.cve_id.clone(),
+                                        item_name: item.name.clone(),
+                                        installed_version: item.version.clone(),
+                                        fixed_version: adv.target_version.clone(),
+                                        version_rule: adv.version_rule,
+                                        cvss_x10: adv.cvss_x10,
+                                        cisa_kev: adv.cisa_kev,
+                                        severity: adv.severity,
+                                        summary: adv.summary.clone(),
+                                        fix_hint: adv.fix_hint.clone(),
+                                    })
+                                }
+                            }
+                            Option.None => {}
                         }
                     }
                 }
@@ -424,7 +721,12 @@ pub fn audit_items(items: [InstalledItem], db: AdvisoryDb) -> Vec<VulnFinding> {
             Option.None => {}
         }
     }
-    findings
+    AuditReport { findings, uncomparable }
+}
+
+/// Checks installed applications or dependencies against `db` advisories (findings only).
+pub fn audit_items(items: [InstalledItem], db: AdvisoryDb) -> Vec<VulnFinding> {
+    audit_items_detailed(items, db).findings
 }
 
 /// Parses pinned Python `requirements.txt` lines (`package==1.2.3`).
@@ -496,7 +798,7 @@ pub fn parse_go_mod(text: str) -> Vec<InstalledItem> {
         if parts.len() >= 2u64 {
             let mod_name = parts[0u64].trim().clone()
             let ver = parts[1u64].trim().clone()
-            if !mod_name.is_empty() && !ver.is_empty() && parse_semver(ver).is_some() {
+            if !mod_name.is_empty() && !ver.is_empty() && parse_full_version(ver).is_some() {
                 out.push(InstalledItem {
                     name: mod_name,
                     version: ver,
@@ -599,7 +901,6 @@ pub fn parse_package_lock_json(text: str) -> Vec<InstalledItem> {
                     let full_key = trimmed[1u64..1u64 + rel_end]
                     let nm_prefix = "node_modules/"
                     if full_key.len() > nm_prefix.len() {
-                        // Take last segment after nested node_modules/ if present.
                         let pkg = full_key[nm_prefix.len()..full_key.len()].clone()
                         cur_name = pkg
                     }
