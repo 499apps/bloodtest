@@ -63,6 +63,7 @@ $env:BLOODTEST_HARNESS_BIN = $tmpHarness
 
 Step-Time "4/5 Parallel Node test suites (non-browser parallel, R1 & browser suites sequential)" {
   node scripts/run-node-tests-parallel.mjs `
+    tests/docs-sync.test.mjs `
     tests/gate0c-reliability.test.mjs `
     tests/security-r2.test.mjs `
     tests/cve-feed.test.mjs `

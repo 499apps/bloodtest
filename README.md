@@ -65,9 +65,9 @@ Every component is labeled **`Works`**, **`Experimental`**, or **`Planned`**. Se
 | **Startup / Autoruns Audit (`audit-autoruns`)** | **Works** | Reads Run/RunOnce, Winlogon, AppInit, and scheduled tasks and flags suspicious entries. |
 | **Adware & Driver Path Audit (`audit-adw`, `audit-rootkit`)** | **Works** | Checks HOSTS entries, proxy override, known PUP names, and kernel driver image paths in user-writable folders. |
 | **Outdated Apps & Lockfiles (`audit-vulns`)** | **Works (limited DB)** | Built-in list has **11 official-record-verified advisories** (see [docs/BASELINE-CVES.md](docs/BASELINE-CVES.md)) plus parsers for `requirements.txt`, `go.mod`, `Cargo.lock`, and `package-lock.json`. Full-part version comparison handles 2/3/4/5+ parts, SemVer pre-release, Git for Windows `2.45.1.windows.1`, exact Windows display names across Firefox locales, and `<` vs `<=` rules. Unparseable tracked app versions report **"Could not compare"** (exit code **`3`** if no findings). Bundled real-time feed + automatic opt-out updater are **Planned (Phase 1)**. |
-| **File Scan (`scan`)** | **Works (limited sigs)** | Built-in signatures detect the harmless **EICAR test file** plus basic PE/script heuristics (`bt_inspect`), with optional signed `.btfeed` layers. Says **"no known threats found"** — never "safe". Does **not** replace Microsoft Defender. |
-| **Quarantine Vault (`quarantine`)** | **Works (Phase 0 hardened)** | **Off by default.** Shared DPAPI-protected key service (`bt_keys`, `CurrentUser` on Windows, `0600` elsewhere), durable write + read-back decrypt + SHA-256 verification **before** removing the original, protected system path & signed Microsoft binary refusal, per-file prompt unless `--yes`. |
-| **Signed Threat-Intel Feeds (`feed`)** | **Works (V1/V2, manual CLI)** | Supports Ed25519-signed **`.btfeed` V2** (10-column advisory rows with explicit `lt`/`lte` rule; V1 remains readable; unknown formats such as `V99` are rejected). Tracks anti-downgrade versions **per publisher public key** (`<64-hex-pubkey>=<version>`) in `bloodtest-feed.state` (override with `--state-file <p>` or `BLOODTEST_FEED_STATE`). Empty/damaged state files fail closed (exit `2`) with repair steps; read-only folders on `feed verify` still verify (exit `0`) with a warning. Emits warnings for feeds **> 7 days old** or **> 1 hour in the future** in CLI, JSON, and the dashboard. See [docs/FEED-SIGNING.md](docs/FEED-SIGNING.md). |
+| **File Scan (`scan`)** | **Works (limited sigs)** | Built-in signatures detect the harmless **EICAR test file** plus basic PE/script heuristics (`bt_inspect`), with optional signed `.btfeed` layers. Skips symlinks, files over **64 MiB**, entries past depth **32**, and locked/unreadable items (reporting each skipped item and exiting `3` if clean otherwise). Says **"no known threats found"** — never "safe". Does **not** replace Microsoft Defender. |
+| **Quarantine Vault (`quarantine`)** | **Works (Phase 0 & Pre-0c hardened)** | **Off by default.** Shared DPAPI-protected key service (`bt_keys`, `CurrentUser` on Windows, `0600` elsewhere) with cross-process locking (`vault.key.lock`) and `key_id`, default vault `%LOCALAPPDATA%\BloodTest\vault` (Windows) or `.bloodtest-vault` (elsewhere). Durable write + read-back decrypt + SHA-256 verification **before** removing the original, non-overwriting restore, protected system path & signed Microsoft binary refusal, honest `original_not_removed` / `needs_attention` tracking, and per-file prompt unless `--yes`. |
+| **Signed Threat-Intel Feeds (`feed`)** | **Works (V1/V2, manual CLI / scheduled CI)** | Supports Ed25519-signed **`.btfeed` V2** (V1 remains readable; unknown formats such as `V99` are rejected). Tracks anti-downgrade versions **per publisher public key** (`<64-hex-pubkey>=<version>`) in `bloodtest-feed.state` (override with `--state-file <p>` or `BLOODTEST_FEED_STATE`). Empty/damaged state files fail closed (exit `2`) with repair steps; read-only folders on `feed verify` still verify (exit `0`) with a warning. Emits warnings for feeds **> 7 days old** or **> 1 hour in the future** in CLI, JSON, and the dashboard. See [docs/FEED-SIGNING.md](docs/FEED-SIGNING.md). |
 | **URL & Scam Check (`check-url`, `check-scam`)** | **Works (minimal list)** | Built-in web list currently contains **4 `.invalid` test domains**; real licensed feeds are **Planned (Phase 1/3)**. Scam text checker runs locally with offline heuristics. |
 | **Manual Sweep Daemon (`bloodtest-daemon`)** | **Experimental** | Only implements `--once --watch <dir>` on a flat folder (skips subfolders). Shares `bt_keys` and requires `--yes` for quarantine. Continuous background watch is **Planned (Phase 4)**. |
 | **Browser Guard (`browser-guard/`)** | **Experimental** | Badge-only prototype; `bloodtest_guard.wasm` is not yet built in CI. Full-page stop screen, multi-signal fake-support detection, and store kits are **Planned (Phase 3)**. |
@@ -117,13 +117,65 @@ Kept in the repository for future research, not called by shipped workflows:
 .\target\bloodtest.exe feed sync --url https://example.com/community.btfeed --out community.btfeed --pubkey <64-hex> --state-file .\bloodtest-feed.state
 ```
 
+## CLI Reference
+
+Every command and option currently listed in `bloodtest help` (verified automatically by `tests/docs-sync.test.mjs`):
+
+```powershell
+.\target\bloodtest.exe ui [--port 4991] [--vault <dir>] [--demo] [--feed <file> --pubkey <64-hex>] [--max-requests N]
+.\target\bloodtest.exe health [--profile home|strict] [--feed <file> --pubkey <64-hex>] [--json]
+.\target\bloodtest.exe audit-hardening [--profile home|strict] [--json]
+.\target\bloodtest.exe audit-ports [--json]
+.\target\bloodtest.exe audit-autoruns [--json]
+.\target\bloodtest.exe audit-vulns [--path <project_dir>] [--feed <file> --pubkey <64-hex>] [--state-file <p>] [--json]
+.\target\bloodtest.exe audit-adw [--json]
+.\target\bloodtest.exe audit-rootkit [--json]
+.\target\bloodtest.exe check-scam "<message>" [--json]
+.\target\bloodtest.exe audit-vpn <wireguard.conf> [--json]
+.\target\bloodtest.exe scan <path> [--quarantine [--yes]] [--vault <dir>] [--feed <file> --pubkey <64-hex>] [--json]
+.\target\bloodtest.exe quarantine list [--vault <dir>] [--json]
+.\target\bloodtest.exe quarantine restore <id> [--all --to-dir <dir>] [--to <path>] [--overwrite] [--vault <dir>] [--json]
+.\target\bloodtest.exe quarantine purge <id> [--vault <dir>]
+.\target\bloodtest.exe feed test-sign <out.btfeed> [--version <N>] [--created <rfc3339>]
+.\target\bloodtest.exe feed verify <file.btfeed> --pubkey <64-hex> [--state-file <p>] [--json]
+.\target\bloodtest.exe feed sync --url <https-url> --out <file.btfeed> --pubkey <64-hex> [--min-version <N>] [--state-file <p>] [--json]
+.\target\bloodtest.exe check-url <url> [--feed <file> --pubkey <64-hex>] [--json]
+.\target\bloodtest.exe version
+.\target\bloodtest.exe help
+```
+
+> `audit-vpn` is **Experimental / Paused** and is not part of the v1.0 checkup promise. `feed sync` downloads only over `https://` with a 30-second `curl` timeout (`--max-time 30`, 45-second outer timeout via `FEED_SYNC_TIMEOUT_NS`) and verifies the Ed25519 signature before writing.
+
 ## Feed Format (V2), `--state-file`, Warnings, Exit Code `3`, & Busy Reply (`503`)
 
-- **`.btfeed` V2 format:** `BLOODTEST-FEED-V2` header (`version`, `created`, `pubkey`, `sig`) over 10-column `[ADVISORIES]` rows (`cve_id|product|ecosystem|target_version|cvss_x10|cisa_kev|severity|summary|fix_hint|rule` where `rule` is `lt` or `lte`). V1 bundles remain readable; unsupported versions (e.g., `V99`) or unknown rules fail closed. See [docs/FEED-SIGNING.md](docs/FEED-SIGNING.md) and [docs/BASELINE-CVES.md](docs/BASELINE-CVES.md).
+- **`.btfeed` V2 format:** `BLOODTEST-FEED-V2` header (`version`, `created`, `pubkey`, `sig`) over 12-column `[ADVISORIES]` rows (`cve_id|product|ecosystem|end_version|cvss_x10|cisa_kev|severity|summary|fix_hint|end_rule|start_version|start_rule`). V1 (9-column) bundles remain readable; unsupported versions (e.g., `V99`) or unknown rules fail closed. See [docs/FEED-SIGNING.md](docs/FEED-SIGNING.md) and [docs/BASELINE-CVES.md](docs/BASELINE-CVES.md).
 - **`--state-file <path>` (or `BLOODTEST_FEED_STATE`):** Stores the newest accepted version **per publisher public key** (`<64-hex-pubkey>=<version>`). Empty or damaged state files fail closed (exit `2`) with repair instructions. In read-only folders, `feed verify` still completes (exit `0`) with `"state_saved":false` and a warning.
 - **Old-feed & future-date warnings:** Feeds older than **7 days** or dated more than **1 hour in the future** emit warnings in CLI text, JSON (`stale`/`future_dated`/`warning`), and the live dashboard (`#feed-warn`).
 - **`"Could not compare"` (exit code `3`):** Tracked apps whose installed version cannot be parsed are listed under `uncomparable` (`"Could not compare version '...'") and return exit code `3` (incomplete) when no vulnerabilities are found (`1` still wins when findings exist).
 - **Dashboard busy reply (`503`):** When all dashboard worker slots and the accept queue are full, `bloodtest ui` returns `503 Service Unavailable` with `Retry-After: 1` instead of hanging or dropping silently.
+
+## Exit Codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Clean and complete — 0 threats, risks, or failed checks; 0 skipped items; all checked areas complete; healthy readable vault. |
+| `1` | Threats, risks, or failed checks found (**always wins over `3` incomplete**). |
+| `2` | Error — invalid arguments, missing/inaccessible target, fatal vault/key error, unreadable vault, failed restore, or failed feed verification. |
+| `3` | Incomplete — 0 threats found, but at least one item was skipped, an audit area was not fully checked (or is unsupported on non-Windows OSes), a tracked app version could not be compared, or at least one vault record is listed under `needs_attention`. |
+
+## Quarantine Statuses & What To Do
+
+Default vault directory: `%LOCALAPPDATA%\BloodTest\vault` on Windows, or `.bloodtest-vault` elsewhere (override with `--vault <dir>`). Restore never overwrites an existing destination file.
+
+| Status | Meaning | What You Should Do |
+|---|---|---|
+| `quarantined` | Encrypted backup verified in the vault and original file removed. | Keep it in quarantine, restore it with `quarantine restore <id>`, or permanently delete it with `quarantine purge <id>`. |
+| `original_not_removed` | Verified backup saved in the vault, **but BloodTest could not remove the original file** (or exited before removal). Listed under `needs_attention` (exit code `3`). | Check the reported reason: if `file_locked` (Windows sharing/lock violation 32/33, retried briefly for ~2.4 s), close the app holding the file (or pause overlapping scanners) and re-run the scan with `--quarantine` — BloodTest reuses the existing verified backup instead of creating a duplicate. If `permission_denied` (error 5, never retried), check folder permissions and re-run from an account with delete access. |
+| `original_gone_backup_kept` | Shown by `quarantine list` as `"original no longer there, backup kept"` when an `original_not_removed` record's original path is gone. BloodTest does **not** claim who removed it and never deletes the backup automatically. | Keep the backup, restore it with `quarantine restore <id>`, or delete it with `quarantine purge <id>`. |
+| `original_presence_unknown` | Shown by `quarantine list` as `"BloodTest could not tell whether the original file is still there; backup kept"` when checking the original path failed. | Check the original path manually before deciding to restore or purge the backup. |
+| `restored` / `purged` | Backup was restored to disk or permanently removed from the vault. | No action needed. |
+
+Vault integrity checks under `needs_attention` also report `unreadable_record` (displayed as `"could not read"`), `damaged_record`, `missing_blob`, `blob_unreadable`, and `orphan_blob`. If BloodTest removed the original file and saved the backup but could not update the vault metadata record, it reports that explicitly and tells you to check vault write permissions and run `quarantine list`.
 
 ## Build & Verify from Source
 
@@ -131,7 +183,7 @@ Kept in the repository for future research, not called by shipped workflows:
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test-all.ps1
 ```
 
-This runs `blood check`, `blood lint`, `blood test --all-reaching`, builds `bloodtest.exe`, `bloodtest-daemon.exe`, and `bloodtest-feedbuild.exe`, and runs the R1 safety, R2 localhost security, CVE feed pipeline, backend/CLI E2E, and headless Chromium UI/UX/WCAG tests.
+This runs `blood load .`, `blood check`, `blood lint`, `blood test --all-reaching`, builds `bloodtest.exe`, `bloodtest-daemon.exe`, `bloodtest-feedbuild.exe`, and the test-only `bloodtest-test-harness.exe` (never packaged), and runs the R1 safety, N2 key-concurrency (8 processes × 50 rounds), R2 localhost security, CVE feed pipeline, backend/CLI E2E, Gate 0b reliability, CLI-help/README docs sync (`tests/docs-sync.test.mjs`), and headless Chromium UI/UX/WCAG tests.
 
 ## Architecture & Honest Disclaimer
 

@@ -1,0 +1,142 @@
+✖ README documents every command in bloodtest help (84.8672ms)
+✖ README documents every option for every command in bloodtest help (18.7373ms)
+✔ README does not show any bloodtest command missing from bloodtest help (20.3114ms)
+✔ README does not show any option missing from bloodtest help (19.0534ms)
+✖ README documents all exit codes from bloodtest help (0, 1, 2, 3) (17.8224ms)
+✔ Self-check: comparator catches missing help commands/options and nonexistent README commands/options (0.5526ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 3
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 262.3152
+
+✖ failing tests:
+
+test at tests\docs-sync.test.mjs:197:1
+✖ README documents every command in bloodtest help (84.8672ms)
+  AssertionError [ERR_ASSERTION]: Commands in bloodtest help missing from README.md: audit-vpn, feed sync, feed test-sign, feed verify, help, quarantine purge, version
+  + actual - expected
+  
+  + [
+  +   'audit-vpn',
+  +   'feed sync',
+  +   'feed test-sign',
+  +   'feed verify',
+  +   'help',
+  +   'quarantine purge',
+  +   'version'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/docs-sync.test.mjs:199:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ 'audit-vpn', 'feed sync', 'feed test-sign', 'feed verify', 'help', 'quarantine purge', 'version' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\docs-sync.test.mjs:206:1
+✖ README documents every option for every command in bloodtest help (18.7373ms)
+  AssertionError [ERR_ASSERTION]: Options in bloodtest help missing from README.md: audit-adw --json, audit-autoruns --json, audit-hardening --json, audit-hardening --profile, audit-ports --json, audit-rootkit --json, audit-vulns --feed, audit-vulns --json, audit-vulns --pubkey, check-scam --json, check-url --feed, check-url --json, check-url --pubkey, health --feed, health --json, health --profile, health --pubkey, quarantine list --json, quarantine list --vault, quarantine restore --vault, scan --feed, scan --json, scan --pubkey, scan --vault, scan --yes, ui --feed, ui --max-requests, ui --port, ui --pubkey
+  + actual - expected
+  
+  + [
+  +   'audit-adw --json',
+  +   'audit-autoruns --json',
+  +   'audit-hardening --json',
+  +   'audit-hardening --profile',
+  +   'audit-ports --json',
+  +   'audit-rootkit --json',
+  +   'audit-vulns --feed',
+  +   'audit-vulns --json',
+  +   'audit-vulns --pubkey',
+  +   'check-scam --json',
+  +   'check-url --feed',
+  +   'check-url --json',
+  +   'check-url --pubkey',
+  +   'health --feed',
+  +   'health --json',
+  +   'health --profile',
+  +   'health --pubkey',
+  +   'quarantine list --json',
+  +   'quarantine list --vault',
+  +   'quarantine restore --vault',
+  +   'scan --feed',
+  +   'scan --json',
+  +   'scan --pubkey',
+  +   'scan --vault',
+  +   'scan --yes',
+  +   'ui --feed',
+  +   'ui --max-requests',
+  +   'ui --port',
+  +   'ui --pubkey'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/docs-sync.test.mjs:208:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [
+      'audit-adw --json',        'audit-autoruns --json',
+      'audit-hardening --json',  'audit-hardening --profile',
+      'audit-ports --json',      'audit-rootkit --json',
+      'audit-vulns --feed',      'audit-vulns --json',
+      'audit-vulns --pubkey',    'check-scam --json',
+      'check-url --feed',        'check-url --json',
+      'check-url --pubkey',      'health --feed',
+      'health --json',           'health --profile',
+      'health --pubkey',         'quarantine list --json',
+      'quarantine list --vault', 'quarantine restore --vault',
+      'scan --feed',             'scan --json',
+      'scan --pubkey',           'scan --vault',
+      'scan --yes',              'ui --feed',
+      'ui --max-requests',       'ui --port',
+      'ui --pubkey'
+    ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests\docs-sync.test.mjs:233:1
+✖ README documents all exit codes from bloodtest help (0, 1, 2, 3) (17.8224ms)
+  AssertionError [ERR_ASSERTION]: Exit codes in bloodtest help missing from README.md Exit Codes section: 0, 1, 2, 3
+  + actual - expected
+  
+  + [
+  +   '0',
+  +   '1',
+  +   '2',
+  +   '3'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/docs-sync.test.mjs:236:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ '0', '1', '2', '3' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

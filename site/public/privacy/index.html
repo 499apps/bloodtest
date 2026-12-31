@@ -80,7 +80,7 @@
     <section>
       <h2>03 · What stays on your device</h2>
       <ul>
-        <li><strong>Quarantine vault:</strong> Files you quarantine are encrypted locally with ChaCha20-Poly1305 AEAD inside your vault directory (defaulting to <code>%LOCALAPPDATA%\BloodTest\vault</code>).</li>
+        <li><strong>Quarantine vault:</strong> Files you quarantine are encrypted locally with ChaCha20-Poly1305 AEAD inside your vault directory (defaulting to <code>%LOCALAPPDATA%\BloodTest\vault</code> on Windows, or <code>.bloodtest-vault</code> elsewhere). The vault key is protected locally with Windows DPAPI (<code>CurrentUser</code>) or a <code>0600</code> key file on other platforms. If removing an original file fails, the verified backup stays locally under status <code>original_not_removed</code> and is never uploaded.</li>
         <li><strong>Audit results:</strong> Posture scores, port lists, autoruns, and CVE matches are generated on demand in memory and never transmitted anywhere.</li>
         <li><strong>Threat-intel feeds:</strong> Optional signed <code>.btfeed</code> V2 bundles are verified locally with Ed25519 signatures before loading. Accepted feed versions are stored locally per publisher key inside <code>bloodtest-feed.state</code> (override with <code>--state-file</code>) to block downgrades. Downloading a feed is a plain static HTTPS request that reveals your <strong>IP address</strong> (and standard HTTP metadata) to the feed host (GitHub Releases or Cloudflare), and sends nothing about your installed apps, files, or settings.</li>
       </ul>

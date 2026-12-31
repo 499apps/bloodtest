@@ -302,7 +302,7 @@
           </article>
           <article class="card">
             <h3>Opt-in DPAPI quarantine vault</h3>
-            <p><strong>Works (off by default).</strong> Wraps the vault key with Windows DPAPI, verifies read-back decryption and SHA-256 before removing the original, and refuses system files and signed Microsoft binaries.</p>
+            <p><strong>Works (off by default).</strong> Wraps the vault key with Windows DPAPI, verifies read-back decryption and SHA-256 before removing the original, and refuses system files and signed Microsoft binaries. If removing the original fails (locked or no permission), the verified backup is kept locally under <code>original_not_removed</code> instead of losing the file or hiding the failure.</p>
           </article>
           <article class="card">
             <h3>Installer, fixes &amp; Scam Guard</h3>
@@ -375,7 +375,9 @@
 .\target\bloodtest.exe audit-vulns
 
 # Quarantine is OFF by default and asks before moving each file
-.\target\bloodtest.exe scan README.md</code></pre>
+.\target\bloodtest.exe scan README.md
+
+# Exit codes: 0=clean, 1=findings, 2=error, 3=incomplete — run "bloodtest help" for all options</code></pre>
         </div>
       </div>
     </section>
