@@ -1,0 +1,14 @@
+Gate 0b Round 2 — 3-OS CI 'not ok' Audit
+========================================
+Commit:  09277aea3ea287aef71287b14793e5110ef1a351
+Run URL: https://github.com/499apps/bloodtest/actions/runs/52902181127
+
+ubuntu-latest (job 163779334749): not ok = 0 | ok = 25 | Blood (ubuntu-latest)	Load, check, lint, test, and build (Linux / macOS)	2026-12-31T04:34:25.4200481Z ok listed=0 picked=94 executed=94 passed=94 failed=0 skipped=0 refused=0
+  R1: Blood (ubuntu-latest)	Load, check, lint, test, and build (Linux / macOS)	2026-12-31T04:34:47.2851175Z ok 1 - R1: 1,000 random files survive quarantine and restore byte-for-byte via CLI and daemon
+  N5: Blood (ubuntu-latest)	Load, check, lint, test, and build (Linux / macOS)	2026-12-31T04:35:03.2016886Z ok 5 - N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only
+macos-15 (job 163779335008): not ok = 0 | ok = 25 | Blood (macos-15)	Load, check, lint, test, and build (Linux / macOS)	2026-12-31T04:35:08.1990090Z ok listed=0 picked=94 executed=94 passed=94 failed=0 skipped=0 refused=0
+  R1: Blood (macos-15)	Load, check, lint, test, and build (Linux / macOS)	2026-12-31T04:35:41.5128160Z ok 1 - R1: 1,000 random files survive quarantine and restore byte-for-byte via CLI and daemon
+  N5: Blood (macos-15)	Load, check, lint, test, and build (Linux / macOS)	2026-12-31T04:35:58.7095490Z ok 5 - N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only
+windows-latest (job 163779335022): not ok = 0 | ok = 25 | Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:35:14.6261063Z ok listed=0 picked=94 executed=94 passed=94 failed=0 skipped=0 refused=0
+  R1: Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:36:14.0073875Z ok 1 - R1: 1,000 random files survive quarantine and restore byte-for-byte via CLI and daemon
+  N5: Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:39:35.5729215Z ok 5 - N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only

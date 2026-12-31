@@ -1,17 +1,81 @@
-✔ N1: health never scores incomplete checks across all 4 areas, failure modes, and UI (28691.5532ms)
-✔ N2: 8 concurrent processes never create two vault keys across 50 rounds; key_id mismatch refused (205239.5767ms)
-✔ N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and needs_attention listing (13285.3508ms)
-✔ N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missing dir exits 2 on CLI and daemon (1494.9072ms)
-✔ N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only (628.8375ms)
-✔ Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable shows no score in CLI, JSON, UI; normal Windows PC scores (24121.8927ms)
-✔ Fix 2 (N3): unreadable vault never looks empty across list, restore --all, and dashboard API (4303.0066ms)
-✔ Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.exe on PATH (0.3694ms)
-✔ Fix 4 (N1): single commands say 'Not checked' with null counts/score for not_supported, timed_out, failed (1488.2983ms)
-ℹ tests 9
-ℹ suites 0
-ℹ pass 9
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ todo 0
-ℹ duration_ms 279353.4495
+# Subtest: N1: health never scores incomplete checks across all 4 areas, failure modes, and UI
+ok 1 - N1: health never scores incomplete checks across all 4 areas, failure modes, and UI
+---
+duration_ms: 21139.6784
+type: 'test'
+...
+# Subtest: N2: 8 concurrent processes never create two vault keys across 50 rounds; key_id mismatch refused
+ok 2 - N2: 8 concurrent processes never create two vault keys across 50 rounds; key_id mismatch refused
+---
+duration_ms: 154807.8599
+type: 'test'
+...
+# Subtest: N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and needs_attention listing
+ok 3 - N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and needs_attention listing
+---
+duration_ms: 8579.8256
+type: 'test'
+...
+# Subtest: N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missing dir exits 2 on CLI and daemon
+ok 4 - N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missing dir exits 2 on CLI and daemon
+---
+duration_ms: 128.8465
+type: 'test'
+...
+# Subtest: N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only
+ok 5 - N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only
+---
+duration_ms: 4473.866
+type: 'test'
+...
+# Subtest: Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable shows no score in CLI, JSON, UI; normal Windows PC scores
+ok 6 - Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable shows no score in CLI, JSON, UI; normal Windows PC scores
+---
+duration_ms: 13185.713
+type: 'test'
+...
+# Subtest: Fix 2 (N3): unreadable vault never looks empty across list, restore --all, and dashboard API
+ok 7 - Fix 2 (N3): unreadable vault never looks empty across list, restore --all, and dashboard API
+---
+duration_ms: 3056.2967
+type: 'test'
+...
+# Subtest: Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.exe on PATH
+ok 8 - Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.exe on PATH
+---
+duration_ms: 0.3967
+type: 'test'
+...
+# Subtest: Fix 4 (N1): single commands say 'Not checked' with null counts/score for not_supported, timed_out, failed
+ok 9 - Fix 4 (N1): single commands say 'Not checked' with null counts/score for not_supported, timed_out, failed
+---
+duration_ms: 180.2286
+type: 'test'
+...
+# Subtest: Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 in Strict, 1 failed exit 1 with UAC off
+ok 10 - Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 in Strict, 1 failed exit 1 with UAC off
+---
+duration_ms: 2248.0637
+type: 'test'
+...
+# Subtest: Round 2 Fix 3: incomplete areas show 'Not fully checked' + findings so far in health and dashboard; empty shows 'Not checked'
+ok 11 - Round 2 Fix 3: incomplete areas show 'Not fully checked' + findings so far in health and dashboard; empty shows 'Not checked'
+---
+duration_ms: 5199.1018
+type: 'test'
+...
+# Subtest: Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, restore good record, failed restore and unreadable vault exit 2
+ok 12 - Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, restore good record, failed restore and unreadable vault exit 2
+---
+duration_ms: 8595.7323
+type: 'test'
+...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 221693.4956
