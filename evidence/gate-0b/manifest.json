@@ -6,31 +6,31 @@
   "items": {
     "N1": {
       "title": "Never give a score for checks that did not run",
-      "status": "passed_local_windows",
+      "status": "passed_3os_ci",
       "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
     },
     "N2": {
       "title": "Two scans must never create two vault keys",
-      "status": "passed_local_windows",
+      "status": "passed_3os_ci",
       "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
     },
     "N3": {
       "title": "Make quarantine and restore safe",
-      "status": "passed_local_windows",
+      "status": "passed_3os_ci",
       "before_proof": "evidence/gate-0b/before/n3-overwrite-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
     },
     "N4": {
       "title": "Finish the scan, and report what was skipped",
-      "status": "passed_local_windows",
+      "status": "passed_3os_ci",
       "before_proof": "evidence/gate-0b/before/n4-skip-and-missing-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
     },
     "N5": {
       "title": "Protect Microsoft and Windows files in every program",
-      "status": "passed_local_windows",
+      "status": "passed_3os_ci",
       "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt",
       "windows_unit_test": "evidence/gate-0b/blood-check-lint-test.txt"
@@ -45,5 +45,5 @@
     "backend": "4/4 passed (3337ms)",
     "ui_ux": "2/2 passed (14795ms)"
   },
-  "ci_run": "pending"
+  "ci_run": "https://github.com/499apps/bloodtest/actions/runs/52886115165"
 }
