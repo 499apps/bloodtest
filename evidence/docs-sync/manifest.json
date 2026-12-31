@@ -1,0 +1,19 @@
+{
+  "base_commit": "d2fc610",
+  "branch": "docs/standing-rule-and-sync",
+  "date_utc": "2026-12-31T19:50:00Z",
+  "os": "Windows",
+  "scope": "Permanent docs standing rule, repository docs sync, and automated CLI-help vs README CI test (no app behavior changes)",
+  "commands": [
+    "blood load . && blood build bt_cli.main -o $env:TEMP\\bloodtest.exe",
+    "BLOODTEST_BIN=$env:TEMP\\bloodtest.exe node --test tests/docs-sync.test.mjs (before README fix)",
+    "BLOODTEST_BIN=$env:TEMP\\bloodtest.exe node --test tests/docs-sync.test.mjs (after README fix)",
+    "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test-all.ps1"
+  ],
+  "proof_files": [
+    "evidence/docs-sync/before-fix-fail.txt",
+    "evidence/docs-sync/after-fix-pass.txt",
+    "evidence/docs-sync/NOT-VERIFIED.md"
+  ],
+  "global_rule_file": "C:\\Users\\a\\.gemini\\GEMINI.md"
+}

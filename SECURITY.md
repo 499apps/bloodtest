@@ -10,13 +10,15 @@ BloodTest is strictly **local-first and zero-telemetry**. It does not collect an
    - Pure detection packages (`bt_core`, `bt_sigs`, `bt_inspect`, `bt_web`) enforce `caps: []` at compile time—no filesystem, network, process, or environment access.
    - Untrusted-key hash maps must use `std.SecureMap` to prevent HashDoS algorithmic complexity attacks.
    - Every binary parser uses explicit bounds checking, recursion/size caps, and property/fuzz tests (`std.Tape`).
-2. **Privilege Separation**:
-   - The unprivileged GUI, TUI, and CLI never hold raw quarantine vault keys or kernel driver handles directly.
-   - All privileged mutations flow over peer-authenticated local IPC (Windows Named Pipe with strict SDDL ACL; Unix Domain Socket with peer credential verification), gated by Tamper Protection when enabled.
+2. **Privilege Separation & Local Boundaries**:
+   - **Works today:** The CLI (`bloodtest`) and experimental manual-sweep daemon (`bloodtest-daemon`) protect per-user vault keys via `bt_keys` (Windows DPAPI `CurrentUser` scope piped over stdin, or `0600` files elsewhere). The local Web UI (`bloodtest ui`) is strictly read-only for quarantine, binds `127.0.0.1` only, checks `Host` and `Origin`, requires a random session cookie (`HttpOnly; SameSite=Strict`), and requires a CSRF header (`X-BloodTest-Token`) on `POST /api/scan`.
+   - **Experimental / Planned:** Peer-authenticated local IPC daemon separation (`packages/ipc`, Windows Named Pipe with SDDL ACL / Unix Domain Socket) and Tamper Protection are not yet wired into shipped binaries. There is no TUI today.
 3. **Secret Hygiene**:
-   - Quarantine keys, decrypted buffers, and Tamper Protection verifiers must use volatile zeroing (`std.crypto.Secret`) and never be logged.
+   - **Works today:** Vault keys are protected at rest via DPAPI (`CurrentUser`, piped over stdin and never passed in command-line arguments or temp files) or `0600` files, and are never logged.
+   - **Planned:** Volatile memory zeroing via `std.crypto.Secret` is not yet used by the current `[u8; 32]` vault-key paths.
 4. **Supply-Chain Integrity**:
-   - Threat-intelligence updates will use offline-rooted Ed25519 signatures and Merkle proofs with atomic staged swaps and rollback on verification failure.
+   - **Works today:** Threat-intel bundles (`.btfeed`) are verified offline with Ed25519 signatures (`bt_intel`, `bloodtest feed verify`, and HTTPS-only `bloodtest feed sync` with a 10-second timeout; `CMD_TIMEOUT_NS` stops `curl` after 10 s).
+   - **Planned (Phase 1):** Merkle proofs and automated staged rollback updaters.
 5. **Blood `0.x` Pre-Alpha Cryptography Notice**:
    - Per upstream Blood documentation, `std.crypto`, `pkg/tls`, and related cryptographic primitives in Blood `0.x` are early pre-alpha and unaudited. Before shipping production encrypted quarantine vaults or TUF updaters, cryptographic backends must be audited or delegated to vetted native libraries (e.g., OS CNG/DPAPI, AWS-LC, audited libsodium/ring via explicit `ffi`).
 

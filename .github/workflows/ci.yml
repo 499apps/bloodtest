@@ -83,6 +83,7 @@ jobs:
           export BLOODTEST_HARNESS_BIN="$PWD/target/bloodtest-test-harness"
           export BLOODTEST_N2_ROUNDS=50
           node scripts/run-node-tests-parallel.mjs \
+            tests/docs-sync.test.mjs \
             tests/safety-r1.test.mjs \
             tests/gate0b-n2-race.test.mjs \
             tests/security-r2.test.mjs \
@@ -170,6 +171,7 @@ jobs:
           $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
           $env:BLOODTEST_HARNESS_BIN = (Resolve-Path target\bloodtest-test-harness.exe).Path
           node scripts/run-node-tests-parallel.mjs `
+            tests/docs-sync.test.mjs `
             tests/security-r2.test.mjs `
             tests/cve-feed.test.mjs `
             tests/backend.test.mjs `

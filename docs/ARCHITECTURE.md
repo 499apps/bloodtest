@@ -7,8 +7,10 @@
 3. **Windows 11 x64 First**: Live collectors and DPAPI key protection target Windows 11 x64. Core packages remain OS-agnostic Blood and compile/test on Linux and macOS CI.
 4. **Deterministic Testability**: OS boundaries sit behind `provide { ... }` layers (`std.sys.MemFs`, `std.sys.Random.Fixed`, mock probes) so parsers and safety logic can be unit-tested and fuzzed deterministically.
 5. **Fail-Closed Local Security**:
-   - Vault keys go through a single shared service (`bt_keys`: Windows DPAPI `CurrentUser` via stdin-piped PowerShell, durable writes, read-back verification, zero-key rejection, safe legacy migration).
-   - Quarantine durably writes blob + metadata, reads both back, decrypts, verifies SHA-256, and only then removes the original.
+   - Vault keys go through a single shared service (`bt_keys`: Windows DPAPI `CurrentUser` via stdin-piped PowerShell, cross-process `vault.key.lock`, 16-hex `key_id`, durable writes, read-back verification, zero-key rejection, safe legacy migration).
+   - Quarantine durably writes blob + metadata, reads both back, decrypts, verifies SHA-256, and only then removes the original (with a per-scan in-memory `UnremovedBackupIndex` so vault metadata is read at most once per scan).
+   - `packages/key-service/bt_guard.blood` normalizes Windows 8.3 short names via cached Win32 `GetLongPathNameW`, separates transient sharing/lock violations (Windows errors `32`/`33`, retried briefly for ~2.4 s) from `permission_denied` (error `5`, never retried), re-verifies file bytes before fallback deletion, and explains refusals/failures honestly with live post-failure presence checks.
+   - If final removal fails or the process crashes before removal, records are stored honestly as `original_not_removed` and listed under `needs_attention` (`quarantine list` checks live original paths only for these records, reporting `original_gone_backup_kept` or `original_presence_unknown` without auto-deleting backups). Post-removal metadata update failures are reported explicitly as removed with backup kept.
    - Local Web UI binds `127.0.0.1` only, validates `Host` and `Origin`, requires a random session token (`HttpOnly; SameSite=Strict` cookie + CSRF header on `POST /api/scan`), caps headers at 16 KB, and serves clients concurrently via `PoolTasks` + `Channel<std.os.Fd>` with a 2-second non-blocking read timeout.
 
 ## Workspace Layout (27 Packages in `workspace.blood`)
@@ -35,8 +37,8 @@ bloodtest/
 │   ├── quarantine/        (bt_quarantine, caps: [])  # Works — ChaCha20-Poly1305 verified vault
 │   ├── webui/             (bt_webui, caps: [])       # Works — Zero-CDN HTML/CSS/JS + strict HTTP/R2 helpers
 │   ├── intel-builder/     (bt_feedbuild)             # Works — Zero-FP Gate + .btfeed compiler
-│   ├── cli/               (bt_cli, 7 split modules)  # Works — CLI & authenticated 127.0.0.1 dashboard
-│   ├── daemon/            (bt_daemon)                # Experimental — Manual --once flat-folder sweep
+│   ├── cli/               (bt_cli, 7 shipped + 2 test) # Works — CLI, authenticated dashboard & test harness
+│   ├── daemon/            (bt_daemon)                # Experimental — Manual --once flat-folder sweep (64 MiB limit, daemon.jsonl, exit 0/1/2/3)
 │   ├── ipc/               (bt_ipc, caps: [])         # Experimental — IPC framing types
 │   ├── wasm-guard/        (bt_wasm_guard)            # Experimental — wasm32 wrapper (CI build Planned Phase 3)
 │   ├── vpn-wireguard/     (bt_vpn, caps: [])         # Paused / Experimental
@@ -52,13 +54,16 @@ bloodtest/
 
 ## Split CLI Package Layout (`packages/cli/`)
 
+7 shipped CLI modules plus 2 test modules:
 - `bt_cli.blood` — Entry point (`main`), `VERSION`, `help_text`, generic flag helpers
 - `bt_cli_format.blood` — `json_escape` and text/JSON output formatters
-- `bt_cli_collectors.blood` — Read-only Windows collectors (`reg.exe`, `netstat.exe`, `schtasks.exe`, lockfiles)
-- `bt_cli_scan.blood` — File walker, `run_scan_path_with_db`, `cmd_scan` (DPAPI key, MS signature guard, per-file prompt)
-- `bt_cli_quarantine.blood` — `quarantine list | restore [--all] | purge` (via `bt_keys`)
-- `bt_cli_feed.blood` — `feed test-sign | verify | sync` (HTTPS static download, fail-closed Ed25519 verify)
+- `bt_cli_collectors.blood` — Read-only Windows collectors (`.NET Registry`, `ServiceController` / `sc.exe`, `netstat.exe`, `Schedule.Service` / `schtasks.exe`, lockfiles)
+- `bt_cli_scan.blood` — File walker (64 MiB / depth-32 limits), `run_scan_path_with_db`, `cmd_scan` (DPAPI key, `bt_guard.blood` check, per-file prompt)
+- `bt_cli_quarantine.blood` — `quarantine list | restore [--all --to-dir <dir>] [--overwrite] | purge` (via `bt_keys`) — *note: `--all`, `--to-dir`, and `--overwrite` work in code today but are currently omitted from `help_text()` (tracked for a follow-up code fix)*
+- `bt_cli_feed.blood` — `feed test-sign | verify | sync` (HTTPS static download, 10 s timeout via `CMD_TIMEOUT_NS`, fail-closed Ed25519 verify)
 - `bt_cli_web.blood` — Demo routes, authenticated request router (R2), concurrent `PoolTasks` server
+- `bt_cli_harness.blood` — Test-only collector-fault harness binary (`bloodtest-test-harness`, never packaged)
+- `bt_cli_tests.blood` — Unit tests for CLI parsing and formatting
 
 ## Known Limitations (Honest Status)
 
