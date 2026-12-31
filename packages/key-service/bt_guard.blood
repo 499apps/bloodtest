@@ -54,60 +54,80 @@ pub fn may_carry_authenticode(path: str, data: [u8]) -> bool {
     false
 }
 
-priv fn expand_windows_long_path(path: str) -> Option<str> needs { std.sys.Process } {
-    let ps = "Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public class BtLp { [DllImport(\"kernel32.dll\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int GetLongPathName(string s, StringBuilder l, int c); }'; $$p=[Console]::In.ReadToEnd().Trim(); if([string]::IsNullOrEmpty($$p)){exit 2}; $$full=[System.IO.Path]::GetFullPath($$p); $$sb=New-Object System.Text.StringBuilder 4096; $$n=[BtLp]::GetLongPathName($$full,$$sb,$$sb.Capacity); if($$n -gt 0 -and $$n -lt $$sb.Capacity){ [Console]::Out.Write($$sb.ToString()) } else { [Console]::Out.Write($$full) }"
-    let base = std.sys.command("powershell.exe")
-    let args = Vec.new<str>()
-    args.push("-NoProfile")
-    args.push("-NonInteractive")
-    args.push("-Command")
-    args.push(ps)
-    let cmd = std.sys.Command {
-        program: base.program,
-        args: move args,
-        cwd: base.cwd,
-        env: base.env,
-        stdout: base.stdout,
-        stderr: base.stderr,
-        timeout_ns: 6000000000u64,
-        raw_win_args: base.raw_win_args,
-    }
-    let opts = std.sys.SpawnOptions {
-        stdin: std.sys.StdinMode.Pipe,
-        stdout: std.sys.Stream.Capture,
-        stderr: std.sys.Stream.Capture,
-        own_group: false,
-        reset_sigpipe: false,
-        detached: false,
-    }
-    let child = try {
-        std.sys.spawn_io(cmd, opts)?
-    } catch {
-        std.sys.IoError { .. } => { return Option.None }
-    }
-    let wrote = try {
-        child.write_all(std.bytes.of_str(path).view_of())?
-        true
-    } catch {
-        std.sys.IoError { .. } => false
-    }
-    if !wrote {
-        child.abort()
+/// Direct native Win32 path-resolution service (`GetFullPathNameW` + `GetLongPathNameW`).
+/// Stubbed to fail closed (`-99`) on non-Windows platforms.
+pub extern service Win32PathSys {
+    fn long_path(in_utf8: [u8], mut out_utf8: [u8]) -> i32 = "bt_win_long_path"
+}
+
+priv fn expand_windows_long_path(path: str) -> Option<str> needs { Win32PathSys } {
+    if path.is_empty() {
         return Option.None
     }
-    child.close_stdin()
-    let out = try {
-        child.close()?
-    } catch {
-        std.sys.IoError { .. } => { return Option.None }
+    let out = [0u8; 8192]
+    let n = Win32PathSys.long_path(std.bytes.of_str(path).view_of(), mut out)
+    if n <= 0i32 {
+        return Option.None
     }
-    match out.status {
-        std.sys.Exit.Code { code: 0u8 } => {
-            let t = out.stdout.trim()
+    let buf = std.bytes.Bytes.with_capacity(n.to_u64())
+    buf.push_bytes(out[0u64..n.to_u64()])
+    let decoded: Option<str> = try {
+        Option.Some(buf.to_str()?)
+    } catch {
+        std.Malformed { .. } => Option.None
+    }
+    match decoded {
+        Option.Some(s) => {
+            let t = s.trim()
             if t.is_empty() { Option.None } else { Option.Some(t.clone()) }
         }
-        _ => Option.None,
+        Option.None => Option.None,
     }
+}
+
+/// Plain-English explanation when quarantine is refused by the safety guard.
+/// Always states that the file is still on the PC, why it was not moved, and what to do next.
+pub fn explain_quarantine_refusal(file_path: str, verdict: GuardVerdict, reason: str) -> str {
+    if reason == "protected_system_file" {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: BloodTest refused to remove a protected Windows/OS system file to prevent breaking your computer. Next: Verify the file is genuine with your OS integrity tool (e.g., sfc /scannow) and do not delete system files manually."
+    }
+    if reason == "signed_microsoft_binary" {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: This file carries a valid Microsoft digital signature, so BloodTest refused to remove it as a likely false positive. Next: Review the detection details or re-scan after updating your signature feed."
+    }
+    if reason == "path_resolve_failed" {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: BloodTest could not safely confirm the file's real path on disk, so it refused to delete it. Next: Check that the file still exists and is accessible, then re-run the scan."
+    }
+    if reason == "protected_root_unresolvable" {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: BloodTest could not verify your Windows system folder path (SystemRoot/WINDIR), so it refused to remove any file for safety. Next: Check that your SystemRoot and WINDIR environment variables point to your real Windows folder, then re-run the scan."
+    }
+    if reason == "signature_check_could_not_tell" {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: BloodTest could not finish checking whether this program is validly signed by Microsoft, so it left the file alone. Next: Close heavy background apps and re-run the scan to retry the signature check."
+    }
+    match verdict {
+        GuardVerdict.Protected => "Not quarantined: '${file_path}' is still on your PC. Why: The safety guard marked it protected (${reason}). Next: Leave the file in place and verify its origin before taking manual action.",
+        _ => "Not quarantined: '${file_path}' is still on your PC. Why: BloodTest could not safely verify the file (${reason}). Next: Re-run the scan once your system is idle or inspect the file manually.",
+    }
+}
+
+/// Plain-English explanation when quarantine fails after passing the safety guard.
+/// Always states that the file is still on the PC, why it failed, and what to do next.
+pub fn explain_quarantine_failure(file_path: str, err_name: str) -> str {
+    if err_name == "file_locked" {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: Another program kept the file locked while BloodTest tried to move it (retried briefly). Next: Close the app using this file (or temporarily pause overlapping scanners) and re-run the scan."
+    }
+    if err_name == "file_changed" {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: The file changed on disk while BloodTest was backing it up, so BloodTest refused to delete the newer version. Next: Re-run the scan to inspect the current contents of the file."
+    }
+    if err_name == "verify_failed" {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: The encrypted vault backup did not pass verification, so BloodTest kept the original untouched. Next: Check free disk space and vault folder permissions, then re-run the scan."
+    }
+    if err_name == "zero_key_rejected" || err_name.starts_with("key_") {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: The quarantine vault encryption key could not be loaded or verified (${err_name}). Next: Check your vault folder permissions and Windows user profile, then re-run the scan."
+    }
+    if err_name == "io_error" {
+        return "Not quarantined: '${file_path}' is still on your PC. Why: A disk or permission error stopped BloodTest from completing quarantine (io_error). Next: Check that the file is not in use, verify folder permissions and free disk space, and re-run the scan."
+    }
+    "Not quarantined: '${file_path}' is still on your PC. Why: Quarantine failed (${err_name}). Next: Check folder permissions, close apps using the file, and re-run the scan."
 }
 
 priv fn strip_windows_device_prefix(s: str) -> str {
@@ -242,7 +262,7 @@ priv fn remember_long_dir(mut cache: GuardCache, parent_dir: str, st_raw: std.sy
 /// Resolves relative segments, symlinks, and (on Windows) 8.3 short names (`~`),
 /// caching directory-only short-name expansions while re-checking live `Fs.resolve` and dir IDs.
 /// Fails closed with `Option.None` if resolution fails or times out.
-pub fn resolve_canonical_path_cached(file_path: str, mut cache: GuardCache) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+pub fn resolve_canonical_path_cached(file_path: str, mut cache: GuardCache) -> Option<str> needs { std.sys.Fs, std.sys.Env, Win32PathSys } {
     let raw_resolved = try {
         std.sys.Fs.resolve(file_path)?
     } catch {
@@ -283,7 +303,7 @@ pub fn resolve_canonical_path_cached(file_path: str, mut cache: GuardCache) -> O
 
 /// Resolves relative segments, symlinks, and (on Windows) 8.3 short names (`~`).
 /// Fails closed with `Option.None` if resolution fails or times out.
-pub fn resolve_canonical_path(file_path: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+pub fn resolve_canonical_path(file_path: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, Win32PathSys } {
     let cache = new_guard_cache()
     resolve_canonical_path_cached(file_path, mut cache)
 }
@@ -329,7 +349,7 @@ pub fn is_protected_windows_or_os_path(resolved_path: str) -> bool needs { std.s
     false
 }
 
-priv fn check_env_root_cached(norm: str, var_name: str, mut cache: GuardCache) -> GuardVerdict needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn check_env_root_cached(norm: str, var_name: str, mut cache: GuardCache) -> GuardVerdict needs { std.sys.Fs, std.sys.Env, Win32PathSys } {
     let raw_val = match std.sys.Env.var(var_name) {
         Option.Some(val) if !val.is_empty() => val,
         _ => { return GuardVerdict.SafeToQuarantine }
@@ -472,7 +492,7 @@ priv fn check_ms_signature(resolved_path: str, data: [u8]) -> GuardVerdict needs
 /// Single shared guard deciding whether a file may be quarantined, using a per-scan `GuardCache`.
 /// Never returns `SafeToQuarantine` if path resolution, protected root resolution, or signature
 /// verification fails.
-pub fn check_may_quarantine_cached(file_path: str, data: [u8], mut cache: GuardCache) -> GuardCheck needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+pub fn check_may_quarantine_cached(file_path: str, data: [u8], mut cache: GuardCache) -> GuardCheck needs { std.sys.Fs, std.sys.Env, std.sys.Process, Win32PathSys } {
     // Reject obvious protected literal paths first even before spawning anything.
     if is_protected_windows_or_os_path(file_path) {
         return GuardCheck {
@@ -529,13 +549,16 @@ pub fn check_may_quarantine_cached(file_path: str, data: [u8], mut cache: GuardC
 
 /// Single shared guard deciding whether a file may be quarantined.
 /// Never returns `SafeToQuarantine` if path resolution or signature verification fails.
-pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { std.sys.Fs, std.sys.Env, std.sys.Process, Win32PathSys } {
     let cache = new_guard_cache()
     check_may_quarantine_cached(file_path, data, mut cache)
 }
 
 /// Quarantines a file using an already-completed `GuardCheck` from `check_may_quarantine_cached`
 /// so callers do not run path resolution and signature verification twice for the same file.
+/// For `stop_stage == 0`, stages and verifies the vault copy first, then retries the final
+/// hash-checked removal for a short fixed window (~2.4s) if another program briefly locks it.
+/// Never retries or deletes if the file changed on disk (`VaultError.FileChanged`).
 pub fn safe_quarantine_file_with_guard(
     vault_dir: str,
     guard: GuardCheck,
@@ -549,36 +572,64 @@ pub fn safe_quarantine_file_with_guard(
             reason: guard.reason.clone(),
         }
     }
-    let pre_del_delay = test_delay_ms_from_env("BLOODTEST_TEST_PRE_DELETE_DELAY_MS")
-    if stop_stage == 0u8 && pre_del_delay > 0u64 {
-        let staged = try {
-            let rec = bt_quarantine.quarantine_file_stop_at(vault_dir, guard.resolved_path, det, key, 4u8)?
-            Option.Some(rec)
+    if stop_stage != 0u8 {
+        return try {
+            let rec = bt_quarantine.quarantine_file_stop_at(vault_dir, guard.resolved_path, det, key, stop_stage)?
+            SafeQuarantineOutcome.Quarantined(rec)
         } catch {
-            std.sys.IoError { .. } => { return SafeQuarantineOutcome.Failed("io_error") }
-            e => { return SafeQuarantineOutcome.Failed(bt_quarantine.vault_error_name(e)) }
+            std.sys.IoError { .. } => SafeQuarantineOutcome.Failed("io_error")
+            e => SafeQuarantineOutcome.Failed(bt_quarantine.vault_error_name(e))
         }
-        let Option.Some(rec) = staged else { return SafeQuarantineOutcome.Failed("verify_failed") }
+    }
+    let staged = try {
+        let rec = bt_quarantine.quarantine_file_stop_at(vault_dir, guard.resolved_path, det, key, 4u8)?
+        Option.Some(rec)
+    } catch {
+        std.sys.IoError { .. } => { return SafeQuarantineOutcome.Failed("io_error") }
+        e => { return SafeQuarantineOutcome.Failed(bt_quarantine.vault_error_name(e)) }
+    }
+    let Option.Some(rec) = staged else { return SafeQuarantineOutcome.Failed("verify_failed") }
+    let pre_del_delay = test_delay_ms_from_env("BLOODTEST_TEST_PRE_DELETE_DELAY_MS")
+    if pre_del_delay > 0u64 {
         std.sys.Clock.sleep(std.time.millis(pre_del_delay.to_i64()))
+    }
+    // Bounded fixed-time retry (25 attempts x 100ms sleep = ~2.4s max) for brief AV/indexer locks.
+    // Every attempt re-checks lstat size AND full SHA-256 == rec.sha256 before removing.
+    let max_attempts: u64 = 25u64
+    let attempt: u64 = 0u64
+    while attempt < max_attempts {
         let fin = try {
             bt_quarantine.finalize_remove_if_unchanged(guard.resolved_path, rec.sha256, rec.size)?
             ""
         } catch {
-            std.sys.IoError { .. } => "io_error"
+            std.sys.IoError { kind, path: _ } => {
+                let transient = match kind {
+                    std.sys.IoKind.Denied | std.sys.IoKind.NotPermitted | std.sys.IoKind.WouldBlock | std.sys.IoKind.Other { .. } => true,
+                    _ => false,
+                }
+                if transient {
+                    if attempt + 1u64 < max_attempts {
+                        "__retry__"
+                    } else {
+                        "file_locked"
+                    }
+                } else {
+                    "io_error"
+                }
+            }
             e => bt_quarantine.vault_error_name(e)
         }
-        if !fin.is_empty() {
+        if fin.is_empty() {
+            return SafeQuarantineOutcome.Quarantined(rec)
+        }
+        if fin == "__retry__" {
+            std.sys.Clock.sleep(std.time.millis(100i64))
+            attempt = attempt + 1u64
+        } else {
             return SafeQuarantineOutcome.Failed(fin)
         }
-        return SafeQuarantineOutcome.Quarantined(rec)
     }
-    try {
-        let rec = bt_quarantine.quarantine_file_stop_at(vault_dir, guard.resolved_path, det, key, stop_stage)?
-        SafeQuarantineOutcome.Quarantined(rec)
-    } catch {
-        std.sys.IoError { .. } => SafeQuarantineOutcome.Failed("io_error")
-        e => SafeQuarantineOutcome.Failed(bt_quarantine.vault_error_name(e))
-    }
+    SafeQuarantineOutcome.Failed("file_locked")
 }
 
 /// Single shared quarantine entry point called by CLI, daemon, and unit tests.
@@ -590,7 +641,7 @@ pub fn safe_quarantine_file_stop_at(
     det: bt_core.Detection,
     key: [u8; 32],
     stop_stage: u8,
-) -> SafeQuarantineOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock } {
+) -> SafeQuarantineOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock, Win32PathSys } {
     let guard = check_may_quarantine(file_path, data)
     safe_quarantine_file_with_guard(vault_dir, guard, det, key, stop_stage)
 }

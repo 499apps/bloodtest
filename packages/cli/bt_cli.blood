@@ -261,7 +261,9 @@ pub fn main() -> u8 {
             return if findings.is_empty() { 0u8 } else { 1u8 }
         }
         if cmd == "scan" {
-            return cmd_scan(args.view_of(), as_json)
+            return provide { bt_keys.Win32PathSys } {
+                cmd_scan(args.view_of(), as_json)
+            }
         }
         if cmd == "quarantine" {
             return cmd_quarantine(args.view_of(), as_json)

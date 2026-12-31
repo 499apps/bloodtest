@@ -6,6 +6,11 @@ Package {
     name: "bt_keys"
     src: "."
     caps: [.Fs, .Env, .Random, .Process, .Clock]
+    ffi: Ffi {
+        symbols: ["bt_win_long_path"]
+        common: Link { c_sources: ["bt_win32.c"] }
+        windows: Link { libs: ["kernel32"] }
+    }
     deps: [
         Dep { name: "bt_core" }
         Dep { name: "bt_sigs" }

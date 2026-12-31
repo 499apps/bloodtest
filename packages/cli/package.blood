@@ -23,7 +23,7 @@ Package {
         Dep { name: "bt_scam" }
         Dep { name: "bt_vpn" }
         Dep { name: "bt_intel" }
-        Dep { name: "bt_keys", caps: [.Fs, .Env, .Random, .Process, .Clock] }
+        Dep { name: "bt_keys", caps: [.Fs, .Env, .Random, .Process, .Clock], allow_ffi: true }
         Dep { name: "bt_quarantine" }
         Dep { name: "bt_webui" }
     ]

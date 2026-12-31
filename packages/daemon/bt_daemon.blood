@@ -18,6 +18,14 @@ pub struct SkippedEntry {
     pub reason: str,
 }
 
+/// Plain-English quarantine refusal or failure detail (N5 / pre-0c).
+pub struct RefusedDetail {
+    pub path: str,
+    pub status: str,
+    pub reason: str,
+    pub message: str,
+}
+
 /// Summary of one manual sweep pass.
 pub struct SweepReport {
     pub dir_accessible: bool,
@@ -28,6 +36,7 @@ pub struct SweepReport {
     pub canary_intact: bool,
     pub skipped_items: Vec<SkippedEntry>,
     pub refused_notes: Vec<str>,
+    pub refused_details: Vec<RefusedDetail>,
 }
 
 priv fn io_skip_reason(err: std.sys.IoError) -> str {
@@ -61,13 +70,14 @@ priv fn daemon_json_escape(s: str) -> str {
 /// 3. Scans regular files via `bt_sigs` + `bt_inspect`, recording every skipped item with reason.
 /// 4. Quarantines malicious files ONLY via `bt_keys.safe_quarantine_file_stop_at` (N5).
 /// 5. Writes a structured JSONL sweep summary to `<vault_dir>/daemon.jsonl`.
-pub fn run_single_pass(cfg: DaemonConfig) -> SweepReport needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock } {
+pub fn run_single_pass(cfg: DaemonConfig) -> SweepReport needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock, bt_keys.Win32PathSys } {
     run_single_pass_internal(cfg, false)
 }
 
-priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> SweepReport needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock } {
+priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> SweepReport needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock, bt_keys.Win32PathSys } {
     let skipped_items = Vec.new<SkippedEntry>()
     let refused_notes = Vec.new<str>()
+    let refused_details = Vec.new<RefusedDetail>()
     let guard_cache = bt_keys.new_guard_cache()
 
     let root_st_opt: Option<std.sys.Stat> = try {
@@ -85,6 +95,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
             canary_intact: false,
             skipped_items,
             refused_notes,
+            refused_details,
         }
     }
     if root_st.kind != std.sys.FileKind.Dir {
@@ -97,6 +108,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
             canary_intact: false,
             skipped_items,
             refused_notes,
+            refused_details,
         }
     }
 
@@ -115,6 +127,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
             canary_intact: false,
             skipped_items,
             refused_notes,
+            refused_details,
         }
     }
 
@@ -197,10 +210,22 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                 let guard = bt_keys.check_may_quarantine_cached(full_path, bytes.view_of(), mut guard_cache)
                 if guard.verdict != bt_keys.GuardVerdict.SafeToQuarantine {
                     refused_notes.push("refused:${bt_keys.guard_verdict_name(guard.verdict)}:${guard.reason}")
+                    refused_details.push(RefusedDetail {
+                        path: full_path.clone(),
+                        status: "refused",
+                        reason: guard.reason.clone(),
+                        message: bt_keys.explain_quarantine_refusal(full_path, guard.verdict, guard.reason),
+                    })
                 } else {
                     let key_ready = if bt_keys.is_all_zero(active_key) {
                         if !lazy_load_key {
                             refused_notes.push("quarantine_failed:zero_key_rejected")
+                            refused_details.push(RefusedDetail {
+                                path: full_path.clone(),
+                                status: "failed",
+                                reason: "zero_key_rejected",
+                                message: bt_keys.explain_quarantine_failure(full_path, "zero_key_rejected"),
+                            })
                             false
                         } else {
                             try {
@@ -208,7 +233,14 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                                 true
                             } catch {
                                 e => {
-                                    refused_notes.push("quarantine_failed:key_${bt_keys.key_error_name(e)}")
+                                    let en = "key_${bt_keys.key_error_name(e)}"
+                                    refused_notes.push("quarantine_failed:${en}")
+                                    refused_details.push(RefusedDetail {
+                                        path: full_path.clone(),
+                                        status: "failed",
+                                        reason: en.clone(),
+                                        message: bt_keys.explain_quarantine_failure(full_path, en),
+                                    })
                                     false
                                 }
                             }
@@ -223,9 +255,21 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                             }
                             bt_keys.SafeQuarantineOutcome.Refused { verdict, reason } => {
                                 refused_notes.push("refused:${bt_keys.guard_verdict_name(verdict)}:${reason}")
+                                refused_details.push(RefusedDetail {
+                                    path: full_path.clone(),
+                                    status: "refused",
+                                    reason: reason.clone(),
+                                    message: bt_keys.explain_quarantine_refusal(full_path, verdict, reason),
+                                })
                             }
                             bt_keys.SafeQuarantineOutcome.Failed(err_name) => {
                                 refused_notes.push("quarantine_failed:${err_name}")
+                                refused_details.push(RefusedDetail {
+                                    path: full_path.clone(),
+                                    status: "failed",
+                                    reason: err_name.clone(),
+                                    message: bt_keys.explain_quarantine_failure(full_path, err_name),
+                                })
                             }
                         }
                     }
@@ -255,6 +299,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
         canary_intact: canary_ok,
         skipped_items,
         refused_notes,
+        refused_details,
     }
 }
 
@@ -287,78 +332,85 @@ priv fn has_flag(args: [str], flag: str) -> bool {
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let args = std.os.args()
-        if args.is_empty() || args[0u64] == "version" || args[0u64] == "--version" {
-            let _ok = write_line("bloodtest-daemon ${VERSION} (ipc=v${bt_ipc.PROTOCOL_VERSION}, mode=manual-sweep, telemetry=none)\n")
-            return 0u8
+        provide { bt_keys.Win32PathSys } {
+            let args = std.os.args()
+            if args.is_empty() || args[0u64] == "version" || args[0u64] == "--version" {
+                let _ok = write_line("bloodtest-daemon ${VERSION} (ipc=v${bt_ipc.PROTOCOL_VERSION}, mode=manual-sweep, telemetry=none)\n")
+                return 0u8
+            }
+            if has_flag(args.view_of(), "--once") {
+                let Option.Some(watch_dir) = parse_flag(args.view_of(), "--watch") else {
+                    let _ok = write_line("error: --once requires --watch <dir>\n")
+                    return 2u8
+                }
+                let vault_dir = parse_flag(args.view_of(), "--vault") ?? std.path.join(watch_dir, ".bt-vault")
+                let do_q = has_flag(args.view_of(), "--quarantine")
+                if do_q && !has_flag(args.view_of(), "--yes") {
+                    let _ok = write_line("error: --quarantine is off by default; pass --yes to explicitly confirm moving detected files to the vault\n")
+                    return 2u8
+                }
+                // Validate watch_dir exists before initializing vault key.
+                let dir_ok = try {
+                    let st = std.sys.Fs.lstat(watch_dir)?
+                    st.kind == std.sys.FileKind.Dir
+                } catch {
+                    std.sys.IoError { .. } => false
+                }
+                if !dir_ok {
+                    let _ok = write_line("{\"error\":\"watch_dir_unavailable\",\"watch_dir\":\"${daemon_json_escape(watch_dir)}\"}\n")
+                    return 2u8
+                }
+                let sip_key = try {
+                    std.crypto.SipKey.random()?
+                } catch {
+                    std.os.Errno { .. } => std.crypto.SipKey.from_bytes([0x42u8; 16])
+                }
+                let rep = if do_q {
+                    run_single_pass_internal(DaemonConfig {
+                        watch_dir,
+                        vault_dir,
+                        quarantine_enabled: true,
+                        vault_key: [0u8; 32],
+                        sip_key,
+                    }, true)
+                } else {
+                    run_single_pass(DaemonConfig {
+                        watch_dir,
+                        vault_dir,
+                        quarantine_enabled: false,
+                        vault_key: [0u8; 32],
+                        sip_key,
+                    })
+                }
+                if !rep.dir_accessible {
+                    let _ok = write_line("{\"error\":\"watch_dir_unavailable\"}\n")
+                    return 2u8
+                }
+                let out = std.bytes.Bytes.with_capacity(256u64)
+                let canary_s = if rep.canary_intact { "true" } else { "false" }
+                out.push_str("{\"scanned\":${rep.files_scanned},\"skipped\":${rep.files_skipped},\"threats\":${rep.threats_found},\"quarantined\":${rep.quarantined},\"canary_intact\":${canary_s},\"skipped_items\":[")
+                for i in 0u64..rep.skipped_items.len() {
+                    if i > 0u64 { out.push_str(",") }
+                    out.push_str("{\"path\":\"${daemon_json_escape(rep.skipped_items[i].path)}\",\"reason\":\"${daemon_json_escape(rep.skipped_items[i].reason)}\"}")
+                }
+                out.push_str("],\"refused\":[")
+                for i in 0u64..rep.refused_notes.len() {
+                    if i > 0u64 { out.push_str(",") }
+                    out.push_str("\"${daemon_json_escape(rep.refused_notes[i])}\"")
+                }
+                out.push_str("],\"refused_details\":[")
+                for i in 0u64..rep.refused_details.len() {
+                    if i > 0u64 { out.push_str(",") }
+                    out.push_str("{\"path\":\"${daemon_json_escape(rep.refused_details[i].path)}\",\"status\":\"${daemon_json_escape(rep.refused_details[i].status)}\",\"reason\":\"${daemon_json_escape(rep.refused_details[i].reason)}\",\"file_still_present\":true,\"message\":\"${daemon_json_escape(rep.refused_details[i].message)}\"}")
+                }
+                out.push_str("]}\n")
+                if !write_line(out.to_str() ?? "") { return 2u8 }
+                if rep.threats_found > 0u64 || !rep.canary_intact { return 1u8 }
+                if rep.files_skipped > 0u64 { return 3u8 }
+                return 0u8
+            }
+            let _ok = write_line("Usage: bloodtest-daemon version | --once --watch <dir> [--vault <dir>] [--quarantine --yes]\n")
+            2u8
         }
-        if has_flag(args.view_of(), "--once") {
-            let Option.Some(watch_dir) = parse_flag(args.view_of(), "--watch") else {
-                let _ok = write_line("error: --once requires --watch <dir>\n")
-                return 2u8
-            }
-            let vault_dir = parse_flag(args.view_of(), "--vault") ?? std.path.join(watch_dir, ".bt-vault")
-            let do_q = has_flag(args.view_of(), "--quarantine")
-            if do_q && !has_flag(args.view_of(), "--yes") {
-                let _ok = write_line("error: --quarantine is off by default; pass --yes to explicitly confirm moving detected files to the vault\n")
-                return 2u8
-            }
-            // Validate watch_dir exists before initializing vault key.
-            let dir_ok = try {
-                let st = std.sys.Fs.lstat(watch_dir)?
-                st.kind == std.sys.FileKind.Dir
-            } catch {
-                std.sys.IoError { .. } => false
-            }
-            if !dir_ok {
-                let _ok = write_line("{\"error\":\"watch_dir_unavailable\",\"watch_dir\":\"${daemon_json_escape(watch_dir)}\"}\n")
-                return 2u8
-            }
-            let sip_key = try {
-                std.crypto.SipKey.random()?
-            } catch {
-                std.os.Errno { .. } => std.crypto.SipKey.from_bytes([0x42u8; 16])
-            }
-            let rep = if do_q {
-                run_single_pass_internal(DaemonConfig {
-                    watch_dir,
-                    vault_dir,
-                    quarantine_enabled: true,
-                    vault_key: [0u8; 32],
-                    sip_key,
-                }, true)
-            } else {
-                run_single_pass(DaemonConfig {
-                    watch_dir,
-                    vault_dir,
-                    quarantine_enabled: false,
-                    vault_key: [0u8; 32],
-                    sip_key,
-                })
-            }
-            if !rep.dir_accessible {
-                let _ok = write_line("{\"error\":\"watch_dir_unavailable\"}\n")
-                return 2u8
-            }
-            let out = std.bytes.Bytes.with_capacity(256u64)
-            let canary_s = if rep.canary_intact { "true" } else { "false" }
-            out.push_str("{\"scanned\":${rep.files_scanned},\"skipped\":${rep.files_skipped},\"threats\":${rep.threats_found},\"quarantined\":${rep.quarantined},\"canary_intact\":${canary_s},\"skipped_items\":[")
-            for i in 0u64..rep.skipped_items.len() {
-                if i > 0u64 { out.push_str(",") }
-                out.push_str("{\"path\":\"${daemon_json_escape(rep.skipped_items[i].path)}\",\"reason\":\"${daemon_json_escape(rep.skipped_items[i].reason)}\"}")
-            }
-            out.push_str("],\"refused\":[")
-            for i in 0u64..rep.refused_notes.len() {
-                if i > 0u64 { out.push_str(",") }
-                out.push_str("\"${daemon_json_escape(rep.refused_notes[i])}\"")
-            }
-            out.push_str("]}\n")
-            if !write_line(out.to_str() ?? "") { return 2u8 }
-            if rep.threats_found > 0u64 || !rep.canary_intact { return 1u8 }
-            if rep.files_skipped > 0u64 { return 3u8 }
-            return 0u8
-        }
-        let _ok = write_line("Usage: bloodtest-daemon version | --once --watch <dir> [--vault <dir>] [--quarantine --yes]\n")
-        2u8
     }
 }

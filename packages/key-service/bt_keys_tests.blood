@@ -61,47 +61,75 @@ test "migrate_legacy_key_with_mode rejects malformed plain-text key" {
 
 test "N5 guard blocks OS paths and signed Microsoft binary copies" {
     provide { std.sys.Host } {
-        assert is_protected_windows_or_os_path("c:\\WiNdOwS\\explorer.exe")
-        assert is_protected_windows_or_os_path("C:\\Windows\\System32\\cmd.exe")
-        assert is_protected_windows_or_os_path("/usr/bin/ls")
-        assert is_protected_windows_or_os_path("/System/Library/CoreServices/Finder.app")
+        provide { Win32PathSys } {
+            assert is_protected_windows_or_os_path("c:\\WiNdOwS\\explorer.exe")
+            assert is_protected_windows_or_os_path("C:\\Windows\\System32\\cmd.exe")
+            assert is_protected_windows_or_os_path("/usr/bin/ls")
+            assert is_protected_windows_or_os_path("/System/Library/CoreServices/Finder.app")
 
-        if is_windows() {
-            let sys_root = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
-            let src = std.path.join(sys_root, "notepad.exe")
-            let has_src = try { std.sys.Fs.exists(src)? } catch { std.sys.IoError { .. } => false }
-            if has_src {
-                let tmp_base = std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMP") ?? "."
-                let copy_path = std.path.join(tmp_base, "bt_n5_copy_notepad.exe")
-                let vault_dir = std.path.join(tmp_base, "bt_n5_vault")
-                let raw = std.sys.Fs.read(src)?
-                std.sys.Fs.write(copy_path, raw)?
-                let raw_again = std.sys.Fs.read(copy_path)?
+            if is_windows() {
+                let sys_root = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
+                let src = std.path.join(sys_root, "notepad.exe")
+                let has_src = try { std.sys.Fs.exists(src)? } catch { std.sys.IoError { .. } => false }
+                if has_src {
+                    let tmp_base = std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMP") ?? "."
+                    let copy_path = std.path.join(tmp_base, "bt_n5_copy_notepad.exe")
+                    let vault_dir = std.path.join(tmp_base, "bt_n5_vault")
+                    let raw = std.sys.Fs.read(src)?
+                    std.sys.Fs.write(copy_path, raw)?
+                    let raw_again = std.sys.Fs.read(copy_path)?
 
-                let check = check_may_quarantine(copy_path, raw_again.view_of())
-                let det = bt_core.Detection {
-                    rule_id: "TEST-N5",
-                    name: "synthetic-n5-ms-copy",
-                    category: bt_core.ThreatCategory.Malware,
-                    severity: bt_core.Severity.High,
-                    score: 80u32,
-                    reason: "unit test on temp copy of signed binary",
+                    let check = check_may_quarantine(copy_path, raw_again.view_of())
+                    let det = bt_core.Detection {
+                        rule_id: "TEST-N5",
+                        name: "synthetic-n5-ms-copy",
+                        category: bt_core.ThreatCategory.Malware,
+                        severity: bt_core.Severity.High,
+                        score: 80u32,
+                        reason: "unit test on temp copy of signed binary",
+                    }
+                    let outcome = safe_quarantine_file_stop_at(vault_dir, copy_path, raw_again.view_of(), det, [0x42u8; 32], 0u8)
+                    let still_there = std.sys.Fs.exists(copy_path)?
+
+                    let _rm1 = try { std.sys.Fs.remove(copy_path)?; true } catch { std.sys.IoError { .. } => false }
+                    let _rm2 = try { std.sys.Fs.remove_tree(vault_dir)?; true } catch { std.sys.IoError { .. } => false }
+
+                    assert check.verdict == GuardVerdict.Protected
+                    assert check.reason == "signed_microsoft_binary"
+                    let was_refused = match outcome {
+                        SafeQuarantineOutcome.Refused { verdict: GuardVerdict.Protected, reason } => reason == "signed_microsoft_binary",
+                        _ => false,
+                    }
+                    assert was_refused
+                    assert still_there
                 }
-                let outcome = safe_quarantine_file_stop_at(vault_dir, copy_path, raw_again.view_of(), det, [0x42u8; 32], 0u8)
-                let still_there = std.sys.Fs.exists(copy_path)?
-
-                let _rm1 = try { std.sys.Fs.remove(copy_path)?; true } catch { std.sys.IoError { .. } => false }
-                let _rm2 = try { std.sys.Fs.remove_tree(vault_dir)?; true } catch { std.sys.IoError { .. } => false }
-
-                assert check.verdict == GuardVerdict.Protected
-                assert check.reason == "signed_microsoft_binary"
-                let was_refused = match outcome {
-                    SafeQuarantineOutcome.Refused { verdict: GuardVerdict.Protected, reason } => reason == "signed_microsoft_binary",
-                    _ => false,
-                }
-                assert was_refused
-                assert still_there
             }
+        }
+    }
+}
+
+test "resolve_canonical_path fails closed on missing 8.3 path and expands Windows long path via Win32PathSys" {
+    provide { std.sys.Host } {
+        provide { Win32PathSys } {
+            if is_windows() {
+                let missing = resolve_canonical_path("C:\\this_path_does_not_exist_bt~1")
+                assert missing == Option.None
+                let tmp_base = std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMP") ?? ""
+                if !tmp_base.is_empty() {
+                    let resolved = resolve_canonical_path(tmp_base)
+                    assert resolved is .Some(_)
+                    match resolved {
+                        Option.Some(s) => assert !s.contains("~"),
+                        Option.None => assert false,
+                    }
+                }
+            }
+            let rmsg = explain_quarantine_refusal("C:\\demo\\a.txt", GuardVerdict.CouldNotTell, "path_resolve_failed")
+            assert rmsg.contains("still on your PC")
+            assert rmsg.contains("Next:")
+            let fmsg = explain_quarantine_failure("C:\\demo\\b.txt", "file_locked")
+            assert fmsg.contains("still on your PC")
+            assert fmsg.contains("Next:")
         }
     }
 }

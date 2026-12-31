@@ -1469,3 +1469,281 @@ test("Round 2 Fix 5: shipped bloodtest binary ignores fake-result BLOODTEST_COLL
     }
   }
 });
+
+test("Pre-0c Fix 1: delayed 8.3 long-path lookup still quarantines .txt quickly and unresolvable root refuses in plain English", () => {
+  const { cli } = getBins();
+  if (process.platform !== "win32") return;
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pre0c-longpath-12345-"));
+  try {
+    const shortRes = spawnSync(`for %I in ("${tmpDir}") do @echo %~sI`, { shell: "cmd.exe", encoding: "utf8" });
+    const shortDir = (shortRes.stdout || "").trim();
+    assert.ok(shortDir && fs.existsSync(shortDir), `Failed to resolve 8.3 path for ${tmpDir}`);
+
+    const threatPath = path.join(shortDir, "sample_threat.txt");
+    const payload = makeTriggerPayload(Buffer.from("pre0c-delayed-path-txt"));
+    fs.writeFileSync(threatPath, payload);
+
+    // Compile a slow powershell.exe shim that delays 7s ONLY when invoked for GetLongPathName.
+    const fakePsDir = path.join(tmpDir, "slow-ps");
+    fs.mkdirSync(fakePsDir, { recursive: true });
+    const shimSrc = path.join(fakePsDir, "slow_ps.c");
+    const shimExe = path.join(fakePsDir, "powershell.exe");
+    fs.writeFileSync(
+      shimSrc,
+      [
+        "#define WIN32_LEAN_AND_MEAN",
+        "#include <windows.h>",
+        "#include <stdio.h>",
+        "#include <string.h>",
+        "int main(void) {",
+        "  const char *cmd = GetCommandLineA();",
+        "  if (cmd && strstr(cmd, \"GetLongPathName\")) { Sleep(7000); return 1; }",
+        "  STARTUPINFOA si; PROCESS_INFORMATION pi;",
+        "  ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);",
+        "  ZeroMemory(&pi, sizeof(pi));",
+        "  char buf[8192];",
+        "  const char *args = strstr(cmd, \" \");",
+        "  snprintf(buf, sizeof(buf), \"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe%s\", args ? args : \"\");",
+        "  if (!CreateProcessA(NULL, buf, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) return 99;",
+        "  WaitForSingleObject(pi.hProcess, INFINITE);",
+        "  DWORD ec = 1; GetExitCodeProcess(pi.hProcess, &ec);",
+        "  CloseHandle(pi.hProcess); CloseHandle(pi.hThread);",
+        "  return (int)ec;",
+        "}",
+      ].join("\n"),
+      "utf8"
+    );
+    const cc = spawnSync("clang", ["-O1", shimSrc, "-o", shimExe], { encoding: "utf8" });
+    assert.equal(cc.status, 0, `Failed to compile slow-ps shim: ${cc.stderr}`);
+
+    const vaultDir = path.join(tmpDir, "vault-fast");
+    const env = { ...process.env, PATH: `${fakePsDir}${path.delimiter}${process.env.PATH}` };
+    const t0 = Date.now();
+    const q = spawnSync(cli, ["scan", threatPath, "--quarantine", "--yes", "--vault", vaultDir, "--json"], {
+      cwd: ROOT,
+      env,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    const elapsed = Date.now() - t0;
+    assert.equal(q.status, 1, q.stdout + q.stderr);
+    const qj = JSON.parse(q.stdout);
+    assert.equal(qj.threats, 1);
+    assert.ok(
+      qj.quarantined.length === 1 && qj.quarantined[0].startsWith("quarantined:"),
+      `Expected quarantine to succeed despite slow powershell.exe GetLongPathName, got: ${JSON.stringify(qj.quarantined)}`
+    );
+    assert.equal(fs.existsSync(threatPath), false, "Threat file must be removed after quarantine");
+    assert.ok(elapsed < 6000, `Direct Win32 path lookup should finish well under 6000ms, took ${elapsed}ms`);
+
+    // Fail-closed check: an unresolvable WINDIR must still refuse quarantine with a plain-English message.
+    const badPath = path.join(tmpDir, "sample_refuse.txt");
+    fs.writeFileSync(badPath, makeTriggerPayload(Buffer.from("pre0c-unresolvable-root")));
+    const badEnv = { ...process.env, WINDIR: path.join(tmpDir, "missing-windir-xyz") };
+    const rq = spawnSync(cli, ["scan", badPath, "--quarantine", "--yes", "--vault", path.join(tmpDir, "vault-refuse"), "--json"], {
+      cwd: ROOT,
+      env: badEnv,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(rq.status, 1, rq.stdout + rq.stderr);
+    const rj = JSON.parse(rq.stdout);
+    assert.equal(fs.existsSync(badPath), true, "File must stay untouched when WINDIR cannot be resolved");
+    assert.ok(rj.quarantined[0].startsWith("refused:could_not_tell:"), `Expected fail-closed refusal, got ${JSON.stringify(rj.quarantined)}`);
+    assert.ok(Array.isArray(rj.quarantine_notices) && rj.quarantine_notices.length === 1, `Expected quarantine_notices in JSON: ${rq.stdout}`);
+    assert.equal(rj.quarantine_notices[0].file_still_present, true);
+    assert.match(rj.quarantine_notices[0].message, /still on your PC/i);
+    assert.match(rj.quarantine_notices[0].message, /Next:/i);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Pre-0c Fix 2 & 3: brief file lock retries safely, persistent lock explains plainly, and modified file is never deleted", async () => {
+  const { cli } = getBins();
+  if (process.platform !== "win32") return;
+
+  const holdReadLock = async (filePath, holdMs) => {
+    const escaped = filePath.replace(/'/g, "''");
+    const proc = spawn(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `$fs=[System.IO.File]::Open('${escaped}', [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); Write-Output 'LOCKED'; [Console]::Out.Flush(); Start-Sleep -Milliseconds ${holdMs}; $fs.Close()`,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] }
+    );
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("Locker process did not print LOCKED in time")), 8000);
+      let buf = "";
+      proc.stdout.on("data", (d) => {
+        buf += String(d);
+        if (buf.includes("LOCKED")) {
+          clearTimeout(t);
+          resolve();
+        }
+      });
+      proc.once("exit", (code) => {
+        clearTimeout(t);
+        if (!buf.includes("LOCKED")) reject(new Error(`Locker exited early (${code})`));
+      });
+    });
+    return proc;
+  };
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pre0c-lock-"));
+  const procs = [];
+  try {
+    // 1. Brief FileShare.Read lock (1400ms) -> bounded retry (~2.4s window) succeeds, original removed, restore matches byte-for-byte.
+    const briefFile = path.join(tmpDir, "brief_locked.txt");
+    const briefBuf = makeTriggerPayload(Buffer.from("pre0c-brief-lock-content"));
+    fs.writeFileSync(briefFile, briefBuf);
+    const briefVault = path.join(tmpDir, "vault-brief");
+    const locker1 = await holdReadLock(briefFile, 1400);
+    procs.push(locker1);
+    const q1 = spawnSync(cli, ["scan", briefFile, "--quarantine", "--yes", "--vault", briefVault, "--json"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(q1.status, 1, q1.stdout + q1.stderr);
+    const j1 = JSON.parse(q1.stdout);
+    assert.ok(
+      j1.quarantined.length === 1 && j1.quarantined[0].startsWith("quarantined:"),
+      `Brief lock retry must succeed, got: ${JSON.stringify(j1.quarantined)} notices=${JSON.stringify(j1.quarantine_notices)}`
+    );
+    assert.equal(fs.existsSync(briefFile), false, "Briefly locked file must be removed once lock releases");
+    const recId = j1.quarantined[0].split(":")[1];
+    const restored = path.join(tmpDir, "brief_restored.txt");
+    const rs = spawnSync(cli, ["quarantine", "restore", recId, "--to", restored, "--vault", briefVault], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
+    assert.equal(rs.status, 0, rs.stdout + rs.stderr);
+    assert.equal(sha256(fs.readFileSync(restored)), sha256(briefBuf));
+
+    // 2. Persistent FileShare.Read lock (12000ms > retry window, killed right after CLI returns) -> fails cleanly, file intact, plain-English notice in JSON and text.
+    const permFile = path.join(tmpDir, "perm_locked.txt");
+    fs.writeFileSync(permFile, makeTriggerPayload(Buffer.from("pre0c-perm-lock-content")));
+    const locker2 = await holdReadLock(permFile, 12000);
+    procs.push(locker2);
+    const q2 = spawnSync(cli, ["scan", permFile, "--quarantine", "--yes", "--vault", path.join(tmpDir, "vault-perm"), "--json"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(q2.status, 1, q2.stdout + q2.stderr);
+    const j2 = JSON.parse(q2.stdout);
+    assert.equal(fs.existsSync(permFile), true, "Persistently locked file must remain on disk");
+    assert.ok(
+      j2.quarantined.length === 1 && j2.quarantined[0].startsWith("quarantine_failed:"),
+      `Expected quarantine_failed for persistent lock, got ${JSON.stringify(j2.quarantined)}`
+    );
+    assert.ok(Array.isArray(j2.quarantine_notices) && j2.quarantine_notices.length === 1, `Expected quarantine_notices: ${q2.stdout}`);
+    assert.equal(j2.quarantine_notices[0].file_still_present, true);
+    assert.match(j2.quarantine_notices[0].message, /still on your PC/i);
+    assert.match(j2.quarantine_notices[0].message, /another program|in use|locked/i);
+    assert.match(j2.quarantine_notices[0].message, /Next:/i);
+    try { locker2.kill("SIGKILL"); } catch { /* ignore */ }
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Text output also explains in plain words.
+    const q2tLocker = await holdReadLock(permFile, 12000);
+    procs.push(q2tLocker);
+    const q2t = spawnSync(cli, ["scan", permFile, "--quarantine", "--yes", "--vault", path.join(tmpDir, "vault-perm-txt")], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(q2t.status, 1, q2t.stdout + q2t.stderr);
+    assert.match(q2t.stdout, /still on your PC/i);
+    assert.match(q2t.stdout, /Next:/i);
+    try { q2tLocker.kill("SIGKILL"); } catch { /* ignore */ }
+    await new Promise((r) => setTimeout(r, 150));
+
+    // 3. Modified file during pre-delete delay -> never deleted, new bytes preserved, plain-English notice.
+    const modFile = path.join(tmpDir, "modified_threat.txt");
+    fs.writeFileSync(modFile, makeTriggerPayload(Buffer.from("pre0c-before-modify")));
+    const modVault = path.join(tmpDir, "vault-mod");
+    const newBytes = Buffer.from("USER-MODIFIED-DO-NOT-DELETE");
+    const modEnv = { ...process.env, BLOODTEST_TEST_PRE_DELETE_DELAY_MS: "1500" };
+    const scanProc = spawn(cli, ["scan", modFile, "--quarantine", "--yes", "--vault", modVault, "--json"], {
+      cwd: ROOT,
+      env: modEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let modOut = "";
+    let modErr = "";
+    scanProc.stdout.on("data", (d) => { modOut += String(d); });
+    scanProc.stderr.on("data", (d) => { modErr += String(d); });
+    // Wait until the vault metadata file exists (staging+verify complete, now inside pre-delete sleep window).
+    const metaDir = path.join(modVault, "meta");
+    const waitDeadline = Date.now() + 10000;
+    let staged = false;
+    while (Date.now() < waitDeadline) {
+      if (fs.existsSync(metaDir) && fs.readdirSync(metaDir).some((n) => n.endsWith(".btqm"))) {
+        staged = true;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    assert.equal(staged, true, "Timed out waiting for staged .btqm metadata file before modifying target");
+    fs.writeFileSync(modFile, newBytes);
+    const modCode = await new Promise((resolve) => scanProc.once("close", resolve));
+    assert.equal(modCode, 1, modOut + modErr);
+    const mj = JSON.parse(modOut);
+    assert.equal(fs.existsSync(modFile), true, "Modified file must NEVER be deleted");
+    assert.deepEqual(fs.readFileSync(modFile), newBytes, "Modified file bytes must stay intact");
+    assert.equal(mj.quarantined[0], "quarantine_failed:file_changed");
+    assert.ok(Array.isArray(mj.quarantine_notices) && mj.quarantine_notices.length === 1);
+    assert.match(mj.quarantine_notices[0].message, /still on your PC/i);
+    assert.match(mj.quarantine_notices[0].message, /changed/i);
+    assert.match(mj.quarantine_notices[0].message, /Next:/i);
+  } finally {
+    for (const p of procs) {
+      try { p.kill("SIGKILL"); } catch { /* ignore */ }
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Pre-0c Fix 3: daemon refused_details explain in plain words that file is still there, why, and what to do next", () => {
+  const { daemon } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pre0c-daemon-"));
+  try {
+    const watchDir = path.join(tmpDir, "watch");
+    const vaultDir = path.join(tmpDir, "vault");
+    fs.mkdirSync(watchDir, { recursive: true });
+    fs.writeFileSync(path.join(watchDir, "sample.txt"), makeTriggerPayload(Buffer.from("pre0c-daemon-refuse")));
+
+    const env = { ...process.env };
+    if (process.platform === "win32") {
+      env.WINDIR = path.join(tmpDir, "missing-windir-xyz");
+    } else {
+      // Trigger a fail-closed refusal on POSIX via BLOODTEST_TEST_SIG_TIMEOUT=1 on a .ps1 with signature marker
+      fs.writeFileSync(
+        path.join(watchDir, "signed.ps1"),
+        makeTriggerPayload(Buffer.from("# SIG # Begin signature block\n"))
+      );
+      env.BLOODTEST_TEST_SIG_TIMEOUT = "1";
+    }
+    const r = spawnSync(daemon, ["--once", "--watch", watchDir, "--vault", vaultDir, "--quarantine", "--yes"], {
+      cwd: ROOT,
+      env,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    const j = JSON.parse(r.stdout.trim());
+    assert.ok(Array.isArray(j.refused_details) && j.refused_details.length >= 1, `Expected refused_details in daemon JSON: ${r.stdout}`);
+    assert.equal(j.refused_details[0].file_still_present, true);
+    assert.match(j.refused_details[0].message, /still on your PC/i);
+    assert.match(j.refused_details[0].message, /Next:/i);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
