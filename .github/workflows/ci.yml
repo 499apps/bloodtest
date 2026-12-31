@@ -102,19 +102,6 @@ jobs:
           lfs: false
           persist-credentials: false
 
-      - name: Use D:\ temporary SSD for TEMP/TMP (Windows)
-        shell: pwsh
-        run: |
-          if (Test-Path "D:\") {
-            $dTmp = "D:\bt-tmp"
-            New-Item -ItemType Directory -Force -Path $dTmp | Out-Null
-            "TEMP=$dTmp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            "TMP=$dTmp"  | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            Write-Host "Set TEMP/TMP to $dTmp"
-          } else {
-            Write-Host "D:\ not present; keeping default TEMP=$env:TEMP"
-          }
-
       - name: Configure MSVC x64 (Windows)
         uses: ilammy/msvc-dev-cmd@v1
         with:
