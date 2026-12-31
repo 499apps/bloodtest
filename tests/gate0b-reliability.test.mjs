@@ -1324,7 +1324,7 @@ test("Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, rest
         const user = process.env.USERNAME || "";
         if (user) spawnSync("icacls", [fp, "/remove:d", user], { encoding: "utf8" });
       } else {
-        try { fs.chmodSync(fp, 0o600); } catch { /* ignore */ }
+        try { fs.chmodSync(fp, 0o700); } catch { /* ignore */ }
       }
     }
   };
