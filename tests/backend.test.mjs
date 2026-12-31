@@ -376,7 +376,3 @@ test("repository assets, README screenshot links, worker allowlist, and trademar
     assert.ok(!FORBIDDEN_RE.test(txt), `Forbidden reference found in ${rel}`);
   }
 });
-
-test("TEMP PURPOSEFUL FAILURE PROOF (run 1: ubuntu, macos, windows-main)", () => {
-  assert.fail("Intentional CI failure proof for ubuntu-latest, macos-15, and windows-main");
-});
