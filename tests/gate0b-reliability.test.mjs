@@ -8,6 +8,13 @@ import os from "node:os";
 import path from "node:path";
 
 import { launchCdpBrowser } from "./cdp-helper.mjs";
+import { shouldRunGate0bTest } from "./gate0b-shards.mjs";
+
+function partTest(title, ...rest) {
+  if (shouldRunGate0bTest(title)) {
+    return test(title, ...rest);
+  }
+}
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -79,7 +86,7 @@ async function withCdp(labelOrFn, maybeFn) {
   }
 }
 
-test("N1: health never scores incomplete checks across all 4 areas, failure modes, and UI", async () => {
+partTest("N1: health never scores incomplete checks across all 4 areas, failure modes, and UI", async () => {
   const { cli } = getBins();
 
   // Force each of the 4 areas to fail and time out.
@@ -185,7 +192,7 @@ test("N1: health never scores incomplete checks across all 4 areas, failure mode
   }
 });
 
-test("N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and needs_attention listing", async () => {
+partTest("N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and needs_attention listing", async () => {
   const { cli } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-n3-safe-"));
   try {
@@ -298,7 +305,7 @@ test("N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and
   }
 });
 
-test("N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missing dir exits 2 on CLI and daemon", () => {
+partTest("N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missing dir exits 2 on CLI and daemon", () => {
   const { cli, daemon } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-n4-scan-"));
   const lockedDir = path.join(tmpDir, "locked");
@@ -389,7 +396,7 @@ test("N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missi
   }
 });
 
-test("N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only", async () => {
+partTest("N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only", async () => {
   const { cli, daemon } = getBins();
 
   // Static check: neither CLI nor daemon calls bt_quarantine.quarantine_file* directly,
@@ -643,7 +650,7 @@ test("N5: single shared quarantine guard blocks OS paths, relative/case/8.3/syml
   }
 });
 
-test("Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable shows no score in CLI, JSON, UI; normal Windows PC scores", async () => {
+partTest("Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable shows no score in CLI, JSON, UI; normal Windows PC scores", async () => {
   const { cli } = getBins();
 
   if (process.platform === "win32") {
@@ -736,7 +743,7 @@ test("Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable 
   }
 });
 
-test("Fix 2 (N3): unreadable vault never looks empty across list, restore --all, and dashboard API", async () => {
+partTest("Fix 2 (N3): unreadable vault never looks empty across list, restore --all, and dashboard API", async () => {
   const { cli } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-fix2-vault-"));
   const metaDir = path.join(tmpDir, "unreadable-both", "meta");
@@ -871,7 +878,7 @@ test("Fix 2 (N3): unreadable vault never looks empty across list, restore --all,
   }
 });
 
-test("Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.exe on PATH", {
+partTest("Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.exe on PATH", {
   skip: process.platform === "win32"
     ? "POSIX shell netstat.exe shim test (Windows real netstat + DE/FR/ES samples covered by bt_exposure & bt_cli Blood tests)"
     : false,
@@ -915,7 +922,7 @@ test("Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.e
   }
 });
 
-test("Fix 4 (N1): single commands say 'Not checked' with null counts/score for not_supported, timed_out, failed", () => {
+partTest("Fix 4 (N1): single commands say 'Not checked' with null counts/score for not_supported, timed_out, failed", () => {
   const { cli } = getBins();
   const specs = [
     ["audit-hardening", ["score", "grade", "passed", "failed"]],
@@ -952,7 +959,7 @@ test("Fix 4 (N1): single commands say 'Not checked' with null counts/score for n
   }
 });
 
-test("Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 in Strict, 1 failed exit 1 with UAC off", async () => {
+partTest("Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 in Strict, 1 failed exit 1 with UAC off", async () => {
   const cli = getHarnessBin();
   const baseFault = "ports=clean_empty,autoruns=clean_empty,apps=clean_empty";
   const homeEnv = { ...process.env, BLOODTEST_COLLECTOR_FAULT: `settings=defaults_home,${baseFault}` };
@@ -1056,7 +1063,7 @@ test("Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 
   }
 });
 
-test("Round 2 Fix 3: incomplete areas show 'Not fully checked' + findings so far in health and dashboard; empty shows 'Not checked'", async () => {
+partTest("Round 2 Fix 3: incomplete areas show 'Not fully checked' + findings so far in health and dashboard; empty shows 'Not checked'", async () => {
   const cli = getHarnessBin();
   const faultEnv = {
     ...process.env,
@@ -1143,7 +1150,7 @@ test("Round 2 Fix 3: incomplete areas show 'Not fully checked' + findings so far
   }
 });
 
-test("Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, restore good record, failed restore and unreadable vault exit 2", () => {
+partTest("Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, restore good record, failed restore and unreadable vault exit 2", () => {
   const { cli } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-r2-fix4-"));
   const lockedPaths = [];
@@ -1254,7 +1261,7 @@ test("Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, rest
   }
 });
 
-test("Round 2 Fix 5: shipped bloodtest binary ignores fake-result BLOODTEST_COLLECTOR_FAULT values alone and together in CLI and dashboard", async () => {
+partTest("Round 2 Fix 5: shipped bloodtest binary ignores fake-result BLOODTEST_COLLECTOR_FAULT values alone and together in CLI and dashboard", async () => {
   const { cli } = getBins();
 
   const fakeValues = [
@@ -1390,7 +1397,7 @@ test("Round 2 Fix 5: shipped bloodtest binary ignores fake-result BLOODTEST_COLL
   }
 });
 
-test("Pre-0c Fix 1: delayed 8.3 long-path lookup still quarantines .txt quickly and unresolvable root refuses in plain English", {
+partTest("Pre-0c Fix 1: delayed 8.3 long-path lookup still quarantines .txt quickly and unresolvable root refuses in plain English", {
   skip: process.platform !== "win32" ? "Windows-only 8.3 short-path lookup test" : false,
 }, () => {
   const { cli } = getBins();
@@ -1481,7 +1488,7 @@ test("Pre-0c Fix 1: delayed 8.3 long-path lookup still quarantines .txt quickly 
   }
 });
 
-test("Pre-0c Fix 2 & 3: brief file lock retries safely, persistent lock explains plainly, and modified file is never deleted", {
+partTest("Pre-0c Fix 2 & 3: brief file lock retries safely, persistent lock explains plainly, and modified file is never deleted", {
   skip: process.platform !== "win32" ? "Windows-only FileShare.Read lock test" : false,
 }, async () => {
   const { cli } = getBins();
@@ -1633,7 +1640,7 @@ test("Pre-0c Fix 2 & 3: brief file lock retries safely, persistent lock explains
   }
 });
 
-test("Pre-0c Fix 3: daemon refused_details explain in plain words that file is still there, why, and what to do next", () => {
+partTest("Pre-0c Fix 3: daemon refused_details explain in plain words that file is still there, why, and what to do next", () => {
   const { daemon } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pre0c-daemon-"));
   try {
@@ -1703,7 +1710,7 @@ function setDenyDelete(dirPath, filePath, denied) {
   return true;
 }
 
-test("PR3 Review: no permission to delete reports permission_denied (not file_locked), honest original_not_removed status, and restorable backup (CLI + daemon)", (t) => {
+partTest("PR3 Review: no permission to delete reports permission_denied (not file_locked), honest original_not_removed status, and restorable backup (CLI + daemon)", (t) => {
   const { cli, daemon } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-perm-"));
   const cliDir = path.join(tmpDir, "cli-watch");
@@ -1809,7 +1816,7 @@ test("PR3 Review: no permission to delete reports permission_denied (not file_lo
   }
 });
 
-test("PR3 Review: two scans of an unremovable file reuse one backup and promote once permission is restored", (t) => {
+partTest("PR3 Review: two scans of an unremovable file reuse one backup and promote once permission is restored", (t) => {
   const { cli } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-dedup-"));
   const watchDir = path.join(tmpDir, "watch");
@@ -1874,7 +1881,7 @@ test("PR3 Review: two scans of an unremovable file reuse one backup and promote 
   }
 });
 
-test("PR3 Review: file removed by another program before final step reports gone and keeps restorable backup (CLI + daemon)", async () => {
+partTest("PR3 Review: file removed by another program before final step reports gone and keeps restorable backup (CLI + daemon)", async () => {
   const { cli, daemon } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-gone-"));
   const waitForMetaAndDelete = async (metaDir, targetPath) => {
@@ -1969,7 +1976,7 @@ test("PR3 Review: file removed by another program before final step reports gone
   }
 });
 
-test("PR3 Review: crash before removal (--stop-stage 3 and --stop-stage 4) records original_not_removed honestly", () => {
+partTest("PR3 Review: crash before removal (--stop-stage 3 and --stop-stage 4) records original_not_removed honestly", () => {
   const { cli } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-crash-"));
   try {
@@ -2061,7 +2068,7 @@ async function waitForMetaAndRun(metaDir, onFound) {
   return false;
 }
 
-test("PR3 R2 Point 1: CLI and daemon read vault at most once per scan across many threats and still reuse verified unremoved backups", () => {
+partTest("PR3 R2 Point 1: CLI and daemon read vault at most once per scan across many threats and still reuse verified unremoved backups", () => {
   const { cli, daemon } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-r2-p1-"));
   try {
@@ -2132,7 +2139,7 @@ test("PR3 R2 Point 1: CLI and daemon read vault at most once per scan across man
   }
 });
 
-test("PR3 R2 Point 2: post-removal mark_record_quarantined failure says BloodTest removed the file, backup is safe, and record could not be updated (CLI + daemon)", async (t) => {
+partTest("PR3 R2 Point 2: post-removal mark_record_quarantined failure says BloodTest removed the file, backup is safe, and record could not be updated (CLI + daemon)", async (t) => {
   const { cli, daemon } = getBins();
   if (process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() === 0) {
     t.skip("POSIX root ignores chmod 0555 write denial");
@@ -2236,7 +2243,7 @@ test("PR3 R2 Point 2: post-removal mark_record_quarantined failure says BloodTes
   }
 });
 
-test("PR3 R2 Point 3: quarantine list checks original path only for original_not_removed records (gone -> original no longer there, backup kept; unreadable -> could not tell; never deletes backup)", (t) => {
+partTest("PR3 R2 Point 3: quarantine list checks original path only for original_not_removed records (gone -> original no longer there, backup kept; unreadable -> could not tell; never deletes backup)", (t) => {
   const { cli } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-r2-p3-"));
   let bSub = "";
@@ -2321,7 +2328,7 @@ test("PR3 R2 Point 3: quarantine list checks original path only for original_not
   }
 });
 
-test("PR3 R2 Point 4: Windows FileShare.None lock after backup retries and reports file_locked (not permission_denied)", {
+partTest("PR3 R2 Point 4: Windows FileShare.None lock after backup retries and reports file_locked (not permission_denied)", {
   skip: process.platform !== "win32" ? "Windows-only FileShare.None lock test" : false,
 }, async () => {
   const { cli } = getBins();

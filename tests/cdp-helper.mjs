@@ -139,7 +139,11 @@ function killBrowserTree(proc) {
     if (process.platform === "win32") {
       spawnSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore", timeout: 5000 });
     } else {
-      proc.kill("SIGKILL");
+      try {
+        process.kill(-proc.pid, "SIGKILL");
+      } catch {
+        proc.kill("SIGKILL");
+      }
     }
   } catch {
     try {
@@ -150,36 +154,66 @@ function killBrowserTree(proc) {
   }
 }
 
+function closeProcPipes(proc) {
+  if (!proc) return;
+  for (const stream of [proc.stdout, proc.stderr]) {
+    if (!stream) continue;
+    try {
+      stream.removeAllListeners("data");
+      stream.destroy();
+    } catch {
+      // ignore
+    }
+  }
+}
+
 async function terminateProcessAndWait(proc) {
   if (!proc) return;
-  if (proc.exitCode !== null || proc.signalCode !== null) return;
-  const exitedPromise = new Promise((resolve) => {
-    proc.once("exit", resolve);
-  });
-  try {
-    proc.kill("SIGTERM");
-  } catch {
-    // ignore
-  }
-  let waitTimer;
-  const exitedGracefully = await Promise.race([
-    exitedPromise.then(() => true),
-    new Promise((resolve) => {
-      waitTimer = setTimeout(() => resolve(false), 500);
-    }),
-  ]);
-  clearTimeout(waitTimer);
-  if (!exitedGracefully && proc.exitCode === null && proc.signalCode === null) {
-    killBrowserTree(proc);
-    let killTimer;
-    await Promise.race([
-      exitedPromise,
+  if (proc.exitCode === null && proc.signalCode === null) {
+    const exitedPromise = new Promise((resolve) => {
+      proc.once("exit", resolve);
+    });
+    try {
+      if (process.platform !== "win32" && proc.pid != null) {
+        try {
+          process.kill(-proc.pid, "SIGTERM");
+        } catch {
+          proc.kill("SIGTERM");
+        }
+      } else {
+        proc.kill("SIGTERM");
+      }
+    } catch {
+      // ignore
+    }
+    let waitTimer;
+    const exitedGracefully = await Promise.race([
+      exitedPromise.then(() => true),
       new Promise((resolve) => {
-        killTimer = setTimeout(resolve, 3000);
+        waitTimer = setTimeout(() => resolve(false), 500);
       }),
     ]);
-    clearTimeout(killTimer);
+    clearTimeout(waitTimer);
+    if (!exitedGracefully && proc.exitCode === null && proc.signalCode === null) {
+      killBrowserTree(proc);
+      let killTimer;
+      await Promise.race([
+        exitedPromise,
+        new Promise((resolve) => {
+          killTimer = setTimeout(resolve, 3000);
+        }),
+      ]);
+      clearTimeout(killTimer);
+    }
+  } else if (process.platform !== "win32" && proc.pid != null) {
+    // Clean up any remaining helpers in Chrome's detached process group even after leader exit.
+    try {
+      process.kill(-proc.pid, "SIGKILL");
+    } catch {
+      // ignore (ESRCH when no helpers remain)
+    }
   }
+  closeProcPipes(proc);
 }
 
 function formatLaunchFailure({ label, reason, elapsedMs, exitCode, exitSignal, chrome, tcp, stderr, stdout }) {
@@ -454,6 +488,7 @@ export async function launchCdpBrowser({
       "--metrics-recording-only",
       "--no-proxy-server",
       "--disable-default-apps",
+      "--disable-crash-reporter",
       "--mute-audio",
       "--remote-debugging-port=0",
       `--user-data-dir=${userDataDir}`,
@@ -468,7 +503,10 @@ export async function launchCdpBrowser({
   const state = { stdout: "", stderr: "", exitCode: null, exitSignal: null, exited: false };
   const t0 = Date.now();
   const deadline = t0 + startupTimeoutMs;
-  const proc = spawn(chrome, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawn(chrome, args, {
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+  });
   let spawnErr = null;
   proc.on("error", (err) => {
     spawnErr = err;
