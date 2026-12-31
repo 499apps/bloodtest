@@ -9,86 +9,128 @@ priv fn sip_key() -> std.crypto.SipKey {
 
 test "daemon single pass deploys canary, quarantines threat, and restores byte-for-byte" {
     provide { std.sys.Host } {
-        provide { std.sys.MemFs, std.sys.Random.Fixed } {
-            // Seed host SystemRoot/WINDIR inside MemFs so bt_guard's fail-closed lstat check passes.
-            match std.sys.Env.var("SystemRoot") {
-                Option.Some(sr) if !sr.is_empty() => {
-                    let _ok = try { std.sys.Fs.make_dir_all(sr)?; true } catch { std.sys.IoError { .. } => false }
+        provide { bt_keys.Win32PathSys } {
+            provide { std.sys.MemFs, std.sys.Random.Fixed } {
+                // Seed host SystemRoot/WINDIR inside MemFs so bt_guard's fail-closed lstat check passes.
+                match std.sys.Env.var("SystemRoot") {
+                    Option.Some(sr) if !sr.is_empty() => {
+                        let _ok = try { std.sys.Fs.make_dir_all(sr)?; true } catch { std.sys.IoError { .. } => false }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            }
-            match std.sys.Env.var("WINDIR") {
-                Option.Some(wd) if !wd.is_empty() => {
-                    let _ok = try { std.sys.Fs.make_dir_all(wd)?; true } catch { std.sys.IoError { .. } => false }
+                match std.sys.Env.var("WINDIR") {
+                    Option.Some(wd) if !wd.is_empty() => {
+                        let _ok = try { std.sys.Fs.make_dir_all(wd)?; true } catch { std.sys.IoError { .. } => false }
+                    }
+                    _ => {}
                 }
-                _ => {}
+                std.sys.Fs.make_dir_all("watch")?
+                std.sys.write_text("watch/safe.txt", "normal user document")?
+                let original_payload = "vssadmin delete shadows /all"
+                std.sys.write_text("watch/bad.ps1", original_payload)?
+
+                let key = [0x55u8; 32]
+                let rep = run_single_pass(DaemonConfig {
+                    watch_dir: "watch",
+                    vault_dir: "vault",
+                    quarantine_enabled: true,
+                    vault_key: key,
+                    sip_key: sip_key(),
+                })
+                assert rep.dir_accessible
+                assert rep.files_scanned == 2u64
+                assert rep.files_skipped == 0u64
+                assert rep.threats_found == 1u64
+                assert rep.quarantined == 1u64
+                assert rep.canary_intact
+                assert !std.sys.Fs.exists("watch/bad.ps1")?
+                assert std.sys.Fs.exists("watch/.bloodtest_canary_01.txt")?
+                assert std.sys.Fs.exists("vault/daemon.jsonl")?
+
+                // Regression test for F1/F2: MUST restore byte-for-byte using the vault key.
+                let recs = bt_quarantine.list_records("vault")
+                assert recs.len() == 1u64
+                let restored_path = bt_quarantine.restore_file("vault", recs[0u64].id, key, Option.Some("watch/restored.ps1"))?
+                assert std.sys.Fs.read_text(restored_path)? == original_payload
             }
-            std.sys.Fs.make_dir_all("watch")?
-            std.sys.write_text("watch/safe.txt", "normal user document")?
-            let original_payload = "vssadmin delete shadows /all"
-            std.sys.write_text("watch/bad.ps1", original_payload)?
-
-            let key = [0x55u8; 32]
-            let rep = run_single_pass(DaemonConfig {
-                watch_dir: "watch",
-                vault_dir: "vault",
-                quarantine_enabled: true,
-                vault_key: key,
-                sip_key: sip_key(),
-            })
-            assert rep.dir_accessible
-            assert rep.files_scanned == 2u64
-            assert rep.files_skipped == 0u64
-            assert rep.threats_found == 1u64
-            assert rep.quarantined == 1u64
-            assert rep.canary_intact
-            assert !std.sys.Fs.exists("watch/bad.ps1")?
-            assert std.sys.Fs.exists("watch/.bloodtest_canary_01.txt")?
-            assert std.sys.Fs.exists("vault/daemon.jsonl")?
-
-            // Regression test for F1/F2: MUST restore byte-for-byte using the vault key.
-            let recs = bt_quarantine.list_records("vault")
-            assert recs.len() == 1u64
-            let restored_path = bt_quarantine.restore_file("vault", recs[0u64].id, key, Option.Some("watch/restored.ps1"))?
-            assert std.sys.Fs.read_text(restored_path)? == original_payload
         }
     }
 }
 
 test "daemon single pass refuses quarantine with all-zero key" {
     provide { std.sys.Host } {
-        provide { std.sys.MemFs, std.sys.Random.Fixed } {
-            std.sys.Fs.make_dir_all("watch_z")?
-            let payload = "vssadmin delete shadows /all"
-            std.sys.write_text("watch_z/bad.ps1", payload)?
+        provide { bt_keys.Win32PathSys } {
+            provide { std.sys.MemFs, std.sys.Random.Fixed } {
+                std.sys.Fs.make_dir_all("watch_z")?
+                let payload = "vssadmin delete shadows /all"
+                std.sys.write_text("watch_z/bad.ps1", payload)?
 
-            let rep = run_single_pass(DaemonConfig {
-                watch_dir: "watch_z",
-                vault_dir: "vault_z",
-                quarantine_enabled: true,
-                vault_key: [0u8; 32],
-                sip_key: sip_key(),
-            })
-            assert rep.dir_accessible
-            assert rep.threats_found == 1u64
-            assert rep.quarantined == 0u64
-            assert std.sys.Fs.exists("watch_z/bad.ps1")?
-            assert std.sys.Fs.read_text("watch_z/bad.ps1")? == payload
+                let rep = run_single_pass(DaemonConfig {
+                    watch_dir: "watch_z",
+                    vault_dir: "vault_z",
+                    quarantine_enabled: true,
+                    vault_key: [0u8; 32],
+                    sip_key: sip_key(),
+                })
+                assert rep.dir_accessible
+                assert rep.threats_found == 1u64
+                assert rep.quarantined == 0u64
+                assert std.sys.Fs.exists("watch_z/bad.ps1")?
+                assert std.sys.Fs.read_text("watch_z/bad.ps1")? == payload
+            }
         }
     }
 }
 
 test "daemon single pass reports missing watch_dir honestly" {
     provide { std.sys.Host } {
-        provide { std.sys.MemFs, std.sys.Random.Fixed } {
-            let rep = run_single_pass(DaemonConfig {
-                watch_dir: "missing_dir",
-                vault_dir: "vault_m",
-                quarantine_enabled: false,
-                vault_key: [0u8; 32],
-                sip_key: sip_key(),
-            })
-            assert !rep.dir_accessible
+        provide { bt_keys.Win32PathSys } {
+            provide { std.sys.MemFs, std.sys.Random.Fixed } {
+                let rep = run_single_pass(DaemonConfig {
+                    watch_dir: "missing_dir",
+                    vault_dir: "vault_m",
+                    quarantine_enabled: false,
+                    vault_key: [0u8; 32],
+                    sip_key: sip_key(),
+                })
+                assert !rep.dir_accessible
+            }
+        }
+    }
+}
+
+test "daemon single pass reads vault once across 20 threats" {
+    provide { std.sys.Host } {
+        provide { bt_keys.Win32PathSys } {
+            provide { std.sys.MemFs } {
+                match std.sys.Env.var("SystemRoot") {
+                    Option.Some(sr) if !sr.is_empty() => {
+                        let _ok = try { std.sys.Fs.make_dir_all(sr)?; true } catch { std.sys.IoError { .. } => false }
+                    }
+                    _ => {}
+                }
+                match std.sys.Env.var("WINDIR") {
+                    Option.Some(wd) if !wd.is_empty() => {
+                        let _ok = try { std.sys.Fs.make_dir_all(wd)?; true } catch { std.sys.IoError { .. } => false }
+                    }
+                    _ => {}
+                }
+                std.sys.Fs.make_dir_all("watch_many")?
+                for i in 0u64..20u64 {
+                    std.sys.write_text("watch_many/t_${i}.ps1", "vssadmin delete shadows /all #${i}")?
+                }
+                let rep = run_single_pass(DaemonConfig {
+                    watch_dir: "watch_many",
+                    vault_dir: "vault_many",
+                    quarantine_enabled: true,
+                    vault_key: [0x55u8; 32],
+                    sip_key: sip_key(),
+                })
+                assert rep.dir_accessible
+                assert rep.threats_found == 20u64
+                assert rep.quarantined == 20u64
+                assert rep.vault_reads == 1u64
+            }
         }
     }
 }

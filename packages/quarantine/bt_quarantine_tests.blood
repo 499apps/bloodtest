@@ -153,10 +153,96 @@ test "crash at every quarantine stage leaves original intact or restorable copy"
             assert std.sys.Fs.exists("orig.ps1")?
             assert std.sys.Fs.read_text("orig.ps1")? == content
             if st >= 3u8 {
+                assert rec.status == VaultStatus.OriginalNotRemoved
+                let inv = inspect_vault("vault")
+                assert inv.records.len() == 1u64
+                assert inv.records[0u64].status == VaultStatus.OriginalNotRemoved
+                assert !inv.issues.is_empty()
+                assert inv.issues[0u64].kind == "original_not_removed"
                 let restored = restore_file("vault", rec.id, vault_key(), Option.Some("restored.ps1"))?
                 assert std.sys.Fs.read_text(restored)? == content
             }
         }
+    }
+}
+
+test "unremoved backup is deduplicated on re-scan and promoted on removal" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        let content = "DEDUP_BACKUP_PAYLOAD_98765"
+        std.sys.write_text("sticky.ps1", content)?
+
+        // Simulate two interrupted/failed removals before final delete.
+        let r1 = quarantine_file_stop_at("vault", "sticky.ps1", sample_det(), vault_key(), 4u8)?
+        assert r1.status == VaultStatus.OriginalNotRemoved
+        let r2 = quarantine_file_stop_at("vault", "sticky.ps1", sample_det(), vault_key(), 4u8)?
+        assert r2.id == r1.id
+        assert r2.status == VaultStatus.OriginalNotRemoved
+        let inv_mid = inspect_vault("vault")
+        assert inv_mid.records.len() == 1u64
+        assert inv_mid.issues.len() == 1u64
+        assert inv_mid.issues[0u64].kind == "original_not_removed"
+
+        // Full completion reuses the exact same record ID and promotes it to Quarantined.
+        let r3 = quarantine_file_stop_at("vault", "sticky.ps1", sample_det(), vault_key(), 0u8)?
+        assert r3.id == r1.id
+        assert r3.status == VaultStatus.Quarantined
+        assert !std.sys.Fs.exists("sticky.ps1")?
+        let inv_end = inspect_vault("vault")
+        assert inv_end.records.len() == 1u64
+        assert inv_end.records[0u64].status == VaultStatus.Quarantined
+        assert inv_end.issues.is_empty()
+    }
+}
+
+test "indexed quarantine reads vault once and refuses tampered unremoved backup" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        let idx = new_unremoved_index("vault")
+        for i in 0u64..30u64 {
+            let p = "threat_${i}.ps1"
+            std.sys.write_text(p, "PAYLOAD_${i}")?
+            let rec = quarantine_file_stop_at_indexed("vault", p, sample_det(), vault_key(), 0u8, mut idx)?
+            assert rec.status == VaultStatus.Quarantined
+        }
+        assert idx.vault_reads == 1u64
+        assert idx.entries.is_empty()
+
+        // Seed an unremoved backup in a fresh vault, tamper with its blob, and confirm lookup refuses it.
+        let idx2 = new_unremoved_index("vault2")
+        std.sys.write_text("tamper.ps1", "TAMPER_BACKUP_CONTENT")?
+        let seeded = quarantine_file_stop_at_indexed("vault2", "tamper.ps1", sample_det(), vault_key(), 4u8, mut idx2)?
+        assert idx2.entries.len() == 1u64
+        let bp = "vault2/blobs/${seeded.id}.btq"
+        let b = std.sys.Fs.read(bp)?
+        b[b.len() - 1u64] = b[b.len() - 1u64] ^ 0xffu8
+        std.sys.Fs.write(bp, b)?
+
+        let tampered_sha = bt_sigs.sha256_hex(std.bytes.of_str("TAMPER_BACKUP_CONTENT").view_of())
+        let reused = find_existing_unremoved_backup_in_index("vault2", seeded.original_path, tampered_sha, vault_key(), mut idx2)
+        assert reused is .None
+        assert idx2.vault_reads == 1u64
+    }
+}
+
+test "inspect_vault reports original_gone_backup_kept without claiming who removed it and keeps backup restorable" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        let payload = "GONE_ORIGINAL_KEEP_BACKUP"
+        std.sys.write_text("vanish.ps1", payload)?
+        let rec = quarantine_file_stop_at("vault", "vanish.ps1", sample_det(), vault_key(), 4u8)?
+        std.sys.Fs.remove("vanish.ps1")?
+
+        let inv = inspect_vault("vault")
+        assert inv.records.len() == 1u64
+        assert inv.records[0u64].original_presence == OriginalPresence.Gone
+        assert effective_status_name(inv.records[0u64]) == "original_gone_backup_kept"
+        assert effective_status_message(inv.records[0u64]) == "original no longer there, backup kept"
+        assert inv.issues.len() == 1u64
+        assert inv.issues[0u64].kind == "original_gone_backup_kept"
+        assert inv.issues[0u64].reason == "original no longer there, backup kept"
+        assert !inv.issues[0u64].reason.contains("BloodTest removed")
+        assert !inv.issues[0u64].reason.contains("BloodTest did not remove")
+
+        let restored = restore_file("vault", rec.id, vault_key(), Option.Some("vanish_restored.ps1"))?
+        assert std.sys.Fs.read_text(restored)? == payload
     }
 }
 

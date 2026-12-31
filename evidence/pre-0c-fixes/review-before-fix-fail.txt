@@ -1,0 +1,119 @@
+TAP version 13
+# Subtest: PR3 Review: no permission to delete reports permission_denied (not file_locked), honest original_not_removed status, and restorable backup (CLI + daemon)
+not ok 1 - PR3 Review: no permission to delete reports permission_denied (not file_locked), honest original_not_removed status, and restorable backup (CLI + daemon)
+  ---
+  duration_ms: 6608.6828
+  type: 'test'
+  location: 'E:\\_ai\\opensource_security\\tests\\gate0b-reliability.test.mjs:1786:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected permission_denied, got ["quarantine_failed:file_locked"]
+    + actual - expected
+    
+    + 'quarantine_failed:file_locked'
+    - 'quarantine_failed:permission_denied'
+                         ^
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'quarantine_failed:permission_denied'
+  actual: 'quarantine_failed:file_locked'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:1820:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.start (node:internal/test_runner/test:1003:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)
+  ...
+# Subtest: PR3 Review: two scans of an unremovable file reuse one backup and promote once permission is restored
+not ok 2 - PR3 Review: two scans of an unremovable file reuse one backup and promote once permission is restored
+  ---
+  duration_ms: 6001.8727
+  type: 'test'
+  location: 'E:\\_ai\\opensource_security\\tests\\gate0b-reliability.test.mjs:1892:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'quarantined'
+    - 'original_not_removed'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'original_not_removed'
+  actual: 'quarantined'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:1914:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+    Test.postRun (node:internal/test_runner/test:1235:19)
+    Test.run (node:internal/test_runner/test:1163:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3)
+  ...
+# Subtest: PR3 Review: file removed by another program before final step reports gone and keeps restorable backup (CLI + daemon)
+not ok 3 - PR3 Review: file removed by another program before final step reports gone and keeps restorable backup (CLI + daemon)
+  ---
+  duration_ms: 2641.8803
+  type: 'test'
+  location: 'E:\\_ai\\opensource_security\\tests\\gate0b-reliability.test.mjs:1957:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected file_missing, got ["quarantine_failed:io_error"]
+    + actual - expected
+    
+    + 'quarantine_failed:io_error'
+    - 'quarantine_failed:file_missing'
+                         ^
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'quarantine_failed:file_missing'
+  actual: 'quarantine_failed:io_error'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:1991:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1113:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+  ...
+# Subtest: PR3 Review: crash before removal (--stop-stage 3 and --stop-stage 4) records original_not_removed honestly
+not ok 4 - PR3 Review: crash before removal (--stop-stage 3 and --stop-stage 4) records original_not_removed honestly
+  ---
+  duration_ms: 1131.2512
+  type: 'test'
+  location: 'E:\\_ai\\opensource_security\\tests\\gate0b-reliability.test.mjs:2048:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    stop-stage 3 list must exit 3: {"vault":"C:\\Users\\a\\AppData\\Local\\Temp\\bt-pr3-crash-iFy8BA\\vault-stage-3","readable":true,"partial":false,"error":"","records":[{"id":"3009bdbe91c05406567136b85ee3e458","original_path":"C:\\Users\\a\\AppData\\Local\\Temp\\bt-pr3-crash-iFy8BA\\crash_stage_3.txt","threat":"Ransom.Behavior.ShadowCopyDelete","status":"quarantined","key_id":"e87c92663b8d650d","size":60}],"needs_attention":[]}
+    
+    
+    0 !== 3
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 3
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:2067:14)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+    Test.postRun (node:internal/test_runner/test:1235:19)
+    Test.run (node:internal/test_runner/test:1163:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 0
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 16498.3617

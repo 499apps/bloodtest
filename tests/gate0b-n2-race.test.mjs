@@ -154,7 +154,7 @@ test("N2: 8 concurrent processes never create two vault keys across 50 total rou
   }
 });
 
-test("CI config guard: Windows N2 shards total exactly 50 rounds and test harness is never packaged", () => {
+test("CI config guard: Windows N2 shards total exactly 50 rounds, use matrix.rounds, main has per-run concurrency, and test harness is never packaged", () => {
   const ciPath = path.join(ROOT, ".github", "workflows", "ci.yml");
   const ciSrc = fs.readFileSync(ciPath, "utf8");
 
@@ -163,6 +163,36 @@ test("CI config guard: Windows N2 shards total exactly 50 rounds and test harnes
   const roundsList = shardMatches.map((m) => Number(m[2]));
   const total = roundsList.reduce((acc, n) => acc + n, 0);
   assert.equal(total, 50, `Windows N2 shard rounds must total exactly 50, got ${roundsList.join("+")}=${total}`);
+
+  // Extract the windows-n2 job section and verify it actually passes matrix.rounds (never hardcoded).
+  const n2Start = ciSrc.indexOf("\n  windows-n2:");
+  assert.ok(n2Start !== -1, "Missing windows-n2 job in ci.yml");
+  const afterN2 = ciSrc.slice(n2Start + 1);
+  const nextJobMatch = afterN2.slice(1).match(/\n  [a-z][a-z0-9_-]*:/);
+  const n2Block = nextJobMatch ? afterN2.slice(0, nextJobMatch.index + 1) : afterN2;
+  assert.match(
+    n2Block,
+    /\$env:BLOODTEST_N2_ROUNDS\s*=\s*"\$\{\{\s*matrix\.rounds\s*\}\}"/,
+    "windows-n2 must wire BLOODTEST_N2_ROUNDS to ${{ matrix.rounds }}"
+  );
+  assert.equal(
+    /BLOODTEST_N2_ROUNDS\s*=\s*"?\d+"?/.test(n2Block),
+    false,
+    "windows-n2 must NOT hardcode BLOODTEST_N2_ROUNDS to a literal number"
+  );
+  assert.match(
+    n2Block,
+    /node\s+--test\s+tests\/gate0b-n2-race\.test\.mjs/,
+    "windows-n2 must execute tests/gate0b-n2-race.test.mjs"
+  );
+
+  // Verify concurrency gives main its own per-run group using github.run_id (never cancels waiting main runs).
+  const concMatch = ciSrc.match(/^concurrency:\s*\r?\n((?:[ \t]+.*\r?\n)+)/m);
+  assert.ok(concMatch, "Missing concurrency block in ci.yml");
+  const concBlock = concMatch[1];
+  assert.match(concBlock, /refs\/heads\/main/, "concurrency block must branch on refs/heads/main");
+  assert.match(concBlock, /github\.run_id/, "concurrency block must include github.run_id for per-run main groups");
+  assert.match(concBlock, /cancel-in-progress:\s*\$\{\{\s*github\.ref\s*!=\s*'refs\/heads\/main'\s*\}\}/, "main runs must never set cancel-in-progress: true");
 
   // Ensure bloodtest-test-harness is never uploaded as a CI/release artifact or referenced in installers.
   const wfDir = path.join(ROOT, ".github", "workflows");
@@ -198,5 +228,48 @@ test("CI config guard: Windows N2 shards total exactly 50 rounds and test harnes
       }
     };
     walk(instDir);
+  }
+});
+
+test("parallel Node test runner streams finished files immediately and kills timed-out suites with a clear error", () => {
+  const runner = path.join(ROOT, "scripts", "run-node-tests-parallel.mjs");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-runner-test-"));
+  try {
+    const fast = path.join(tmpDir, "fast.test.mjs");
+    const slow = path.join(tmpDir, "slow.test.mjs");
+    const hung = path.join(tmpDir, "hung.test.mjs");
+    fs.writeFileSync(fast, `import test from "node:test"; test("fast-marker", () => { console.log("FAST_DONE"); });\n`);
+    fs.writeFileSync(slow, `import test from "node:test"; test("slow-marker", async () => { await new Promise((r) => setTimeout(r, 700)); console.log("SLOW_DONE"); });\n`);
+    fs.writeFileSync(hung, `import test from "node:test"; test("hung-marker", async () => { console.log("HUNG_STARTED"); await new Promise((r) => setTimeout(r, 30000)); });\n`);
+
+    const baseEnv = { ...process.env };
+    delete baseEnv.NODE_TEST_CONTEXT;
+    const streamRes = spawnSync(process.execPath, [runner, fast, slow], {
+      cwd: ROOT,
+      env: { ...baseEnv, NODE_TEST_TIMEOUT_MS: "10000" },
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    assert.equal(streamRes.status, 0, streamRes.stdout + streamRes.stderr);
+    const fastIdx = streamRes.stdout.indexOf("fast.test.mjs (");
+    const slowIdx = streamRes.stdout.indexOf("slow.test.mjs (");
+    const summaryIdx = streamRes.stdout.indexOf("=== Parallel Node Test Summary ===");
+    assert.ok(fastIdx !== -1 && slowIdx !== -1 && summaryIdx !== -1, streamRes.stdout);
+    assert.ok(fastIdx < slowIdx && slowIdx < summaryIdx, `Expected fast file streamed before slow and before summary: ${streamRes.stdout}`);
+
+    const t0 = Date.now();
+    const toRes = spawnSync(process.execPath, [runner, hung], {
+      cwd: ROOT,
+      env: { ...baseEnv, NODE_TEST_TIMEOUT_MS: "1500" },
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    const elapsed = Date.now() - t0;
+    assert.notEqual(toRes.status, 0, "Timed-out test suite must fail runner");
+    assert.match(toRes.stdout, /TIMED OUT/, `Expected TIMED OUT error message: ${toRes.stdout}`);
+    assert.match(toRes.stdout, /TIMEOUT/, `Expected TIMEOUT label in summary: ${toRes.stdout}`);
+    assert.ok(elapsed < 10000, `Timed-out suite must be killed promptly, took ${elapsed}ms`);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

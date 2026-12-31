@@ -1,0 +1,107 @@
+TAP version 13
+# Subtest: PR3 R2 Point 1: CLI and daemon read vault at most once per scan across many threats and still reuse verified unremoved backups
+not ok 1 - PR3 R2 Point 1: CLI and daemon read vault at most once per scan across many threats and still reuse verified unremoved backups
+  ---
+  duration_ms: 2290.6129
+  type: 'test'
+  location: 'E:\\_ai\\opensource_security\\tests\\gate0b-reliability.test.mjs:2140:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    CLI must read vault exactly once per scan, got undefined: {"scanned":26,"skipped":0,"threats":26,"complete":true,"skipped_items":[],"quarantined":["quarantined:b21748f33517675c7bc051f738e4c3c8","quarantined:3651183573add35622c489d5ded3d9d0","quarantined:6fe1907529566c6d70a559c4e6442302","quarantined:d696dbcab4d5d1629baa10d9b83ea7c7","quarantined:31bfe80cefb23a80bff21157492e73e2","quarantined:879cc5e65225216f33f84be3e9f5e6bc","quarantined:12dc2a93d8a0e4fd
+    
+    undefined !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  operator: 'strictEqual'
+  stack: |-
+    runSide (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:2177:16)
+    TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:2204:5)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.start (node:internal/test_runner/test:1003:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17)
+  ...
+# Subtest: PR3 R2 Point 2: post-removal mark_record_quarantined failure says BloodTest removed the file, backup is safe, and record could not be updated (CLI + daemon)
+not ok 2 - PR3 R2 Point 2: post-removal mark_record_quarantined failure says BloodTest removed the file, backup is safe, and record could not be updated (CLI + daemon)
+  ---
+  duration_ms: 2664.1062
+  type: 'test'
+  location: 'E:\\_ai\\opensource_security\\tests\\gate0b-reliability.test.mjs:2211:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + undefined
+    - true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:2252:12)
+    async Test.run (node:internal/test_runner/test:1113:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+  ...
+# Subtest: PR3 R2 Point 3: quarantine list checks original path only for original_not_removed records (gone -> original no longer there, backup kept; unreadable -> could not tell; never deletes backup)
+not ok 3 - PR3 R2 Point 3: quarantine list checks original path only for original_not_removed records (gone -> original no longer there, backup kept; unreadable -> could not tell; never deletes backup)
+  ---
+  duration_ms: 1156.9123
+  type: 'test'
+  location: 'E:\\_ai\\opensource_security\\tests\\gate0b-reliability.test.mjs:2315:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'original_not_removed'
+    - 'original_gone_backup_kept'
+                ^
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'original_gone_backup_kept'
+  actual: 'original_not_removed'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:2334:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1106:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+    Test.postRun (node:internal/test_runner/test:1235:19)
+    Test.run (node:internal/test_runner/test:1163:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+  ...
+# Subtest: PR3 R2 Point 4: Windows FileShare.None lock after backup retries and reports file_locked (not permission_denied)
+not ok 4 - PR3 R2 Point 4: Windows FileShare.None lock after backup retries and reports file_locked (not permission_denied)
+  ---
+  duration_ms: 2487.6482
+  type: 'test'
+  location: 'E:\\_ai\\opensource_security\\tests\\gate0b-reliability.test.mjs:2400:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Brief FileShare.None must retry and succeed: {"scanned":1,"skipped":0,"threats":1,"complete":true,"skipped_items":[],"quarantined":["quarantine_failed:permission_denied"],"quarantine_notices":[{"path":"C:\\Users\\a\\AppData\\Local\\Temp\\bt-pr3-r2-p4-ua1gHz\\brief_none.txt","status":"failed","reason":"permission_denied","file_still_present":true,"file_presence":"present","message":"Not quarantined: 'C:\\Users\\a\\AppData\\Local\\Temp\\bt-pr3-r2-p4-ua1gHz\\brief_none.txt' is still on your PC. Why: BloodTest does not have permission to remove this file. Next: Check the file's permissions, make sure no policy blocks deletion, and re-run the scan from an account with access to that folder."}],"results":[{"target":"C:\\Users\\a\\AppData\\Local\\Temp\\bt-pr3-r2-p4-ua1gHz\\brief_none.txt","verdict":"malicious","score":90,"detections":[{"rule_id":"HEUR-RANSOM-VSS","name":"Ransom.Behavior.ShadowCopyDelete","category":"ransomware","severity":"critical","score":90,"reason":"script attempts to delete Windows volume shadow copies"}]}]}
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:2460:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    async Test.run (node:internal/test_runner/test:1113:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:788:7)
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 0
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8719.3551

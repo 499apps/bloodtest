@@ -61,47 +61,151 @@ test "migrate_legacy_key_with_mode rejects malformed plain-text key" {
 
 test "N5 guard blocks OS paths and signed Microsoft binary copies" {
     provide { std.sys.Host } {
-        assert is_protected_windows_or_os_path("c:\\WiNdOwS\\explorer.exe")
-        assert is_protected_windows_or_os_path("C:\\Windows\\System32\\cmd.exe")
-        assert is_protected_windows_or_os_path("/usr/bin/ls")
-        assert is_protected_windows_or_os_path("/System/Library/CoreServices/Finder.app")
+        provide { Win32PathSys } {
+            assert is_protected_windows_or_os_path("c:\\WiNdOwS\\explorer.exe")
+            assert is_protected_windows_or_os_path("C:\\Windows\\System32\\cmd.exe")
+            assert is_protected_windows_or_os_path("/usr/bin/ls")
+            assert is_protected_windows_or_os_path("/System/Library/CoreServices/Finder.app")
 
-        if is_windows() {
-            let sys_root = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
-            let src = std.path.join(sys_root, "notepad.exe")
-            let has_src = try { std.sys.Fs.exists(src)? } catch { std.sys.IoError { .. } => false }
-            if has_src {
-                let tmp_base = std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMP") ?? "."
-                let copy_path = std.path.join(tmp_base, "bt_n5_copy_notepad.exe")
-                let vault_dir = std.path.join(tmp_base, "bt_n5_vault")
-                let raw = std.sys.Fs.read(src)?
-                std.sys.Fs.write(copy_path, raw)?
-                let raw_again = std.sys.Fs.read(copy_path)?
+            if is_windows() {
+                let sys_root = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
+                let src = std.path.join(sys_root, "notepad.exe")
+                let has_src = try { std.sys.Fs.exists(src)? } catch { std.sys.IoError { .. } => false }
+                if has_src {
+                    let tmp_base = std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMP") ?? "."
+                    let copy_path = std.path.join(tmp_base, "bt_n5_copy_notepad.exe")
+                    let vault_dir = std.path.join(tmp_base, "bt_n5_vault")
+                    let raw = std.sys.Fs.read(src)?
+                    std.sys.Fs.write(copy_path, raw)?
+                    let raw_again = std.sys.Fs.read(copy_path)?
 
-                let check = check_may_quarantine(copy_path, raw_again.view_of())
-                let det = bt_core.Detection {
-                    rule_id: "TEST-N5",
-                    name: "synthetic-n5-ms-copy",
-                    category: bt_core.ThreatCategory.Malware,
-                    severity: bt_core.Severity.High,
-                    score: 80u32,
-                    reason: "unit test on temp copy of signed binary",
+                    let check = check_may_quarantine(copy_path, raw_again.view_of())
+                    let det = bt_core.Detection {
+                        rule_id: "TEST-N5",
+                        name: "synthetic-n5-ms-copy",
+                        category: bt_core.ThreatCategory.Malware,
+                        severity: bt_core.Severity.High,
+                        score: 80u32,
+                        reason: "unit test on temp copy of signed binary",
+                    }
+                    let outcome = safe_quarantine_file_stop_at(vault_dir, copy_path, raw_again.view_of(), det, [0x42u8; 32], 0u8)
+                    let still_there = std.sys.Fs.exists(copy_path)?
+
+                    let _rm1 = try { std.sys.Fs.remove(copy_path)?; true } catch { std.sys.IoError { .. } => false }
+                    let _rm2 = try { std.sys.Fs.remove_tree(vault_dir)?; true } catch { std.sys.IoError { .. } => false }
+
+                    assert check.verdict == GuardVerdict.Protected
+                    assert check.reason == "signed_microsoft_binary"
+                    let was_refused = match outcome {
+                        SafeQuarantineOutcome.Refused { verdict: GuardVerdict.Protected, reason } => reason == "signed_microsoft_binary",
+                        _ => false,
+                    }
+                    assert was_refused
+                    assert still_there
                 }
-                let outcome = safe_quarantine_file_stop_at(vault_dir, copy_path, raw_again.view_of(), det, [0x42u8; 32], 0u8)
-                let still_there = std.sys.Fs.exists(copy_path)?
-
-                let _rm1 = try { std.sys.Fs.remove(copy_path)?; true } catch { std.sys.IoError { .. } => false }
-                let _rm2 = try { std.sys.Fs.remove_tree(vault_dir)?; true } catch { std.sys.IoError { .. } => false }
-
-                assert check.verdict == GuardVerdict.Protected
-                assert check.reason == "signed_microsoft_binary"
-                let was_refused = match outcome {
-                    SafeQuarantineOutcome.Refused { verdict: GuardVerdict.Protected, reason } => reason == "signed_microsoft_binary",
-                    _ => false,
-                }
-                assert was_refused
-                assert still_there
             }
+        }
+    }
+}
+
+test "resolve_canonical_path fails closed on missing 8.3 path and expands Windows long path via Win32PathSys" {
+    provide { std.sys.Host } {
+        provide { Win32PathSys } {
+            if is_windows() {
+                let missing = resolve_canonical_path("C:\\this_path_does_not_exist_bt~1")
+                assert missing == Option.None
+                let tmp_base = std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMP") ?? ""
+                if !tmp_base.is_empty() {
+                    let resolved = resolve_canonical_path(tmp_base)
+                    assert resolved is .Some(_)
+                    match resolved {
+                        Option.Some(s) => assert !s.contains("~"),
+                        Option.None => assert false,
+                    }
+                }
+            }
+            let rmsg = explain_quarantine_refusal("C:\\demo\\a.txt", GuardVerdict.CouldNotTell, "path_resolve_failed", FilePresence.Present)
+            assert rmsg.contains("still on your PC")
+            assert rmsg.contains("Next:")
+            let rmsg_gone = explain_quarantine_refusal("C:\\demo\\a.txt", GuardVerdict.CouldNotTell, "path_resolve_failed", FilePresence.Gone)
+            assert rmsg_gone.contains("no longer there")
+            assert rmsg_gone.contains("BloodTest did not remove it")
+            let rmsg_unk = explain_quarantine_refusal("C:\\demo\\a.txt", GuardVerdict.CouldNotTell, "path_resolve_failed", FilePresence.Unknown)
+            assert rmsg_unk.contains("could not tell")
+
+            let fmsg_lock = explain_quarantine_failure("C:\\demo\\b.txt", "file_locked", FilePresence.Present)
+            assert fmsg_lock.contains("still on your PC")
+            assert fmsg_lock.contains("locked")
+            assert fmsg_lock.contains("Next:")
+            let fmsg_perm = explain_quarantine_failure("C:\\demo\\b.txt", "permission_denied", FilePresence.Present)
+            assert fmsg_perm.contains("still on your PC")
+            assert fmsg_perm.contains("does not have permission")
+            assert !fmsg_perm.contains("locked")
+            assert fmsg_perm.contains("Next:")
+            let fmsg_unk = explain_quarantine_failure("C:\\demo\\b.txt", "remove_error_unknown", FilePresence.Unknown)
+            assert fmsg_unk.contains("could not tell")
+            assert fmsg_unk.contains("Next:")
+            let fmsg_miss = explain_quarantine_failure("C:\\demo\\b.txt", "file_missing", FilePresence.Gone)
+            assert fmsg_miss.contains("no longer there")
+            assert fmsg_miss.contains("BloodTest did not remove it")
+            let pm_gone = explain_post_removal_meta_failure("C:\\demo\\c.txt", "abc123", "meta_update_failed", FilePresence.Gone)
+            assert pm_gone.contains("BloodTest removed")
+            assert pm_gone.contains("safe")
+            assert pm_gone.contains("vault record could not be updated")
+            assert !pm_gone.contains("BloodTest did not remove it")
+            let pm_pres = explain_post_removal_meta_failure("C:\\demo\\c.txt", "abc123", "meta_update_failed", FilePresence.Present)
+            assert pm_pres.contains("BloodTest removed")
+            assert pm_pres.contains("currently visible")
+            assert !pm_pres.contains("BloodTest did not remove it")
+            let pm_unk = explain_post_removal_meta_failure("C:\\demo\\c.txt", "abc123", "meta_update_failed", FilePresence.Unknown)
+            assert pm_unk.contains("BloodTest removed")
+            assert pm_unk.contains("could not re-check")
+            assert !pm_unk.contains("BloodTest did not remove it")
+            let fm_meta = explain_quarantine_failure("C:\\demo\\c.txt", "meta_update_failed", FilePresence.Gone)
+            assert fm_meta.contains("BloodTest removed")
+            assert !fm_meta.contains("BloodTest did not remove it")
+            assert file_presence_json_bool(FilePresence.Present) == "true"
+            assert file_presence_json_bool(FilePresence.Gone) == "false"
+            assert file_presence_json_bool(FilePresence.Unknown) == "null"
+        }
+    }
+}
+
+test "indexed quarantine with real Random creates 30 distinct records, reads vault once, and refuses tampered reuse" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs } {
+            let det = bt_core.Detection {
+                rule_id: "TEST-IDX",
+                name: "synthetic-idx-test",
+                category: bt_core.ThreatCategory.Ransomware,
+                severity: bt_core.Severity.Critical,
+                score: 90u32,
+                reason: "unit test",
+            }
+            let key = [0x61u8; 32]
+            let idx = bt_quarantine.new_unremoved_index("vault_idx")
+            for i in 0u64..30u64 {
+                let p = "t_${i}.ps1"
+                std.sys.write_text(p, "PAYLOAD_${i}")?
+                let rec = bt_quarantine.quarantine_file_stop_at_indexed("vault_idx", p, det, key, 0u8, mut idx)?
+                assert rec.status == bt_quarantine.VaultStatus.Quarantined
+            }
+            assert idx.vault_reads == 1u64
+            assert idx.entries.is_empty()
+            let inv = bt_quarantine.inspect_vault("vault_idx")
+            assert inv.records.len() == 30u64
+            assert inv.issues.is_empty()
+
+            std.sys.write_text("tamper.ps1", "TAMPER_BACKUP_CONTENT")?
+            let seeded = bt_quarantine.quarantine_file_stop_at_indexed("vault_idx", "tamper.ps1", det, key, 4u8, mut idx)?
+            let bp = "vault_idx/blobs/${seeded.id}.btq"
+            let b = std.sys.Fs.read(bp)?
+            b[b.len() - 1u64] = b[b.len() - 1u64] ^ 0xffu8
+            std.sys.Fs.write(bp, b)?
+
+            let fresh = bt_quarantine.quarantine_file_stop_at_indexed("vault_idx", "tamper.ps1", det, key, 4u8, mut idx)?
+            assert fresh.id != seeded.id
+            assert idx.vault_reads == 1u64
         }
     }
 }

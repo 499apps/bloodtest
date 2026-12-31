@@ -16,7 +16,7 @@ priv fn build_quarantine_json(vault_dir: str) -> str needs { std.sys.Fs } {
     for i in 0u64..inv.records.len() {
         if i > 0u64 { out.push_str(",") }
         let r = inv.records[i]
-        out.push_str("{\"id\":\"${json_escape(r.id)}\",\"original_path\":\"${json_escape(r.original_path)}\",\"sha256\":\"${json_escape(r.sha256)}\",\"rule_id\":\"${json_escape(r.rule_id)}\",\"threat\":\"${json_escape(r.threat_name)}\",\"category\":\"${json_escape(r.category)}\",\"severity\":\"${json_escape(r.severity)}\",\"status\":\"${bt_quarantine.status_name(r.status)}\",\"key_id\":\"${json_escape(r.key_id)}\",\"size\":${r.size}}")
+        out.push_str("{\"id\":\"${json_escape(r.id)}\",\"original_path\":\"${json_escape(r.original_path)}\",\"sha256\":\"${json_escape(r.sha256)}\",\"rule_id\":\"${json_escape(r.rule_id)}\",\"threat\":\"${json_escape(r.threat_name)}\",\"category\":\"${json_escape(r.category)}\",\"severity\":\"${json_escape(r.severity)}\",\"status\":\"${bt_quarantine.effective_status_name(r)}\",\"original_presence\":\"${bt_quarantine.original_presence_name(r.original_presence)}\",\"status_message\":\"${json_escape(bt_quarantine.effective_status_message(r))}\",\"key_id\":\"${json_escape(r.key_id)}\",\"size\":${r.size}}")
     }
     out.push_str("],\"needs_attention\":[")
     for i in 0u64..inv.issues.len() {
@@ -45,7 +45,7 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
             for i in 0u64..inv.records.len() {
                 if i > 0u64 { out.push_str(",") }
                 let r = inv.records[i]
-                out.push_str("{\"id\":\"${json_escape(r.id)}\",\"original_path\":\"${json_escape(r.original_path)}\",\"threat\":\"${json_escape(r.threat_name)}\",\"status\":\"${bt_quarantine.status_name(r.status)}\",\"key_id\":\"${json_escape(r.key_id)}\",\"size\":${r.size}}")
+                out.push_str("{\"id\":\"${json_escape(r.id)}\",\"original_path\":\"${json_escape(r.original_path)}\",\"threat\":\"${json_escape(r.threat_name)}\",\"status\":\"${bt_quarantine.effective_status_name(r)}\",\"original_presence\":\"${bt_quarantine.original_presence_name(r.original_presence)}\",\"status_message\":\"${json_escape(bt_quarantine.effective_status_message(r))}\",\"key_id\":\"${json_escape(r.key_id)}\",\"size\":${r.size}}")
             }
             out.push_str("],\"needs_attention\":[")
             for i in 0u64..inv.issues.len() {
@@ -64,12 +64,27 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
                 out.push_str("Quarantine Vault (${vault_dir}): ${inv.records.len()} record(s), ${inv.issues.len()} need(s) attention\n")
             }
             for r in inv.records {
+                let rec_label = if r.status == bt_quarantine.VaultStatus.OriginalNotRemoved && r.original_presence != bt_quarantine.OriginalPresence.Present {
+                    bt_quarantine.effective_status_message(r)
+                } else {
+                    bt_quarantine.status_name(r.status)
+                }
                 out.push_str("  - [")
-                out.push_str(bt_quarantine.status_name(r.status))
+                out.push_str(rec_label)
                 out.push_str("] ${r.id}  ${r.threat_name}  (${r.original_path}, ${r.size} bytes)\n")
             }
             for iss in inv.issues {
-                let iss_label = if iss.kind == "unreadable_record" { "could not read" } else { iss.kind }
+                let iss_label = if iss.kind == "unreadable_record" {
+                    "could not read"
+                } else if iss.kind == "original_not_removed" {
+                    "original not removed"
+                } else if iss.kind == "original_gone_backup_kept" {
+                    "original no longer there, backup kept"
+                } else if iss.kind == "original_presence_unknown" {
+                    "original presence unknown"
+                } else {
+                    iss.kind
+                }
                 out.push_str("  - [needs attention: ${iss_label}] ${iss.id}  (${iss.path}: ${iss.reason})\n")
             }
         }
@@ -118,7 +133,7 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
             let restored_count: u64 = 0u64
             let failed_count: u64 = 0u64
             for r in inv.records {
-                if r.status != bt_quarantine.VaultStatus.Quarantined {
+                if r.status != bt_quarantine.VaultStatus.Quarantined && r.status != bt_quarantine.VaultStatus.OriginalNotRemoved {
                     continue
                 }
                 let dest = std.path.join(to_dir, "${r.id}.restored")

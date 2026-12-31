@@ -13,7 +13,7 @@ Package {
         Dep { name: "bt_exploit" }
         Dep { name: "bt_bruteforce" }
         Dep { name: "bt_policy" }
-        Dep { name: "bt_keys", caps: [.Fs, .Env, .Random, .Process, .Clock] }
+        Dep { name: "bt_keys", caps: [.Fs, .Env, .Random, .Process, .Clock], allow_ffi: true }
         Dep { name: "bt_quarantine" }
         Dep { name: "bt_ipc" }
     ]

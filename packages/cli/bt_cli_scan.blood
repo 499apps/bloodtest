@@ -137,13 +137,24 @@ pub struct ScanOptions {
     pub vault_key: [u8; 32],
 }
 
+priv struct QuarantineNotice {
+    pub path: str,
+    pub status: str,
+    pub reason: str,
+    pub presence: bt_keys.FilePresence,
+    pub removed_by_bloodtest: bool,
+    pub message: str,
+}
+
 priv fn format_scan_output(
     as_json: bool,
     scanned_count: u64,
     threats: u64,
     skipped_items: [SkippedItem],
     q_notes: [str],
+    q_notices: [QuarantineNotice],
     results: [bt_core.ScanResult],
+    vault_reads: u64,
 ) -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
     let complete = skipped_items.is_empty()
@@ -154,6 +165,8 @@ priv fn format_scan_output(
         out.push_u64(skipped_items.len())
         out.push_str(",\"threats\":")
         out.push_u64(threats)
+        out.push_str(",\"vault_reads\":")
+        out.push_u64(vault_reads)
         out.push_str(",\"complete\":")
         out.push_str(if complete { "true" } else { "false" })
         out.push_str(",\"skipped_items\":[")
@@ -171,6 +184,25 @@ priv fn format_scan_output(
             out.push_str("\"")
             out.push_str(json_escape(q_notes[i]))
             out.push_str("\"")
+        }
+        out.push_str("],\"quarantine_notices\":[")
+        for i in 0u64..q_notices.len() {
+            if i > 0u64 { out.push_str(",") }
+            out.push_str("{\"path\":\"")
+            out.push_str(json_escape(q_notices[i].path))
+            out.push_str("\",\"status\":\"")
+            out.push_str(json_escape(q_notices[i].status))
+            out.push_str("\",\"reason\":\"")
+            out.push_str(json_escape(q_notices[i].reason))
+            out.push_str("\",\"file_still_present\":")
+            out.push_str(bt_keys.file_presence_json_bool(q_notices[i].presence))
+            out.push_str(",\"file_presence\":\"")
+            out.push_str(bt_keys.file_presence_name(q_notices[i].presence))
+            out.push_str("\",\"removed_by_bloodtest\":")
+            out.push_str(if q_notices[i].removed_by_bloodtest { "true" } else { "false" })
+            out.push_str(",\"message\":\"")
+            out.push_str(json_escape(q_notices[i].message))
+            out.push_str("\"}")
         }
         out.push_str("],\"results\":[")
         for i in 0u64..results.len() {
@@ -190,8 +222,15 @@ priv fn format_scan_output(
             out.push_str("\n")
         }
         for note in q_notes {
+            if !note.starts_with("refused:") && !note.starts_with("quarantine_failed:") {
+                out.push_str("  Vault: ")
+                out.push_str(note)
+                out.push_str("\n")
+            }
+        }
+        for notice in q_notices {
             out.push_str("  Vault: ")
-            out.push_str(note)
+            out.push_str(notice.message)
             out.push_str("\n")
         }
         out.push_str("Summary: scanned=")
@@ -241,6 +280,7 @@ pub fn run_scan_path_with_db(
     let allow = Vec.new<bt_core.AllowRule>()
     let results = Vec.new<bt_core.ScanResult>()
     let q_notes = Vec.new<str>()
+    let q_notices = Vec.new<QuarantineNotice>()
     let scanned_count: u64 = 0u64
     let threats: u64 = 0u64
 
@@ -265,13 +305,13 @@ pub fn run_scan_path_with_db(
         }
     }
 
-    let text = format_scan_output(opts.as_json, scanned_count, threats, skipped.view_of(), q_notes.view_of(), results.view_of())
+    let text = format_scan_output(opts.as_json, scanned_count, threats, skipped.view_of(), q_notes.view_of(), q_notices.view_of(), results.view_of(), 0u64)
     (scan_exit_code(threats, skipped.len()), text)
 }
 
 /// CLI handler for `bloodtest scan`, routing EVERY quarantine action through the single shared
 /// guard `bt_keys.safe_quarantine_file_stop_at` (N5) and reporting skipped items honestly (N4).
-priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock, std.sys.Stdio, bt_keys.Win32PathSys } {
     if args.len() < 2u64 {
         let _ok = write_out_quiet("error: scan requires a <path> argument\n")
         return 2u8
@@ -325,6 +365,7 @@ priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
     let allow = Vec.new<bt_core.AllowRule>()
     let results = Vec.new<bt_core.ScanResult>()
     let q_notes = Vec.new<str>()
+    let q_notices = Vec.new<QuarantineNotice>()
     let scanned_count: u64 = 0u64
     let threats: u64 = 0u64
     let vault_key_opt: Option<[u8; 32]> = Option.None
@@ -350,7 +391,16 @@ priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
                         // Pre-check guard once with per-scan cache before creating vault key.
                         let guard = bt_keys.check_may_quarantine_cached(file, bytes.view_of(), mut guard_cache)
                         if guard.verdict != bt_keys.GuardVerdict.SafeToQuarantine {
+                            let presence = bt_keys.check_file_presence(file)
                             q_notes.push("refused:${bt_keys.guard_verdict_name(guard.verdict)}:${guard.reason}")
+                            q_notices.push(QuarantineNotice {
+                                path: file.clone(),
+                                status: "refused",
+                                reason: guard.reason.clone(),
+                                presence,
+                                removed_by_bloodtest: false,
+                                message: bt_keys.explain_quarantine_refusal(file, guard.verdict, guard.reason, presence),
+                            })
                         } else {
                             let vk = match vault_key_opt {
                                 Option.Some(existing) => existing,
@@ -367,7 +417,7 @@ priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
                                     loaded
                                 }
                             }
-                            match bt_keys.safe_quarantine_file_with_guard(vault_dir, guard, res.detections[0u64], vk, stop_stage) {
+                            match bt_keys.safe_quarantine_file_with_guard(vault_dir, guard, res.detections[0u64], vk, stop_stage, mut guard_cache) {
                                 bt_keys.SafeQuarantineOutcome.Quarantined(rec) => {
                                     if stop_stage == 0u8 {
                                         q_notes.push("quarantined:${rec.id}")
@@ -375,11 +425,41 @@ priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
                                         q_notes.push("stopped_stage_${stop_stage}:${rec.id}")
                                     }
                                 }
+                                bt_keys.SafeQuarantineOutcome.RemovedMetaUpdateFailed { record, reason } => {
+                                    let presence = bt_keys.check_file_presence(file)
+                                    q_notes.push("quarantine_failed:${reason}")
+                                    q_notices.push(QuarantineNotice {
+                                        path: file.clone(),
+                                        status: "removed_meta_update_failed",
+                                        reason: reason.clone(),
+                                        presence,
+                                        removed_by_bloodtest: true,
+                                        message: bt_keys.explain_post_removal_meta_failure(file, record.id, reason, presence),
+                                    })
+                                }
                                 bt_keys.SafeQuarantineOutcome.Refused { verdict, reason } => {
+                                    let presence = bt_keys.check_file_presence(file)
                                     q_notes.push("refused:${bt_keys.guard_verdict_name(verdict)}:${reason}")
+                                    q_notices.push(QuarantineNotice {
+                                        path: file.clone(),
+                                        status: "refused",
+                                        reason: reason.clone(),
+                                        presence,
+                                        removed_by_bloodtest: false,
+                                        message: bt_keys.explain_quarantine_refusal(file, verdict, reason, presence),
+                                    })
                                 }
                                 bt_keys.SafeQuarantineOutcome.Failed(err_name) => {
+                                    let presence = bt_keys.check_file_presence(file)
                                     q_notes.push("quarantine_failed:${err_name}")
+                                    q_notices.push(QuarantineNotice {
+                                        path: file.clone(),
+                                        status: "failed",
+                                        reason: err_name.clone(),
+                                        presence,
+                                        removed_by_bloodtest: false,
+                                        message: bt_keys.explain_quarantine_failure(file, err_name, presence),
+                                    })
                                 }
                             }
                         }
@@ -393,7 +473,7 @@ priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
         }
     }
 
-    let text = format_scan_output(as_json, scanned_count, threats, skipped.view_of(), q_notes.view_of(), results.view_of())
+    let text = format_scan_output(as_json, scanned_count, threats, skipped.view_of(), q_notes.view_of(), q_notices.view_of(), results.view_of(), bt_keys.guard_cache_vault_reads(guard_cache))
     if !write_out_quiet(text) { return 2u8 }
     scan_exit_code(threats, skipped.len())
 }
