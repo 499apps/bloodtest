@@ -173,16 +173,34 @@ pub fn is_protected_windows_or_os_path(resolved_path: str) -> bool needs { std.s
     false
 }
 
+priv fn is_under_resolved_env_root(norm: str, var_name: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    match std.sys.Env.var(var_name) {
+        Option.Some(val) if !val.is_empty() => {
+            let resolved_root = try {
+                strip_windows_device_prefix(std.sys.Fs.resolve(val)?)
+            } catch {
+                std.sys.IoError { .. } => { return false }
+            }
+            let rn = norm_slash_lower(resolved_root)
+            norm == rn || norm.starts_with("${rn}/")
+        }
+        _ => false,
+    }
+}
+
 /// Checks Windows Authenticode signature fail-closed:
 /// returns `Protected` if valid Microsoft signature, `SafeToQuarantine` if cleanly verified non-MS/unsigned,
 /// and `CouldNotTell` on ANY spawn failure, timeout, non-zero exit, or missing sentinel.
 priv fn check_ms_signature(resolved_path: str, data: [u8]) -> GuardVerdict needs { std.sys.Env, std.sys.Process } {
-    if !is_windows() || !may_carry_authenticode(resolved_path, data) {
+    if !may_carry_authenticode(resolved_path, data) {
         return GuardVerdict.SafeToQuarantine
     }
     match std.sys.Env.var("BLOODTEST_TEST_SIG_TIMEOUT") {
         Option.Some(v) if v == "1" => { return GuardVerdict.CouldNotTell }
         _ => {}
+    }
+    if !is_windows() {
+        return GuardVerdict.SafeToQuarantine
     }
     let ps = "$$env:PSModulePath=Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\\v1.0\\Modules'; $$p=[Console]::In.ReadToEnd().Trim(); if([string]::IsNullOrEmpty($$p)){exit 2}; try { Import-Module (Join-Path $$env:PSModulePath 'Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1') -ErrorAction Stop | Out-Null; $$s=Get-AuthenticodeSignature -LiteralPath $$p -ErrorAction Stop; if($$s.Status -eq 'Valid' -and $$s.SignerCertificate -and $$s.SignerCertificate.Subject -like '*CN=Microsoft*'){ [Console]::Out.Write('BT_MS_SIGNED') } else { [Console]::Out.Write('BT_NOT_MS_SIGNED') } } catch { exit 3 }"
     let base = std.sys.command("powershell.exe")
@@ -262,7 +280,10 @@ pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { st
             resolved_path: file_path.clone(),
         }
     }
-    if is_protected_windows_or_os_path(resolved) {
+    let res_norm = norm_slash_lower(resolved)
+    if is_protected_windows_or_os_path(resolved)
+        || is_under_resolved_env_root(res_norm, "SystemRoot")
+        || is_under_resolved_env_root(res_norm, "WINDIR") {
         return GuardCheck {
             verdict: GuardVerdict.Protected,
             reason: "protected_system_file",

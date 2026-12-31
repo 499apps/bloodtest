@@ -591,7 +591,7 @@ test("N5: single shared quarantine guard blocks OS paths, relative/case/8.3/syml
     fs.writeFileSync(fakeFile, trigPayload);
     // Keep real SystemRoot so Windows PowerShell/.NET assemblies still load cleanly;
     // set WINDIR to designate fakeWinDir as the protected Windows folder.
-    const fakeEnv = { ...process.env, WINDIR: fakeWinDir };
+    const fakeEnv = { ...process.env, WINDIR: fs.realpathSync(fakeWinDir) };
 
     // 1. Relative path into FakeWindowsLongName -> CLI and daemon refuse, file preserved.
     const cliRel = spawnSync(cli, ["scan", "./FakeWindowsLongName/trigger.ps1", "--quarantine", "--yes", "--vault", vault, "--json"], {
