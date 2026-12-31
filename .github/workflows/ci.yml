@@ -343,7 +343,7 @@ jobs:
           $f = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
           Step-Time "build bt_cli.main" { blood build bt_cli.main -o $c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           Step-Time "build bt_daemon.main" { blood build bt_daemon.main -o $d; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
-          Step_Time "build bt_feedbuild.main" { blood build bt_feedbuild.main -o $f; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "build bt_feedbuild.main" { blood build bt_feedbuild.main -o $f; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           Copy-Item -Force $c target\bloodtest.exe
           Copy-Item -Force $d target\bloodtest-daemon.exe
           Copy-Item -Force $f target\bloodtest-feedbuild.exe
@@ -473,9 +473,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, rounds: 20, extra: "UI/UX" }
-          - { shard: 2, rounds: 20, extra: "R1 Safety" }
-          - { shard: 3, rounds: 10, extra: "Blood Tests" }
+          - { shard: 1, rounds: 22, extra: "UI/UX" }
+          - { shard: 2, rounds: 15, extra: "R1 Safety" }
+          - { shard: 3, rounds: 13, extra: "Blood Tests" }
     steps:
       - name: Checkout (LF endings, no symlinks)
         uses: actions/checkout@v4

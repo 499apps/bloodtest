@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -421,13 +421,8 @@ test("UI/UX & WCAG AA audit on live bloodtest ui --demo dashboard", async () => 
       `Failed network requests:\n${JSON.stringify(browser.failedRequests, null, 2)}\n${browser.formatDiagnostics()}`
     );
   } finally {
-    const _tClean = Date.now();
-    process.stderr.write(`[ui-ux-diag] t1 finally start pid=${process.pid}\n`);
     if (browser) await browser.close();
-    process.stderr.write(`[ui-ux-diag] t1 browser.close done in ${Date.now() - _tClean}ms\n`);
-    const _tSrv = Date.now();
     await stopServerAndWait(server);
-    process.stderr.write(`[ui-ux-diag] t1 stopServerAndWait done in ${Date.now() - _tSrv}ms\n`);
   }
 });
 
@@ -510,13 +505,8 @@ test("UI/UX & WCAG AA audit on public website (site/public + docs/assets)", asyn
       `Public site failed requests:\n${JSON.stringify(browser.failedRequests, null, 2)}\n${browser.formatDiagnostics()}`
     );
   } finally {
-    const _tClean = Date.now();
-    process.stderr.write(`[ui-ux-diag] t2 finally start\n`);
     if (browser) await browser.close();
-    process.stderr.write(`[ui-ux-diag] t2 browser.close done in ${Date.now() - _tClean}ms\n`);
-    const _tSrv = Date.now();
     await new Promise((r) => srv.close(r));
-    process.stderr.write(`[ui-ux-diag] t2 srv.close done in ${Date.now() - _tSrv}ms\n`);
   }
 });
 
@@ -559,25 +549,4 @@ test("CDP helper parses DevToolsActivePort, reports TCP connections, and capture
     }
   );
   assert.ok(Date.now() - t0 < 5000, "Early browser exit should fail fast without waiting for startup timeout");
-});
-
-test.after(() => {
-  const handles = typeof process._getActiveHandles === "function" ? process._getActiveHandles().map((h) => h?.constructor?.name || typeof h) : [];
-  const resInfo = typeof process._getActiveResourcesInfo === "function" ? process._getActiveResourcesInfo() : [];
-  process.stderr.write(`[ui-ux-diag] test.after ts=${new Date().toISOString()} handles=${JSON.stringify(handles)} resources=${JSON.stringify(resInfo)}\n`);
-  if (process.platform === "darwin") {
-    try {
-      const ps = spawnSync("ps", ["-axo", "pid,ppid,pgid,etime,comm"], { encoding: "utf8", timeout: 3000 });
-      const interesting = (ps.stdout || "").split("\n").filter((l) => /chrome|chromium|bloodtest|node|crashpad|PID/i.test(l));
-      process.stderr.write(`[ui-ux-diag] darwin ps:\n${interesting.join("\n")}\n`);
-    } catch {
-      // diagnostic only
-    }
-  }
-});
-process.on("beforeExit", (code) => {
-  process.stderr.write(`[ui-ux-diag] beforeExit ts=${new Date().toISOString()} code=${code}\n`);
-});
-process.on("exit", (code) => {
-  process.stderr.write(`[ui-ux-diag] exit ts=${new Date().toISOString()} code=${code}\n`);
 });

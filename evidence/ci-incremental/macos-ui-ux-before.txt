@@ -1,0 +1,21 @@
+2026-12-31T21:58:37.6892760Z ^[[36;1m  --sequential tests/gate0b-reliability.test.mjs tests/ui-ux.test.mjs^[[0m
+2026-12-31T22:00:31.9744210Z === tests/ui-ux.test.mjs (61.82s, exit=0) ===
+2026-12-31T22:00:31.9866260Z # [cdp] ui-ux-demo: ready in 1149ms (dap=630ms, port=49278, chrome=Google Chrome, tcp=total=108 (ESTAB=29 TIME_WAIT=72 CLOSE_WAIT=0 LISTEN=6 OTHER=1))
+2026-12-31T22:00:31.9869330Z # [ui-ux-diag] t1 finally start pid=8405
+2026-12-31T22:00:31.9870880Z # [cdp] ui-ux-demo: closed (exitCode=0, signal=none, startMs=1149, failedRequests=0)
+2026-12-31T22:00:31.9890800Z # [ui-ux-diag] t1 browser.close done in 86ms
+2026-12-31T22:00:31.9891310Z # [ui-ux-diag] t1 stopServerAndWait done in 2ms
+2026-12-31T22:00:31.9894840Z # [cdp] ui-ux-site: ready in 1189ms (dap=606ms, port=49296, chrome=Google Chrome, tcp=total=135 (ESTAB=32 TIME_WAIT=96 CLOSE_WAIT=0 LISTEN=6 OTHER=1))
+2026-12-31T22:00:31.9895550Z # [ui-ux-diag] t2 finally start
+2026-12-31T22:00:31.9896930Z # [cdp] ui-ux-site: closed (exitCode=0, signal=none, startMs=1189, failedRequests=0)
+2026-12-31T22:00:31.9898760Z # [ui-ux-diag] t2 browser.close done in 63ms
+2026-12-31T22:00:31.9899780Z # [ui-ux-diag] t2 srv.close done in 1ms
+2026-12-31T22:00:31.9913200Z # [ui-ux-diag] test.after ts=2026-12-31T21:59:37.764Z handles=["Socket","Socket","Socket"] resources=[]
+2026-12-31T22:00:31.9913710Z # [ui-ux-diag] darwin ps:
+2026-12-31T22:00:31.9913990Z #   PID  PPID  PGID ELAPSED COMM
+2026-12-31T22:00:31.9916480Z #  8446     1  8445   00:07 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/chrome_crashpad_handler
+2026-12-31T22:00:31.9917750Z #  8571     1  8570   00:04 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/159.0.8154.59/Helpers/GoogleUpdater.app/Contents/MacOS/GoogleUpdater
+2026-12-31T22:00:31.9923060Z # [ui-ux-diag] beforeExit ts=2026-12-31T22:00:31.937Z code=0
+2026-12-31T22:00:31.9923610Z # [ui-ux-diag] exit ts=2026-12-31T22:00:31.940Z code=0
+2026-12-31T22:00:31.9930080Z   PASS      61.82s  tests/ui-ux.test.mjs
+2026-12-31T22:00:31.9931030Z Total wall time: 113.83s (0 failed of 9)
