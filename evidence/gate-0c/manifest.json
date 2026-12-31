@@ -8,8 +8,10 @@
   "commands": [
     "node --test tests/gate0c-reliability.test.mjs (against unmodified d2fc610 binaries)",
     "node --test --test-name-pattern \"PR5-Fix|N8:\" tests/gate0c-reliability.test.mjs (against unmodified cf1fa01 binaries)",
-    "node scripts/fetch-cve-feed.mjs --backfill --out $env:TEMP\\bt-real-backfill.payload.txt --meta evidence/gate-0c/backfill-real-meta.json (temp payload deleted, not published)",
-    "node --test --test-name-pattern \"PR5-Fix|N8:\" tests/gate0c-reliability.test.mjs (against PR #5 fixed binaries)",
+    "node --test --test-name-pattern \"PR5-R2-\" tests/gate0c-reliability.test.mjs (against unmodified pre-fix bt-pref binaries)",
+    "node --test --test-name-pattern \"PR5-R2-\" tests/gate0c-reliability.test.mjs (against fixed binaries)",
+    "node scripts/fetch-cve-feed.mjs --prev-feed tests/fixtures/live-feed-2026123119.btfeed --prev-pubkey tests/fixtures/live-feed-2026123119.btfeed.pub --refresh-apps --out $env:TEMP\\bt-full-refresh.payload.txt --meta evidence/gate-0c/backfill-real-meta.json (temp payload deleted, not published)",
+    "Git Bash 100x file-first gh api -i release check (evidence/gate-0c/release-check-100x.txt)",
     "pwsh -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\test-all.ps1"
   ],
   "proof_files": [
@@ -17,10 +19,14 @@
     "evidence/gate-0c/after-fix-pass.txt",
     "evidence/gate-0c/review-before-fix-fail.txt",
     "evidence/gate-0c/review-after-fix-pass.txt",
+    "evidence/gate-0c/review2-before-fix-fail.txt",
+    "evidence/gate-0c/review2-after-fix-pass.txt",
+    "evidence/gate-0c/release-check-100x.txt",
     "evidence/gate-0c/backfill-real-meta.json",
     "evidence/gate-0c/backfill-per-app-counts.md",
     "evidence/gate-0c/NOT-VERIFIED.md",
     "docs/BASELINE-CVES.md",
+    "tests/fixtures/live-feed-2026123119.btfeed",
     "tests/fixtures/official-cves/",
     "tests/fixtures/version-pairs-n8.json",
     "tests/gate0c-reliability.test.mjs"
@@ -47,13 +53,14 @@
         "docs/BASELINE-CVES.md"
       ],
       "before_fix": "N7a dropped prior advisories missing from today's delta; N7b lacked stale warning, anti-downgrade state, and used 10s outer timeout. PR #5 review: 7 wrong baseline CVEs; GHSA pagination stopped at page 1; backfill didn't require HTTP 404 or pin BLOODTEST_FEED_PUBKEY_HEX; CVE download failures ignored; single global feed state blocked multi-key feeds; read-only feed verify failed exit 2; empty state treated as v0; future date silent; dashboard lacked feed warning.",
-      "after_fix": "Verified --prev-feed memory, withdrawal-only removal, fail-closed tamper / source failure / >10% drop refusal, per-pubkey <64-hex>=<version> anti-downgrade state, read-only verify exit 0 warning, empty/damaged state exit 2 with repair steps, 7-day stale & future-dated warnings, dashboard #feed-warn banner (7-line /api/health hook in bt_cli_web.blood; zero N6 transport changes), 45s outer timeout, 404-only backfill, strict record-download failure refusal, pinned BLOODTEST_FEED_PUBKEY_HEX, 13 official-record-verified baseline CVEs, and real live --backfill returning 3,775 advisories (29 KEV, 0 failed downloads, notepad++=17; not published)."
+      "after_fix": "Verified --prev-feed memory, REVIEWED_REMOVALS (7 wrong CVEs incl. CVE-2024-4181 dropped from live feed), fresh official replacement (even lower version: CVE-2024-11477 24.07 replaces 24.9.0), fail-closed tamper / source failure / >10% drop refusal, full unbounded CIRCL history on existing feed (103,791 range rows / 16,692 unique CVEs / 231 KEV, records_read == source_total for all 22 apps, 0 failed downloads; NOT published), cvelistV5 delta cursor continuation (153 entries / 2,014 records, no silent 25 cap), file-first gh api -i release check (100/100 HTTP 200, 0 SIGPIPE 141), per-pubkey <64-hex>=<version> anti-downgrade state, read-only verify exit 0 warning, empty/damaged state exit 2 with repair steps, 7-day stale & future-dated warnings, dashboard #feed-warn banner (7-line /api/health hook in bt_cli_web.blood; zero N6 transport changes), 30s curl / 45s outer download timeout, pinned BLOODTEST_FEED_PUBKEY_HEX."
     },
     "N8": {
       "files": [
         "packages/engine-vuln/bt_vuln.blood",
         "packages/engine-vuln/bt_vuln_tests.blood",
         "packages/threat-intel/bt_intel.blood",
+        "packages/threat-intel/bt_intel_tests.blood",
         "packages/cli/bt_cli_format.blood",
         "packages/cli/bt_cli.blood",
         "packages/cli/bt_cli_web.blood",
@@ -62,10 +69,11 @@
         "packages/webui/bt_webui.blood",
         "scripts/fetch-cve-feed.mjs",
         "tests/fixtures/version-pairs-n8.json",
-        "tests/fixtures/official-cves/"
+        "tests/fixtures/official-cves/",
+        "tests/fixtures/official-cves/multi-branch/"
       ],
-      "before_fix": "3-part truncation in both Blood and JS; lte conflated with lt; prefix matching misidentified Git LFS/Zoom Outlook Plugin/FileZilla Server/WebView2/Python Launcher; unparseable versions skipped as clean. PR #5 review: Git for Windows 2.45.1.windows.1 compared older than 2.45.1; real Windows display names (Firefox locales, Notepad++ 64-bit x64, 7-Zip version edition, VS Code User, Adobe Acrobat DC 64-bit, OpenSSL Light) failed to match.",
-      "after_fix": "All version pairs (2/3/4/5 parts, SemVer 2.0.0 pre-release, build metadata, Git .windows.N, lt vs lte, unparseable) and product-match cases (incl. all Firefox locales & Windows display names; keeping Git LFS, Zoom Outlook Plugin, FileZilla Server unmatched) match identically in JS and Blood; V2 format rejects V99 and unknown rules; uncomparable versions return exit 3 and 'Could not compare'; PR5-Fix1..PR5-Fix6 + N8 pass 7/7."
+      "before_fix": "3-part truncation in both Blood and JS; lte conflated with lt; prefix matching misidentified Git LFS/Zoom Outlook Plugin/FileZilla Server/WebView2/Python Launcher; unparseable versions skipped as clean. PR #5 Round 1: Git 2.45.1.windows.1 compared older than 2.45.1; real Windows display names failed to match. PR #5 Round 2: missing lower range bounds caused false warnings on Git 2.44.1 (CVE-2024-32002) and OpenSSL 1.1.1 (CVE-2022-3602).",
+      "after_fix": "V2 12-column start+end range format (V1 9-column readable) + StartRule/is_version_in_range matching identically in JS and Blood across all 8 multi-branch official CVE fixtures (Python, Node.js, OpenSSL 1.1.1 safe, Git 2.44.1 safe & 2.45.1.windows.1 safe, LibreOffice, Wireshark, Firefox ESR, Adobe Acrobat); built-in default_db carries 12 verified CVEs / 21 official branch ranges; PR5-R2-1..PR5-R2-6 pass 6/6; docs-sync passes 6/6; Blood tests pass 105/105."
     }
   }
 }

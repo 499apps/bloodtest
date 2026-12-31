@@ -129,7 +129,7 @@ test "verify_bundle accepts V1 legacy bundle and rejects V99 and unknown V2 rule
     assert v99_err == Option.Some(BundleError.UnsupportedFeedFormat)
 
     // V2 bundle with unknown rule ("gt") fails closed with UnsupportedFeedFormat.
-    let bad_rule = sign_bundle(seed, 4u64, "2026-12-30T12:00:00Z", "[ADVISORIES]\nCVE-2026-0001|x|npm|1.0.0|70|false|high|bad|fix|gt\n")
+    let bad_rule = sign_bundle(seed, 4u64, "2026-12-30T12:00:00Z", "[ADVISORIES]\nCVE-2026-0001|x|npm|1.0.0|70|false|high|bad|fix|gt|*|any\n")
     let br_err: Option<BundleError> = try {
         let _v = verify_bundle(bad_rule, trusted.view_of(), 1u64)?
         Option.None

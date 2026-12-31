@@ -342,6 +342,84 @@ pub fn main() -> u8 {
         let as_json = has_flag(args.view_of(), "--json")
         let profile = parse_profile(args.view_of())
         let fault_spec = std.sys.Env.var("BLOODTEST_COLLECTOR_FAULT") ?? ""
+        if cmd == "audit-items" {
+            let Option.Some(items_path) = named_flag(args.view_of(), "--items") else {
+                let _ok = write_out("error: audit-items requires --items <file>\n")
+                return 2u8
+            }
+            let raw_opt: Option<str> = try {
+                Option.Some(std.sys.Fs.read_text(items_path)?)
+            } catch {
+                std.sys.IoError { .. } => Option.None
+                std.Malformed { .. } => Option.None
+            }
+            let Option.Some(raw) = raw_opt else {
+                let _ok = write_out("error: failed to read items file\n")
+                return 2u8
+            }
+            let items = Vec.new<bt_vuln.InstalledItem>()
+            for line in raw.lines() {
+                let t = line.trim()
+                if t.is_empty() { continue }
+                let cols = t.split("|")
+                if cols.len() >= 2u64 {
+                    let eco = if cols.len() >= 3u64 {
+                        let e = std.text.ascii_lower_str(cols[2u64].trim())
+                        if e == "system" { bt_vuln.Ecosystem.System }
+                        else if e == "npm" { bt_vuln.Ecosystem.Npm }
+                        else if e == "pypi" { bt_vuln.Ecosystem.PyPi }
+                        else if e == "cargo" { bt_vuln.Ecosystem.Cargo }
+                        else if e == "go" { bt_vuln.Ecosystem.Go }
+                        else { bt_vuln.Ecosystem.WindowsApp }
+                    } else {
+                        bt_vuln.Ecosystem.WindowsApp
+                    }
+                    items.push(bt_vuln.InstalledItem {
+                        name: cols[0u64].trim().clone(),
+                        version: cols[1u64].trim().clone(),
+                        ecosystem: eco,
+                        source: "harness",
+                    })
+                }
+            }
+            let key = sip_key()
+            let db = bt_vuln.default_db(key)
+            match named_flag(args.view_of(), "--feed") {
+                Option.Some(fp) => {
+                    let Option.Some(pk_hex) = named_flag(args.view_of(), "--pubkey") else {
+                        let _ok = write_out("error: --feed requires --pubkey\n")
+                        return 2u8
+                    }
+                    let Option.Some(pk) = bt_intel.decode_hex_32(pk_hex) else { return 2u8 }
+                    let feed_opt: Option<str> = try {
+                        Option.Some(std.sys.Fs.read_text(fp)?)
+                    } catch {
+                        std.sys.IoError { .. } => Option.None
+                        std.Malformed { .. } => Option.None
+                    }
+                    let Option.Some(ftxt) = feed_opt else { return 2u8 }
+                    let trusted = Vec.new<[u8; 32]>()
+                    trusted.push(pk)
+                    let ver_opt: Option<bt_intel.VerifiedBundle> = try {
+                        Option.Some(bt_intel.verify_bundle(ftxt, trusted.view_of(), 0u64)?)
+                    } catch {
+                        bt_intel.BundleError.MalformedHeader | bt_intel.BundleError.UnsupportedFeedFormat | bt_intel.BundleError.InvalidHex | bt_intel.BundleError.UntrustedKey | bt_intel.BundleError.InvalidSignature | bt_intel.BundleError.DowngradeRejected => Option.None
+                    }
+                    let Option.Some(vb) = ver_opt else {
+                        let _ok = write_out("error: feed verification failed\n")
+                        return 2u8
+                    }
+                    let d_sig = bt_sigs.new_db(key)
+                    let d_web = bt_web.new_db(key)
+                    let _st = bt_intel.apply_bundle(vb, mut d_sig, mut d_web, mut db)
+                }
+                Option.None => {}
+            }
+            let rep = bt_vuln.audit_items_detailed(items.view_of(), db)
+            let out = bt_cli.format_vulns_output_detailed(bt_cli.CollectStatus.Checked, "", items.view_of(), rep.findings.view_of(), rep.uncomparable.view_of(), as_json)
+            if !write_out(out) { return 2u8 }
+            return 0u8
+        }
         if cmd == "health" {
             let (code, text) = bt_cli.evaluate_health_collections(
                 harness_posture(fault_spec, profile),

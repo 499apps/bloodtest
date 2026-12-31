@@ -1,0 +1,129 @@
+✖ PR5-R2-1: reviewed removals drop CVE-2024-4181 & lower fresh fix replaces 24.9.0 with 24.07 from live feed (1.9071ms)
+✖ PR5-R2-2: full history loads on existing feed (daily/V1->V2), delta cursor processes >25 records without skipping, failed run leaves output untouched (1.5755ms)
+✖ PR5-R2-3: ranged multi-branch matching across all 8 apps matches saved official records in JS and Blood (V2 12-col + V1 compat) (1.378ms)
+✖ PR5-R2-4: CIRCL history reads ALL pages (no 10-page cap), reports totals/drops per app, and fails closed on missing records (40.0273ms)
+✖ PR5-R2-5: intel-feed.yml saves gh api -i reply to a file (no head -n 1 pipe / SIGPIPE 141) (0.4375ms)
+✖ PR5-R2-6: help text and README include missing quarantine restore / ui / feed sync flags and 30s/45s feed sync timeout (103.5052ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 0
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 267.9715
+
+✖ failing tests:
+
+test at tests\gate0c-reliability.test.mjs:1270:1
+✖ PR5-R2-1: reviewed removals drop CVE-2024-4181 & lower fresh fix replaces 24.9.0 with 24.07 from live feed (1.9071ms)
+  AssertionError [ERR_ASSERTION]: REVIEWED_REMOVALS must be exported
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1276:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1317:1
+✖ PR5-R2-2: full history loads on existing feed (daily/V1->V2), delta cursor processes >25 records without skipping, failed run leaves output untouched (1.5755ms)
+  AssertionError [ERR_ASSERTION]: intel-feed.yml must pass --prev-meta to track daily refresh & delta cursor
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1323:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'name: Threat Intel Feed Pipeline\n\non:\n  schedule:\n    - cron: "0 */2 * * *"\n  workflow_dispatch:\n    inputs:\n      allow_key_rotation:\n        description: "Set true only during a planned signing-key rotation after updating BLOODTEST_FEED_SEED_HEX"\n        type: boolean\n        required: false\n        default: false\n\npermissions:\n  contents: write\n\njobs:\n  build-and-gate-feed:\n    name: Aggregate, Gate, Sign & Publish (.btfeed)\n    runs-on: ubuntu-latest\n    env:\n      BLOOD_VERSION: "0.0.28"\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          lfs: false\n\n      - uses: actions/setup-node@v4\n        with:\n          node-version: "22"\n\n      - name: Install Blood\n        run: |\n          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/blood-install.sh\n          sh /tmp/blood-install.sh --version "$BLOOD_VERSION"\n          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"\n\n      - name: Check & download previous published feed (404-only backfill, pinned pubkey)\n        env:\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n          PINNED_PUBKEY: ${{ vars.BLOODTEST_FEED_PUBKEY_HEX }}\n        run: |\n          set -euo pipefail\n          mkdir -p target/prev\n          API_ERR=$(mktemp)\n          set +e\n          HTTP_STATUS=$(gh api -i "repos/${{ github.repository }}/releases/tags/intel-feed-latest" 2>"$API_ERR" | head -n 1 | awk \'{print $2}\')\n          GH_RC=$?\n          set -e\n          if [ "$GH_RC" -ne 0 ]; then\n            if grep -q "HTTP 404" "$API_ERR" || [ "$HTTP_STATUS" = "404" ]; then\n              echo "PREV_READY=0" >> "$GITHUB_ENV"\n              echo "notice: intel-feed-latest release returned 404 (not yet created); running initial backfill"\n              rm -f "$API_ERR"\n              exit 0\n            fi\n            echo "error: failed to query intel-feed-latest release (rc=$GH_RC status=${HTTP_STATUS:-unknown}):" >&2\n            cat "$API_ERR" >&2\n            rm -f "$API_ERR"\n            exit 1\n          fi\n          rm -f "$API_ERR"\n          if [ "$HTTP_STATUS" = "404" ]; then\n            echo "PREV_READY=0" >> "$GITHUB_ENV"\n            echo "notice: intel-feed-latest release returned 404 (not yet created); running initial backfill"\n            exit 0\n          fi\n          if [ "$HTTP_STATUS" != "200" ]; then\n            echo "error: unexpected HTTP status $HTTP_STATUS checking intel-feed-latest release" >&2\n            exit 1\n          fi\n          if [ -z "${PINNED_PUBKEY:-}" ] || ! echo "$PINNED_PUBKEY" | grep -Eq \'^[0-9a-fA-F]{64}$\'; then\n            echo "error: repository variable BLOODTEST_FEED_PUBKEY_HEX must be set to the pinned 64-hex Ed25519 public key (do not trust pubkey from the downloaded release)" >&2\n            exit 1\n          fi\n          gh release download intel-feed-latest \\\n            --pattern "community.btfeed" \\\n            --dir target/prev\n          if [ ! -s target/prev/community.btfeed ]; then\n            echo "error: downloaded target/prev/community.btfeed is missing or empty" >&2\n            exit 1\n          fi\n          echo "PREV_READY=1" >> "$GITHUB_ENV"\n\n      - name: Aggregate real-time CVE & IOC feeds (CISA KEV + cvelistV5 + GHSA + per-app backfill + TweetFeed)\n        env:\n          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n          PINNED_PUBKEY: ${{ vars.BLOODTEST_FEED_PUBKEY_HEX }}\n        run: |\n          set -euo pipefail\n          mkdir -p target\n          if [ "${PREV_READY:-0}" = "1" ]; then\n            node scripts/fetch-cve-feed.mjs \\\n              --prev-feed target/prev/community.btfeed \\\n              --prev-pubkey "$PINNED_PUBKEY" \\\n              --out target/community.payload.txt \\\n              --meta target/community.meta.json\n          else\n            node scripts/fetch-cve-feed.mjs \\\n              --backfill \\\n              --out target/community.payload.txt \\\n              --meta target/community.meta.json\n          fi\n\n      - name: Build feed compiler & CLI, compile, Zero-FP gate, and Ed25519 sign (.btfeed)\n        env:\n          BLOODTEST_FEED_SEED_HEX: ${{ secrets.BLOODTEST_FEED_SEED_HEX }}\n          PINNED_PUBKEY: ${{ vars.BLOODTEST_FEED_PUBKEY_HEX }}\n          ALLOW_KEY_ROTATION: ${{ inputs.allow_key_rotation || false }}\n        run: |\n          set -euo pipefail\n          if [ -z "${BLOODTEST_FEED_SEED_HEX:-}" ]; then\n            echo "error: BLOODTEST_FEED_SEED_HEX secret is missing; refusing to publish feed with an ephemeral key" >&2\n            exit 1\n          fi\n          blood load .\n          blood build bt_feedbuild.main -o target/bloodtest-feedbuild\n          blood build bt_cli.main -o target/bloodtest\n\n          FEED_VERSION=$(date -u +%Y%m%d%H)\n          FEED_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)\n\n          SEED_FILE=$(mktemp)\n          chmod 600 "$SEED_FILE"\n          trap \'rm -f "$SEED_FILE"\' EXIT\n          printf \'%s\' "$BLOODTEST_FEED_SEED_HEX" > "$SEED_FILE"\n\n          ./target/bloodtest-feedbuild \\\n            --payload target/community.payload.txt \\\n            --version "$FEED_VERSION" \\\n            --created "$FEED_CREATED" \\\n            --seed-file "$SEED_FILE" \\\n            --out target/community.btfeed | tee target/community.build.log\n\n          awk \'/^pubkey:/ {print $2}\' target/community.build.log > target/community.btfeed.pub\n          test -s target/community.btfeed.pub\n          NEW_PUB=$(tr \'[:upper:]\' \'[:lower:]\' < target/community.btfeed.pub | tr -d \'[:space:]\')\n          if [ -n "${PINNED_PUBKEY:-}" ] && [ "$ALLOW_KEY_ROTATION" != "true" ]; then\n            EXP_PUB=$(echo "$PINNED_PUBKEY" | tr \'[:upper:]\' \'[:lower:]\' | tr -d \'[:space:]\')\n            if [ "$NEW_PUB" != "$EXP_PUB" ]; then\n              echo "error: signed public key ($NEW_PUB) does not match pinned BLOODTEST_FEED_PUBKEY_HEX ($EXP_PUB); pass allow_key_rotation=true only during planned rotation" >&2\n              exit 1\n            fi\n          fi\n\n          ./target/bloodtest feed verify target/community.btfeed \\\n            --pubkey "$NEW_PUB" \\\n            --json | tee target/community.verify.json\n\n      - name: Upload signed feed artifacts\n        uses: actions/upload-artifact@v4\n        with:\n          name: community-btfeed\n          path: |\n            target/community.btfeed\n            target/community.btfeed.pub\n            target/community.meta.json\n            target/community.verify.json\n\n      - name: Publish rolling intel-feed-latest release\n        if: github.ref == \'refs/heads/main\'\n        env:\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        run: |\n          set -euo pipefail\n          TAG="intel-feed-latest"\n          TITLE="BloodTest Real-Time Threat Intel Feed (rolling)"\n          NOTES="Automated Ed25519-signed CVE, fix version, and IOC bundle updated every 2 hours from CISA KEV, CVEProject/cvelistV5, GitHub Advisory Database (GHSA), and TweetFeed. Zero telemetry — download statically and verify offline with \\`bloodtest feed verify\\` or \\`bloodtest feed sync\\`."\n          if gh release view "$TAG" >/dev/null 2>&1; then\n            gh release upload "$TAG" \\\n              target/community.btfeed \\\n              target/community.btfeed.pub \\\n              target/community.meta.json \\\n              --clobber\n            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"\n          else\n            gh release create "$TAG" \\\n              target/community.btfeed \\\n              target/community.btfeed.pub \\\n              target/community.meta.json \\\n              --title "$TITLE" \\\n              --notes "$NOTES" \\\n              --latest=false\n          fi\n',
+    expected: /--prev-meta/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1432:1
+✖ PR5-R2-3: ranged multi-branch matching across all 8 apps matches saved official records in JS and Blood (V2 12-col + V1 compat) (1.378ms)
+  AssertionError [ERR_ASSERTION]: fetch-cve-feed.mjs must export isVersionInRange
+  + actual - expected
+  
+  + 'undefined'
+  - 'function'
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1434:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'undefined',
+    expected: 'function',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1582:1
+✖ PR5-R2-4: CIRCL history reads ALL pages (no 10-page cap), reports totals/drops per app, and fails closed on missing records (40.0273ms)
+  AssertionError [ERR_ASSERTION]: Must read all 12 pages, stopped at -Infinity
+  
+  -Infinity !== 12
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1624:12)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: -Infinity,
+    expected: 12,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1660:1
+✖ PR5-R2-5: intel-feed.yml saves gh api -i reply to a file (no head -n 1 pipe / SIGPIPE 141) (0.4375ms)
+  AssertionError [ERR_ASSERTION]: intel-feed.yml must NOT pipe gh api -i into head (causes SIGPIPE 141)
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1662:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1686:1
+✖ PR5-R2-6: help text and README include missing quarantine restore / ui / feed sync flags and 30s/45s feed sync timeout (103.5052ms)
+  AssertionError [ERR_ASSERTION]: bloodtest help missing ui --vault
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1703:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'BloodTest 1.0.0-rc1 — free, open-source, zero-telemetry PC security checkup (Blood)\nUsage:\n  bloodtest ui [--port 4991] [--demo] [--feed <file> --pubkey <64-hex>] [--max-requests N]\n  bloodtest health [--profile home|strict] [--feed <file> --pubkey <64-hex>] [--json]\n  bloodtest audit-hardening [--profile home|strict] [--json]\n  bloodtest audit-ports [--json]\n  bloodtest audit-autoruns [--json]\n  bloodtest audit-vulns [--path <project_dir>] [--feed <file> --pubkey <64-hex>] [--json]\n  bloodtest audit-adw [--json]\n  bloodtest audit-rootkit [--json]\n  bloodtest check-scam "<message>" [--json]\n  bloodtest audit-vpn <wireguard.conf> [--json]   (experimental/paused)\n  bloodtest scan <path> [--quarantine [--yes]] [--vault <dir>] [--feed <file> --pubkey <64-hex>] [--json]\n  bloodtest quarantine list [--vault <dir>] [--json]\n  bloodtest quarantine restore <id> [--to <path>] [--vault <dir>]\n  bloodtest quarantine purge <id> [--vault <dir>]\n  bloodtest feed test-sign <out.btfeed> [--version <N>] [--created <rfc3339>]\n  bloodtest feed verify <file.btfeed> --pubkey <64-hex> [--state-file <p>] [--json]\n  bloodtest feed sync --url <https-url> --out <file.btfeed> --pubkey <64-hex> [--min-version <N>] [--state-file <p>]\n  bloodtest check-url <url> [--feed <file> --pubkey <64-hex>] [--json]\n  bloodtest version\n  bloodtest help\nExit codes: 0=clean & complete, 1=threats/risks found, 2=error/missing target, 3=incomplete\n',
+    expected: /bloodtest ui[^\n]*--vault/,
+    operator: 'match',
+    diff: 'simple'
+  }

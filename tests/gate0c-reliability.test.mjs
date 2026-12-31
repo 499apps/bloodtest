@@ -36,6 +36,10 @@ function getBins() {
       path.join(ROOT, "target", "bloodtest-feedbuild.exe"),
       path.join(ROOT, "target", "bloodtest-feedbuild"),
     ]),
+    harness: findBinary("BLOODTEST_HARNESS_BIN", [
+      path.join(ROOT, "target", "bloodtest-test-harness.exe"),
+      path.join(ROOT, "target", "bloodtest-test-harness"),
+    ]),
   };
 }
 
@@ -440,7 +444,7 @@ test("N7a: feed builder remembers prior signed feed, removes only withdrawn entr
     const priorLines = [];
     for (let i = 1; i <= 15; i++) {
       priorLines.push(
-        `CVE-2025-9${String(i).padStart(3, "0")}|mem-pkg-${i}|npm|2.0.0|75|false|high|Memory test advisory ${i}|Upgrade mem-pkg-${i} to >= 2.0.0|lt`
+        `CVE-2025-9${String(i).padStart(3, "0")}|mem-pkg-${i}|npm|2.0.0|75|false|high|Memory test advisory ${i}|Upgrade mem-pkg-${i} to >= 2.0.0|lt|*|any`
       );
     }
     const priorPayload = [
@@ -538,7 +542,7 @@ test("N7a: feed builder remembers prior signed feed, removes only withdrawn entr
     fs.mkdirSync(dropDir, { recursive: true });
     // Previous feed holds BASELINE_ADVISORIES + 15 synthetic entries; withdrawing 4 drops count below 90%.
     const baseLines = feedMod.BASELINE_ADVISORIES.map((a) =>
-      `${a.cve_id}|${a.product}|${a.ecosystem}|${a.target_version}|${a.cvss_x10}|${a.cisa_kev}|${a.severity}|${a.summary}|${a.fix_hint}|${a.version_rule}`
+      `${a.cve_id}|${a.product}|${a.ecosystem}|${a.target_version}|${a.cvss_x10}|${a.cisa_kev}|${a.severity}|${a.summary}|${a.fix_hint}|${a.version_rule}|${a.start_version || "*"}|${a.start_rule || "any"}`
     );
     const dropPrev = signBundleWithFeedbuild(feedbuild, tmpDir, {
       name: "drop-prev",
@@ -572,7 +576,7 @@ test("N7b: client anti-downgrade state, 7-day stale warning, interrupted downloa
   const servers = [];
   try {
     const seedHex = "33".repeat(32);
-    const payload = "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2026-80001|n7-pkg|npm|1.0.0|70|false|high|N7 test advisory|Upgrade to >= 1.0.0|lt\n";
+    const payload = "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2026-80001|n7-pkg|npm|1.0.0|70|false|high|N7 test advisory|Upgrade to >= 1.0.0|lt|*|any\n";
     const freshDate = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
     const staleDate = "2026-12-01T00:00:00Z";
 
@@ -689,14 +693,14 @@ test("N8: >= 45 version pairs match identically in JS and Blood, < vs <= rules, 
       const p = N8_FIXTURES.versionPairs[i];
       const pkg = `n8-pair-${p.id}`;
       const cve = `CVE-2026-4${String(i).padStart(4, "0")}`;
-      advLines.push(`${cve}|${pkg}|npm|${p.target}|75|false|high|Pair ${p.id} ${p.note}|Upgrade ${pkg}|${p.rule}`);
+      advLines.push(`${cve}|${pkg}|npm|${p.target}|75|false|high|Pair ${p.id} ${p.note}|Upgrade ${pkg}|${p.rule}|*|any`);
       pkgEntries[`node_modules/${pkg}`] = { version: p.installed };
     }
     // Add tracked-product advisories for exact product name check.
     const pmTracked = [...new Set(N8_FIXTURES.productMatches.filter((m) => !m.expectedCanonical.includes(" ")).map((m) => m.expectedCanonical))];
     for (let i = 0; i < pmTracked.length; i++) {
       const prod = pmTracked[i];
-      advLines.push(`CVE-2026-5${String(i).padStart(4, "0")}|${prod}|npm|999.0.0|75|false|high|Product match test for ${prod}|Upgrade ${prod}|lt`);
+      advLines.push(`CVE-2026-5${String(i).padStart(4, "0")}|${prod}|npm|999.0.0|75|false|high|Product match test for ${prod}|Upgrade ${prod}|lt|*|any`);
     }
     for (let i = 0; i < N8_FIXTURES.productMatches.length; i++) {
       const pm = N8_FIXTURES.productMatches[i];
@@ -764,7 +768,7 @@ test("N8: >= 45 version pairs match identically in JS and Blood, < vs <= rules, 
     assert.match(v99Res.stdout + v99Res.stderr, /unsupported_feed_format|cannot read/i);
 
     // 5. V2 feed with unknown comparison rule ("gt") rejected cleanly.
-    const badRulePayload = "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2026-88888|bad-rule|npm|1.0.0|75|false|high|Bad rule|Fix|gt\n";
+    const badRulePayload = "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2026-88888|bad-rule|npm|1.0.0|75|false|high|Bad rule|Fix|gt|*|any\n";
     const badRulePath = path.join(tmpDir, "badrule.payload.txt");
     fs.writeFileSync(badRulePath, badRulePayload, "utf8");
     const badSeed = path.join(tmpDir, "badrule.seed.hex");
@@ -840,6 +844,10 @@ function extractOfficialProductsAndTargets(fixture) {
         if (!cm.vulnerable) continue;
         if (cm.versionEndExcluding) targets.add(`${cm.criteria}|lt:${cm.versionEndExcluding}`);
         if (cm.versionEndIncluding) targets.add(`${cm.criteria}|lte:${cm.versionEndIncluding}`);
+        const p = String(cm.criteria || "").split(":");
+        if (!cm.versionEndExcluding && !cm.versionEndIncluding && p[5] && p[5] !== "*" && p[5] !== "-") {
+          targets.add(`${cm.criteria}|lte:${p[5]}`);
+        }
       }
     }
   }
@@ -874,6 +882,7 @@ test("PR5-Fix1: every baseline CVE in JS script and Blood default_db matches sav
     "7-zip": "7-zip",
     "chrome": "chrome",
     "firefox": "firefox",
+    "firefox-esr": "firefox",
     "winrar": "winrar",
     "vlc": "vlc",
     "adobe-acrobat": "acrobat",
@@ -945,7 +954,7 @@ test("PR5-Fix2: real Windows display names & all Firefox languages match in JS a
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-fix2-"));
   try {
     const tracked = [...new Set(requiredMatches.filter(([, w]) => !w.includes(" ")).map(([, w]) => w))];
-    const advLines = tracked.map((prod, i) => `CVE-2026-6${String(i).padStart(4, "0")}|${prod}|npm|999.0.0|75|false|high|Match ${prod}|Fix|lt`);
+    const advLines = tracked.map((prod, i) => `CVE-2026-6${String(i).padStart(4, "0")}|${prod}|npm|999.0.0|75|false|high|Match ${prod}|Fix|lt|*|any`);
     const v2 = signBundleWithFeedbuild(feedbuild, tmpDir, {
       name: "fix2",
       payload: ["[HASHES]", "[PATTERNS]", "[DOMAINS]", "[ADVISORIES]", ...advLines, ""].join("\n"),
@@ -983,7 +992,7 @@ test("PR5-Fix3: Git for Windows 2.45.1.windows.1 is treated as fixed for < 2.45.
   try {
     const v2 = signBundleWithFeedbuild(feedbuild, tmpDir, {
       name: "fix3",
-      payload: "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2024-32002|git|npm|2.45.1|90|false|critical|Git fix check|Fix|lt\n",
+      payload: "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2024-32002|git|npm|2.45.1|90|false|critical|Git fix check|Fix|lt|*|any\n",
       version: 2026123120,
       created: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
       seedHex: "66".repeat(32),
@@ -1093,16 +1102,19 @@ test("PR5-Fix5: intel-feed.yml requires 404 for backfill & pins BLOODTEST_FEED_P
   let flakyAttempts = 0;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-fix5-"));
   try {
+    const freshMetaPath = path.join(tmpDir, "prev-meta.json");
+    fs.writeFileSync(freshMetaPath, JSON.stringify({ last_full_app_refresh: new Date().toISOString() }), "utf8");
     const okOut = path.join(tmpDir, "ok.payload.txt");
     const meta = await feedMod.runLiveAggregation({
       out: okOut,
+      prevMeta: freshMetaPath,
       offline: false,
       backfill: false,
       fetchImpl: async (url) => {
         const s = String(url);
         if (s.includes("known_exploited_vulnerabilities")) return makeResp({ vulnerabilities: [] });
         if (s.includes("deltaLog.json")) {
-          return makeResp([{ new: [{ githubLink: "https://example.invalid/cve-flaky.json" }], updated: [] }]);
+          return makeResp([{ fetchTime: new Date().toISOString(), new: [{ githubLink: "https://example.invalid/cve-flaky.json" }], updated: [] }]);
         }
         if (s === "https://example.invalid/cve-flaky.json") {
           flakyAttempts += 1;
@@ -1123,13 +1135,14 @@ test("PR5-Fix5: intel-feed.yml requires 404 for backfill & pins BLOODTEST_FEED_P
     await assert.rejects(
       () => feedMod.runLiveAggregation({
         out: guardOut,
+        prevMeta: freshMetaPath,
         offline: false,
         backfill: false,
         fetchImpl: async (url) => {
           const s = String(url);
           if (s.includes("known_exploited_vulnerabilities")) return makeResp({ vulnerabilities: [] });
           if (s.includes("deltaLog.json")) {
-            return makeResp([{ new: [{ githubLink: "https://example.invalid/cve-perm-fail.json" }], updated: [] }]);
+            return makeResp([{ fetchTime: new Date().toISOString(), new: [{ githubLink: "https://example.invalid/cve-perm-fail.json" }], updated: [] }]);
           }
           if (s === "https://example.invalid/cve-perm-fail.json") {
             return makeResp({}, 500);
@@ -1155,7 +1168,7 @@ test("PR5-Fix6: per-pubkey state, read-only verify warning, empty state rejected
   try {
     const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
     const staleIso = new Date(Date.now() - 10 * 86400 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-    const samplePayload = "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|7-Zip MotW bypass|Upgrade 7-Zip|lt\n";
+    const samplePayload = "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|7-Zip MotW bypass|Upgrade 7-Zip|lt|*|any\n";
 
     const pubA500 = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "a500", payload: samplePayload, version: 500, created: nowIso, seedHex: "aa".repeat(32) });
     const pubA400 = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "a400", payload: samplePayload, version: 400, created: nowIso, seedHex: "aa".repeat(32) });
@@ -1227,4 +1240,484 @@ test("PR5-Fix6: per-pubkey state, read-only verify warning, empty state rejected
     if (uiProc && uiProc.exitCode === null) { try { uiProc.kill("SIGTERM"); } catch { /* ignore */ } }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+// =====================================================================
+// PR #5 Round 2 Review Fixes (Items 1–6) — Before/After Proof Tests
+// =====================================================================
+
+function loadOfficialNvdRanges(fixturePath, matcher) {
+  const raw = JSON.parse(fs.readFileSync(fixturePath, "utf8"));
+  const nvd = raw.nvd || raw;
+  const ranges = [];
+  for (const cfg of nvd.configurations || []) {
+    for (const node of cfg.nodes || []) {
+      for (const cm of node.cpeMatch || []) {
+        if (!cm.vulnerable || typeof cm.criteria !== "string") continue;
+        const p = cm.criteria.split(":");
+        if (p.length < 6 || p[2] !== "a") continue;
+        if (!matcher(p, cm)) continue;
+        if (cm.versionEndExcluding) {
+          ranges.push({
+            start: cm.versionStartIncluding || cm.versionStartExcluding || "*",
+            startRule: cm.versionStartIncluding ? "gte" : (cm.versionStartExcluding ? "gt" : "any"),
+            end: cm.versionEndExcluding,
+            endRule: "lt",
+          });
+        } else if (cm.versionEndIncluding) {
+          ranges.push({
+            start: cm.versionStartIncluding || cm.versionStartExcluding || "*",
+            startRule: cm.versionStartIncluding ? "gte" : (cm.versionStartExcluding ? "gt" : "any"),
+            end: cm.versionEndIncluding,
+            endRule: "lte",
+          });
+        } else if (p[5] && p[5] !== "*" && p[5] !== "-") {
+          ranges.push({ start: p[5], startRule: "gte", end: p[5], endRule: "lte" });
+        }
+      }
+    }
+  }
+  return { nvd, ranges };
+}
+
+test("PR5-R2-1: reviewed removals drop CVE-2024-4181 & lower fresh fix replaces 24.9.0 with 24.07 from live feed", async () => {
+  const liveFeedPath = path.join(ROOT, "tests", "fixtures", "live-feed-2026123119.btfeed");
+  const livePubPath = path.join(ROOT, "tests", "fixtures", "live-feed-2026123119.btfeed.pub");
+  assert.ok(fs.existsSync(liveFeedPath) && fs.existsSync(livePubPath), "Saved live feed fixture missing");
+
+  // 1. REVIEWED_REMOVALS must exist with reasons and include all 7 wrong CVEs.
+  assert.ok(Array.isArray(feedMod.REVIEWED_REMOVALS), "REVIEWED_REMOVALS must be exported");
+  const sevenWrong = ["CVE-2024-4577", "CVE-2024-3094", "CVE-2024-6778", "CVE-2024-21626", "CVE-2024-38063", "CVE-2024-6484", "CVE-2024-4181"];
+  for (const id of sevenWrong) {
+    const entry = feedMod.REVIEWED_REMOVALS.find((r) => r.cve_id === id);
+    assert.ok(entry && entry.reason && entry.reason.trim().length > 10, `REVIEWED_REMOVALS missing reasoned entry for ${id}`);
+  }
+
+  // 2. Rebuild offline from today's REAL live community.btfeed.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-r2-1-"));
+  try {
+    const outPath = path.join(tmpDir, "rebuilt.payload.txt");
+    const metaPath = path.join(tmpDir, "rebuilt.meta.json");
+    await feedMod.runLiveAggregation({
+      offline: true,
+      prevFeed: liveFeedPath,
+      prevPubkey: livePubPath,
+      out: outPath,
+      meta: metaPath,
+    });
+    const payload = fs.readFileSync(outPath, "utf8");
+    const advLines = payload.split(/\r?\n/).filter((l) => l.startsWith("CVE-") || l.startsWith("GHSA-"));
+
+    // CVE-2024-4181 must NOT survive from the previous live feed.
+    assert.equal(advLines.some((l) => l.startsWith("CVE-2024-4181|adobe-acrobat|")), false, "CVE-2024-4181/adobe-acrobat survived from live previous feed!");
+
+    // CVE-2024-11477 must be replaced with 24.07 (lower than stale live 24.9.0).
+    const z7Lines = advLines.filter((l) => l.startsWith("CVE-2024-11477|7-zip|"));
+    assert.ok(z7Lines.length >= 1, "CVE-2024-11477 missing");
+    assert.ok(z7Lines.every((l) => l.split("|")[3] === "24.07"), `Expected CVE-2024-11477 fixed=24.07, got: ${z7Lines.join("; ")}`);
+
+    // Valid non-removed GHSA/CVE from live feed is preserved.
+    const liveAdvLines = fs.readFileSync(liveFeedPath, "utf8").split(/\r?\n/).filter((l) => l.startsWith("GHSA-") && l.includes("|"));
+    if (liveAdvLines.length > 0) {
+      const sampleId = liveAdvLines[0].split("|")[0];
+      assert.ok(advLines.some((l) => l.startsWith(`${sampleId}|`)), `Valid previous live entry ${sampleId} was unexpectedly dropped`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR5-R2-2: full history loads on existing feed (daily/V1->V2), delta cursor processes >25 records without skipping, failed run leaves output untouched", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-r2-2-"));
+  try {
+    const liveFeedPath = path.join(ROOT, "tests", "fixtures", "live-feed-2026123119.btfeed");
+    const livePubPath = path.join(ROOT, "tests", "fixtures", "live-feed-2026123119.btfeed.pub");
+    const wf = fs.readFileSync(path.join(ROOT, ".github", "workflows", "intel-feed.yml"), "utf8");
+    assert.match(wf, /--prev-meta/, "intel-feed.yml must pass --prev-meta to track daily refresh & delta cursor");
+    assert.match(wf, /refresh_apps/, "intel-feed.yml must expose refresh_apps dispatch input");
+
+    // 40 changed CVEs across 3 deltaLog entries (more than the old 25 cap).
+    const cveUrlsSeen = [];
+    const deltaLog = [
+      {
+        fetchTime: "2026-12-31T18:00:00.000Z",
+        new: Array.from({ length: 15 }, (_, i) => ({ githubLink: `https://raw.test/cve/e1-${i}.json` })),
+        updated: [],
+      },
+      {
+        fetchTime: "2026-12-31T19:00:00.000Z",
+        new: Array.from({ length: 15 }, (_, i) => ({ githubLink: `https://raw.test/cve/e2-${i}.json` })),
+        updated: [],
+      },
+      {
+        fetchTime: "2026-12-31T20:00:00.000Z",
+        new: Array.from({ length: 10 }, (_, i) => ({ githubLink: `https://raw.test/cve/e3-${i}.json` })),
+        updated: [],
+      },
+    ];
+    let circlCalled = false;
+    const mockFetch = async (url) => {
+      const u = String(url);
+      if (u.includes("known_exploited_vulnerabilities.json")) {
+        return new Response(JSON.stringify({ vulnerabilities: [] }), { status: 200 });
+      }
+      if (u.includes("deltaLog.json")) {
+        return new Response(JSON.stringify(deltaLog), { status: 200 });
+      }
+      if (u.startsWith("https://raw.test/cve/")) {
+        cveUrlsSeen.push(u);
+        const idx = cveUrlsSeen.length;
+        return new Response(JSON.stringify({
+          cveMetadata: { cveId: `CVE-2026-${String(50000 + idx)}`, state: "PUBLISHED" },
+          containers: { cna: { descriptions: [{ lang: "en", value: "Test" }], affected: [{ vendor: "7-zip", product: "7-Zip", versions: [{ status: "affected", version: "23.00", lessThan: "24.09" }] }] } },
+        }), { status: 200 });
+      }
+      if (u.includes("/advisories")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (u.includes("vulnerability.circl.lu")) {
+        circlCalled = true;
+        return new Response(JSON.stringify({ results: { fkie_nvd: [] }, total_count: 0, page_size: 100, page: 1 }), { status: 200 });
+      }
+      if (u.includes("tweetfeed")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const outPath = path.join(tmpDir, "out.payload.txt");
+    const metaPath = path.join(tmpDir, "out.meta.json");
+    const prevMetaPath = path.join(tmpDir, "prev.meta.json");
+    fs.writeFileSync(prevMetaPath, JSON.stringify({ cvelistv5_cursor: "2026-12-31T17:00:00.000Z" }), "utf8");
+
+    // Existing V1 feed + missing last_full_app_refresh MUST trigger full CIRCL app history on top of previous feed.
+    const meta = await feedMod.runLiveAggregation({
+      offline: false,
+      prevFeed: liveFeedPath,
+      prevPubkey: livePubPath,
+      prevMeta: prevMetaPath,
+      out: outPath,
+      meta: metaPath,
+      fetchImpl: mockFetch,
+    });
+    assert.equal(circlCalled, true, "Existing feed without last_full_app_refresh (or V1) must trigger full CIRCL history");
+    assert.equal(cveUrlsSeen.length, 40, `Expected all 40 delta records processed (no silent 25 cap), got ${cveUrlsSeen.length}`);
+    assert.equal(meta.cvelistv5_cursor, "2026-12-31T20:00:00.000Z", "Delta cursor must advance to newest processed fetchTime");
+    assert.ok(meta.last_full_app_refresh, "Output meta must record last_full_app_refresh");
+
+    // Verify bounded cursor continuation resumes cleanly without skipping.
+    cveUrlsSeen.length = 0;
+    const partialMeta = await feedMod.runLiveAggregation({
+      offline: false,
+      prevFeed: liveFeedPath,
+      prevPubkey: livePubPath,
+      prevMeta: prevMetaPath,
+      maxDeltaRecords: 20,
+      out: path.join(tmpDir, "p1.payload.txt"),
+      meta: path.join(tmpDir, "p1.meta.json"),
+      fetchImpl: mockFetch,
+    });
+    assert.equal(cveUrlsSeen.length, 15, "Bounded budget must stop cleanly at entry boundary (15 <= 20)");
+    assert.equal(partialMeta.cvelistv5_cursor, "2026-12-31T18:00:00.000Z");
+
+    // Verify failed run leaves existing --out and --meta unchanged.
+    const sentinelPayload = "SENTINEL_PAYLOAD_UNCHANGED\n";
+    const sentinelMeta = "{\"sentinel\":true}\n";
+    fs.writeFileSync(outPath, sentinelPayload, "utf8");
+    fs.writeFileSync(metaPath, sentinelMeta, "utf8");
+    await assert.rejects(
+      () => feedMod.runLiveAggregation({
+        offline: false,
+        failSource: "cisa_kev",
+        out: outPath,
+        meta: metaPath,
+        fetchImpl: mockFetch,
+      }),
+      /Refusing to publish/i
+    );
+    assert.equal(fs.readFileSync(outPath, "utf8"), sentinelPayload);
+    assert.equal(fs.readFileSync(metaPath, "utf8"), sentinelMeta);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR5-R2-3: ranged multi-branch matching across all 8 apps matches saved official records in JS and Blood (V2 12-col + V1 compat)", () => {
+  const { cli, feedbuild, harness } = getBins();
+  assert.equal(typeof feedMod.isVersionInRange, "function", "fetch-cve-feed.mjs must export isVersionInRange");
+
+  const specs = [
+    {
+      canon: "python",
+      file: path.join(ROOT, "tests", "fixtures", "official-cves", "multi-branch", "CVE-2022-37454.json"),
+      cpeMatch: (p) => p[3] === "python" && p[4] === "python",
+      probes: ["3.5.9", "3.6.0", "3.7.15", "3.7.16", "3.8.0", "3.8.15", "3.8.16", "3.9.15", "3.9.16", "3.10.8", "3.10.9", "3.11.0"],
+    },
+    {
+      canon: "nodejs",
+      file: path.join(ROOT, "tests", "fixtures", "official-cves", "multi-branch", "CVE-2023-30588.json"),
+      cpeMatch: (p) => p[3] === "nodejs" && p[4] === "node.js",
+      probes: ["14.21.3", "16.20.0", "16.20.1", "18.16.0", "18.16.1", "20.3.0", "20.3.1", "22.0.0"],
+    },
+    {
+      canon: "openssl",
+      file: path.join(ROOT, "tests", "fixtures", "official-cves", "CVE-2022-3602.json"),
+      cpeMatch: (p) => p[3] === "openssl" && p[4] === "openssl",
+      probes: ["1.1.1", "1.1.1w", "2.9.9", "3.0.0", "3.0.6", "3.0.7", "3.1.0"],
+    },
+    {
+      canon: "git",
+      file: path.join(ROOT, "tests", "fixtures", "official-cves", "CVE-2024-32002.json"),
+      cpeMatch: (p) => p[3] === "git" && p[4] === "git",
+      probes: ["2.39.3", "2.39.4", "2.40.1", "2.40.2", "2.41.0", "2.41.1", "2.42.1", "2.42.2", "2.43.3", "2.43.4", "2.44.0", "2.44.1", "2.45.0", "2.45.1", "2.45.1.windows.1"],
+    },
+    {
+      canon: "libreoffice",
+      file: path.join(ROOT, "tests", "fixtures", "official-cves", "multi-branch", "CVE-2026-4430.json"),
+      cpeMatch: (p) => p[3] === "libreoffice" && p[4] === "libreoffice",
+      probes: ["24.8.7.0", "25.8.6.0", "25.8.7.0", "26.1.0.0", "26.2.2.0", "26.2.3.0"],
+    },
+    {
+      canon: "wireshark",
+      file: path.join(ROOT, "tests", "fixtures", "official-cves", "multi-branch", "CVE-2025-13499.json"),
+      cpeMatch: (p) => p[3] === "wireshark" && p[4] === "wireshark",
+      probes: ["4.0.10", "4.2.14", "4.2.15", "4.4.10", "4.4.11", "4.6.0", "4.6.1"],
+    },
+    {
+      canon: "firefox-esr",
+      file: path.join(ROOT, "tests", "fixtures", "official-cves", "CVE-2024-9680.json"),
+      cpeMatch: (p) => p[3] === "mozilla" && p[4] === "firefox" && p[9] === "esr",
+      probes: ["115.16.0", "115.16.1", "128.0.0", "128.2.0", "128.3.1", "131.0.0"],
+    },
+    {
+      canon: "adobe-acrobat",
+      file: path.join(ROOT, "tests", "fixtures", "official-cves", "multi-branch", "CVE-2020-9713.json"),
+      cpeMatch: (p) => p[3] === "adobe" && p[4] === "acrobat_dc",
+      probes: ["15.006.30523", "15.006.30524", "17.011.30171", "17.011.30172", "20.001.30002", "20.009.20073", "20.009.20074"],
+    },
+  ];
+
+  const allAdvisories = [];
+  const expectations = [];
+  for (const sp of specs) {
+    const { nvd, ranges } = loadOfficialNvdRanges(sp.file, sp.cpeMatch);
+    assert.ok(ranges.length >= 1, `Expected official ranges for ${sp.canon}`);
+    const parsed = feedMod.parseNvd2Record(nvd, sp.canon);
+    assert.ok(parsed.length >= 1, `parseNvd2Record returned 0 rows for ${sp.canon}`);
+    allAdvisories.push(...parsed);
+
+    for (const ver of sp.probes) {
+      // Expected verdict computed directly from saved official NVD JSON ranges!
+      const expected = ranges.some((r) => feedMod.isVersionInRange(ver, r.start, r.startRule, r.end, r.endRule) === true);
+      const jsActual = parsed.some((a) => feedMod.isVersionInRange(ver, a.start_version, a.start_rule, a.target_version, a.version_rule) === true);
+      assert.equal(jsActual, expected, `JS mismatch for ${sp.canon} ${ver} (${nvd.id}): got ${jsActual}, official=${expected}`);
+      expectations.push({ canon: sp.canon, cve: nvd.id, ver, eco: sp.canon === "openssl" ? "system" : "windows_app", expected });
+    }
+  }
+
+  // Explicit assertions from user prompt.
+  const expOf = (canon, ver) => expectations.find((e) => e.canon === canon && e.ver === ver)?.expected;
+  assert.equal(expOf("git", "2.44.1"), false, "Git 2.44.1 must be SAFE for CVE-2024-32002");
+  assert.equal(expOf("git", "2.44.0"), true, "Git 2.44.0 must be VULNERABLE for CVE-2024-32002");
+  assert.equal(expOf("openssl", "1.1.1"), false, "OpenSSL 1.1.1 must be SAFE for CVE-2022-3602");
+  assert.equal(expOf("openssl", "3.0.6"), true, "OpenSSL 3.0.6 must be VULNERABLE for CVE-2022-3602");
+
+  // Render V2 12-column payload, sign it, and verify EVERY SINGLE probe in Blood!
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-r2-3-"));
+  try {
+    const payload = feedMod.renderBtfeedPayload({ advisories: allAdvisories });
+    const advLine = payload.split(/\r?\n/).find((l) => l.startsWith("CVE-"));
+    assert.equal(advLine.split("|").length, 12, `V2 advisory row must have 12 columns, got ${advLine.split("|").length}: ${advLine}`);
+
+    const seedHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const seedPath = path.join(tmpDir, "seed.hex");
+    fs.writeFileSync(seedPath, seedHex, "utf8");
+    const payPath = path.join(tmpDir, "v2.payload.txt");
+    fs.writeFileSync(payPath, payload, "utf8");
+    const v2Feed = path.join(tmpDir, "v2.btfeed");
+    const bRes = spawnSync(feedbuild, ["--payload", payPath, "--seed-file", seedPath, "--version", "2026123121", "--created", "2026-12-31T20:00:00Z", "--out", v2Feed], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(bRes.status, 0, bRes.stdout + bRes.stderr);
+    const pubkey = (bRes.stdout.match(/pubkey:\s*([0-9a-f]{64})/i) || [])[1];
+    assert.ok(pubkey, bRes.stdout);
+
+    // Build items file and run Blood test harness audit-items (built-in default_db + V2 feed).
+    const itemsPath = path.join(tmpDir, "items.txt");
+    const lines = expectations.map((e, i) => `${e.canon}-${i}|${e.ver}|${e.eco}`);
+    // Wait: use exact canonical name with unique check per item via one run per probe group (avoid cross-collision).
+    const byApp = new Map();
+    for (const e of expectations) {
+      if (!byApp.has(e.canon)) byApp.set(e.canon, []);
+      byApp.get(e.canon).push(e);
+    }
+    const maxLen = Math.max(...[...byApp.values()].map((arr) => arr.length));
+    for (let idx = 0; idx < maxLen; idx++) {
+      const batch = [...byApp.values()].map((arr) => arr[idx]).filter(Boolean);
+      const bFile = path.join(tmpDir, `batch-${idx}.txt`);
+      fs.writeFileSync(bFile, batch.map((e) => `${e.canon}|${e.ver}|${e.eco}`).join("\n") + "\n", "utf8");
+      const hRes = spawnSync(harness, ["audit-items", "--items", bFile, "--feed", v2Feed, "--pubkey", pubkey, "--json"], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(hRes.status, 0, `harness audit-items failed: ${hRes.stdout}${hRes.stderr}`);
+      const hJson = JSON.parse(hRes.stdout);
+      const foundSet = new Set((hJson.vulnerabilities || hJson.findings || []).map((f) => `${f.item}|${f.cve}`));
+      for (const e of batch) {
+        assert.equal(foundSet.has(`${e.canon}|${e.cve}`), e.expected, `Blood V2 mismatch for ${e.canon} ${e.ver} (${e.cve}): got ${foundSet.has(`${e.canon}|${e.cve}`)}, want ${e.expected}`);
+      }
+    }
+
+    // Verify Blood built-in default_db (no feed) ALSO gets Git 2.44.1 / OpenSSL 1.1.1 / Firefox ESR right!
+    const builtinCases = [
+      ["git", "2.44.1", "windows_app", "CVE-2024-32002", false],
+      ["git", "2.44.0", "windows_app", "CVE-2024-32002", true],
+      ["openssl", "1.1.1", "system", "CVE-2022-3602", false],
+      ["openssl", "3.0.6", "system", "CVE-2022-3602", true],
+      ["firefox-esr", "128.3.1", "windows_app", "CVE-2024-9680", false],
+      ["firefox-esr", "128.2.0", "windows_app", "CVE-2024-9680", true],
+    ];
+    for (const [name, ver, eco, cve, want] of builtinCases) {
+      fs.writeFileSync(itemsPath, `${name}|${ver}|${eco}\n`, "utf8");
+      const bAudit = spawnSync(harness, ["audit-items", "--items", itemsPath, "--json"], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(bAudit.status, 0, bAudit.stdout + bAudit.stderr);
+      const bJson = JSON.parse(bAudit.stdout);
+      const got = (bJson.vulnerabilities || bJson.findings || []).some((f) => f.cve === cve);
+      assert.equal(got, want, `Blood built-in default_db mismatch for ${name} ${ver} (${cve}): got ${got}, want ${want}`);
+    }
+
+    // Verify V1 (9-column) legacy feed remains readable by Blood.
+    const liveFeedPath = path.join(ROOT, "tests", "fixtures", "live-feed-2026123119.btfeed");
+    const livePub = fs.readFileSync(path.join(ROOT, "tests", "fixtures", "live-feed-2026123119.btfeed.pub"), "utf8").trim();
+    const v1Res = spawnSync(cli, ["feed", "verify", liveFeedPath, "--pubkey", livePub, "--state-file", path.join(tmpDir, "v1.state"), "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(v1Res.status, 0, `V1 feed must remain readable: ${v1Res.stdout}${v1Res.stderr}`);
+    assert.equal(JSON.parse(v1Res.stdout).format_version, 1);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR5-R2-4: CIRCL history reads ALL pages (no 10-page cap), reports totals/drops per app, and fails closed on missing records", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-r2-4-"));
+  try {
+    const pagesSeen = [];
+    const totalCount = 1150;
+    const makeMock = (dropPage = -1) => async (url) => {
+      const u = String(url);
+      if (u.includes("known_exploited_vulnerabilities.json")) return new Response(JSON.stringify({ vulnerabilities: [] }), { status: 200 });
+      if (u.includes("deltaLog.json")) return new Response(JSON.stringify([]), { status: 200 });
+      if (u.includes("/advisories")) return new Response(JSON.stringify([]), { status: 200 });
+      if (u.includes("tweetfeed")) return new Response(JSON.stringify([]), { status: 200 });
+      if (u.includes("vulnerability.circl.lu/api/vulnerability/search/google/chrome")) {
+        const page = Number(new URL(u).searchParams.get("page") || "1");
+        pagesSeen.push(page);
+        if (page === dropPage) {
+          return new Response(JSON.stringify({ results: { fkie_nvd: [] }, total_count: totalCount, page_size: 100, page }), { status: 200 });
+        }
+        const n = page === 12 ? 50 : 100;
+        const recs = Array.from({ length: n }, (_, i) => [
+          `CVE-2025-${10000 + page * 100 + i}`,
+          {
+            id: `CVE-2025-${10000 + page * 100 + i}`,
+            vulnStatus: "Analyzed",
+            descriptions: [{ lang: "en", value: "Chrome test" }],
+            configurations: [{ nodes: [{ cpeMatch: [{ vulnerable: true, criteria: "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*", versionEndExcluding: "130.0.0.1" }] }] }],
+          },
+        ]);
+        return new Response(JSON.stringify({ results: { fkie_nvd: recs }, total_count: totalCount, page_size: 100, page }), { status: 200 });
+      }
+      if (u.includes("vulnerability.circl.lu")) {
+        return new Response(JSON.stringify({ results: {}, total_count: 0, page_size: 100, page: 1 }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const meta = await feedMod.runLiveAggregation({
+      offline: false,
+      refreshApps: true,
+      out: path.join(tmpDir, "all.payload.txt"),
+      meta: path.join(tmpDir, "all.meta.json"),
+      fetchImpl: makeMock(-1),
+    });
+    assert.equal(Math.max(...pagesSeen), 12, `Must read all 12 pages, stopped at ${Math.max(...pagesSeen)}`);
+    const st = meta.app_history_stats?.chrome;
+    assert.ok(st, "meta.app_history_stats.chrome missing");
+    assert.equal(st.source_total, 1150);
+    assert.equal(st.records_read, 1150);
+    assert.ok(st.entries_kept >= 1150, `Expected >=1150 kept, got ${st.entries_kept}`);
+    assert.equal(typeof st.drop_explanation, "string");
+
+    // Missing records (records_read < source_total) must fail closed!
+    pagesSeen.length = 0;
+    await assert.rejects(
+      () => feedMod.runLiveAggregation({
+        offline: false,
+        refreshApps: true,
+        out: path.join(tmpDir, "gap.payload.txt"),
+        fetchImpl: makeMock(5),
+      }),
+      /missing|incomplete|Refusing to publish/i
+    );
+
+    // Explicit cap smaller than totalPages must fail closed instead of silently truncating!
+    await assert.rejects(
+      () => feedMod.runLiveAggregation({
+        offline: false,
+        refreshApps: true,
+        maxAppPages: 10,
+        out: path.join(tmpDir, "cap.payload.txt"),
+        fetchImpl: makeMock(-1),
+      }),
+      /truncated|exceeds|Refusing to publish/i
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR5-R2-5: intel-feed.yml saves gh api -i reply to a file (no head -n 1 pipe / SIGPIPE 141)", () => {
+  const wf = fs.readFileSync(path.join(ROOT, ".github", "workflows", "intel-feed.yml"), "utf8");
+  assert.equal(/gh api -i[^|\n]*\|\s*head\b/.test(wf), false, "intel-feed.yml must NOT pipe gh api -i into head (causes SIGPIPE 141)");
+  assert.match(wf, /gh api -i[^>]*>"\$API_RESP"/, "intel-feed.yml must redirect gh api -i reply to $API_RESP file first");
+  assert.match(wf, /awk\s+'NR==1\s*\{print \$2;\s*exit\}'\s+"\$API_RESP"/, "intel-feed.yml must parse HTTP status from $API_RESP file");
+
+  // Run the file-first pattern 25 times under bash pipefail with a 200KB reply (never SIGPIPE 141).
+  const bashExe = process.platform === "win32" ? "C:\\Program Files\\Git\\bin\\bash.exe" : "bash";
+  if (fs.existsSync(bashExe) || process.platform !== "win32") {
+    const script = `
+set -euo pipefail
+for i in $(seq 1 25); do
+  API_RESP=$(mktemp)
+  { printf 'HTTP/2.0 200 OK\\r\\n'; printf 'X-Pad: %0.sA' $(seq 1 5000); printf '\\r\\n\\r\\n{}'; } > "$API_RESP"
+  ST=$(awk 'NR==1 {print $2; exit}' "$API_RESP")
+  rm -f "$API_RESP"
+  test "$ST" = "200"
+done
+echo OK_25
+`;
+    const r = spawnSync(bashExe, ["-c", script], { encoding: "utf8" });
+    assert.equal(r.status, 0, `File-first status check failed (rc=${r.status}): ${r.stderr}`);
+    assert.match(r.stdout, /OK_25/);
+  }
+});
+
+test("PR5-R2-6: help text and README include missing quarantine restore / ui / feed sync flags and 30s/45s feed sync timeout", () => {
+  const { cli } = getBins();
+  const hRes = spawnSync(cli, ["help"], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(hRes.status, 0);
+  const help = hRes.stdout;
+  const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+  const security = fs.readFileSync(path.join(ROOT, "SECURITY.md"), "utf8");
+  const arch = fs.readFileSync(path.join(ROOT, "docs", "ARCHITECTURE.md"), "utf8");
+
+  for (const [label, pat] of [
+    ["ui --vault", /bloodtest(?:\.exe)? ui[^\n]*--vault/],
+    ["quarantine restore --all", /quarantine restore[^\n]*--all/],
+    ["quarantine restore --to-dir", /quarantine restore[^\n]*--to-dir/],
+    ["quarantine restore --overwrite", /quarantine restore[^\n]*--overwrite/],
+    ["quarantine restore --json", /quarantine restore[^\n]*--json/],
+    ["feed sync --json", /feed sync[^\n]*--json/],
+  ]) {
+    assert.match(help, pat, `bloodtest help missing ${label}`);
+    assert.match(readme, pat, `README.md missing ${label}`);
+  }
+  assert.match(readme, /30-second|30 s/, "README.md must document 30s curl timeout for feed sync");
+  assert.match(readme, /45-second|45 s/, "README.md must document 45s outer timeout for feed sync");
+  assert.match(security, /30-second|30 s/, "SECURITY.md must document 30s feed sync timeout");
+  assert.match(arch, /30\s*s/, "docs/ARCHITECTURE.md must document 30 s feed sync timeout");
 });

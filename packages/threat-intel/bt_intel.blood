@@ -132,7 +132,7 @@ priv fn sign_bundle_format(format_version: u32, seed: [u8; 32], version: u64, cr
     out.to_str() ?? ""
 }
 
-/// Signs a `.btfeed` V2 payload (10-column `[ADVISORIES]` with `lt`/`lte` rules) with Ed25519.
+/// Signs a `.btfeed` V2 payload (12-column `[ADVISORIES]` with start+end ranges) with Ed25519.
 pub fn sign_bundle(seed: [u8; 32], version: u64, created: str, payload: str) -> str {
     sign_bundle_format(2u32, seed, version, created, payload)
 }
@@ -160,7 +160,7 @@ priv fn is_trusted_key(candidate: [u8; 32], trusted: [[u8; 32]]) -> bool {
     false
 }
 
-/// Validates that all V2 `[ADVISORIES]` rows carry an explicit supported rule (`lt` or `lte`).
+/// Validates that all V2 `[ADVISORIES]` rows have 12 columns and valid start/end rules & bounds.
 priv fn validate_payload_format(format_version: u32, payload: str) -> bool {
     if format_version != 2u32 {
         return true
@@ -177,10 +177,19 @@ priv fn validate_payload_format(format_version: u32, payload: str) -> bool {
         }
         if section == "[ADVISORIES]" {
             let parts = trimmed.split("|")
-            if parts.len() < 10u64 {
+            if parts.len() != 12u64 {
+                return false
+            }
+            if bt_vuln.parse_full_version(parts[3u64]).is_none() {
                 return false
             }
             if bt_vuln.parse_version_rule(parts[9u64]).is_none() {
+                return false
+            }
+            let Option.Some(sr) = bt_vuln.parse_start_rule(parts[11u64]) else {
+                return false
+            }
+            if sr != bt_vuln.StartRule.Any && bt_vuln.parse_full_version(parts[10u64]).is_none() {
                 return false
             }
         }
@@ -393,23 +402,34 @@ pub fn apply_bundle(
             } else {
                 Option.Some(bt_vuln.VersionRule.FixedBefore)
             }
-            match (bt_vuln.parse_full_version(target_s), rule_opt) {
-                (Option.Some(_tv), Option.Some(version_rule)) => {
-                    let kev_s = std.text.ascii_lower_str(parts[5u64].trim())
-                    let is_kev = kev_s == "true" || kev_s == "1" || kev_s == "yes"
-                    bt_vuln.add_advisory(mut vuln_db, bt_vuln.Advisory {
-                        cve_id: parts[0u64].trim().clone(),
-                        product: parts[1u64].trim().clone(),
-                        ecosystem: parse_ecosystem(parts[2u64]),
-                        target_version: target_s,
-                        version_rule,
-                        cvss_x10: parse_u32_or(parts[4u64], 70u32),
-                        cisa_kev: is_kev,
-                        severity: parse_severity(parts[6u64]),
-                        summary: parts[7u64].trim().clone(),
-                        fix_hint: parts[8u64].trim().clone(),
-                    })
-                    advisories_added = advisories_added + 1u64
+            let (start_s, start_rule_opt): (str, Option<bt_vuln.StartRule>) = if parts.len() >= 12u64 {
+                (parts[10u64].trim().clone(), bt_vuln.parse_start_rule(parts[11u64]))
+            } else {
+                ("*", Option.Some(bt_vuln.StartRule.Any))
+            }
+            match (bt_vuln.parse_full_version(target_s), rule_opt, start_rule_opt) {
+                (Option.Some(_tv), Option.Some(version_rule), Option.Some(start_rule)) => {
+                    let start_ok = start_rule == bt_vuln.StartRule.Any || bt_vuln.parse_full_version(start_s).is_some()
+                    if start_ok {
+                        let kev_s = std.text.ascii_lower_str(parts[5u64].trim())
+                        let is_kev = kev_s == "true" || kev_s == "1" || kev_s == "yes"
+                        bt_vuln.add_advisory(mut vuln_db, bt_vuln.Advisory {
+                            cve_id: parts[0u64].trim().clone(),
+                            product: parts[1u64].trim().clone(),
+                            ecosystem: parse_ecosystem(parts[2u64]),
+                            start_version: start_s,
+                            start_rule,
+                            target_version: target_s,
+                            version_rule,
+                            from_feed: true,
+                            cvss_x10: parse_u32_or(parts[4u64], 70u32),
+                            cisa_kev: is_kev,
+                            severity: parse_severity(parts[6u64]),
+                            summary: parts[7u64].trim().clone(),
+                            fix_hint: parts[8u64].trim().clone(),
+                        })
+                        advisories_added = advisories_added + 1u64
+                    }
                 }
                 _ => {}
             }
@@ -423,7 +443,7 @@ pub fn apply_bundle(
     }
 }
 
-/// Clean representative sample community feed payload (V2 10-column advisories, RFC 2606 `.invalid` domains).
+/// Clean representative sample community feed payload (V2 12-column advisories, RFC 2606 `.invalid` domains).
 pub fn sample_community_payload() -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
     out.push_str("[HASHES]\n")
@@ -433,6 +453,6 @@ pub fn sample_community_payload() -> str {
     out.push_str("[DOMAINS]\n")
     out.push_str("scam-feed.test.invalid|scam|high|85|signed feed scam domain (RFC 2606 test)\n")
     out.push_str("[ADVISORIES]\n")
-    out.push_str("CVE-2024-99999|sample-demo-app|windows_app|2.0.0|88|false|high|Demo advisory from signed feed|Upgrade sample-demo-app to >= 2.0.0|lt\n")
+    out.push_str("CVE-2024-99999|sample-demo-app|windows_app|2.0.0|88|false|high|Demo advisory from signed feed|Upgrade sample-demo-app to >= 2.0.0|lt|*|any\n")
     out.to_str() ?? ""
 }

@@ -283,6 +283,41 @@ pub fn compare_full_versions(a: FullVersion, b: FullVersion) -> i32 {
     }
 }
 
+/// Lower-bound version rule for affected ranges (V2 12-column `.btfeed` format).
+@derive(Copy, Eq, Show)
+pub enum StartRule {
+    /// No lower bound (`*`).
+    Any,
+    /// Installed version must be `>= start_version`.
+    AtLeast,
+    /// Installed version must be `> start_version`.
+    After,
+}
+
+/// Stable lowercase start-rule label for `.btfeed` V2 rows and JSON reports.
+pub fn start_rule_name(r: StartRule) -> str {
+    match r {
+        StartRule.Any => "any",
+        StartRule.AtLeast => "gte",
+        StartRule.After => "gt",
+    }
+}
+
+/// Strictly parses a `.btfeed` V2 start rule (`"any"`, `"gte"`, or `"gt"`).
+pub fn parse_start_rule(raw: str) -> Option<StartRule> {
+    let l = std.text.ascii_lower_str(raw.trim())
+    if l == "any" {
+        return Option.Some(StartRule.Any)
+    }
+    if l == "gte" {
+        return Option.Some(StartRule.AtLeast)
+    }
+    if l == "gt" {
+        return Option.Some(StartRule.After)
+    }
+    Option.None
+}
+
 /// Evaluates whether `installed` matches `target` under `rule` (`<` or `<=`).
 pub fn is_version_affected(installed: FullVersion, target: FullVersion, rule: VersionRule) -> bool {
     let c = compare_full_versions(installed, target)
@@ -290,6 +325,33 @@ pub fn is_version_affected(installed: FullVersion, target: FullVersion, rule: Ve
         VersionRule.FixedBefore => c < 0i32,
         VersionRule.AffectedUpTo => c <= 0i32,
     }
+}
+
+/// Evaluates whether `installed` falls inside `[start_version/start_rule, end_version/end_rule]`.
+/// Returns `Option.None` if a required bound string fails to parse.
+pub fn is_version_in_range(
+    installed: FullVersion,
+    start_version: str,
+    start_rule: StartRule,
+    end_version: str,
+    end_rule: VersionRule,
+) -> Option<bool> {
+    let lower_ok = match start_rule {
+        StartRule.Any => true,
+        StartRule.AtLeast => {
+            let Option.Some(sv) = parse_full_version(start_version) else { return Option.None }
+            compare_full_versions(installed, sv) >= 0i32
+        }
+        StartRule.After => {
+            let Option.Some(sv) = parse_full_version(start_version) else { return Option.None }
+            compare_full_versions(installed, sv) > 0i32
+        }
+    }
+    if !lower_ok {
+        return Option.Some(false)
+    }
+    let Option.Some(ev) = parse_full_version(end_version) else { return Option.None }
+    Option.Some(is_version_affected(installed, ev, end_rule))
 }
 
 /// Parses a version string into a legacy 3-part SemVer (wraps `parse_full_version`).
@@ -312,13 +374,17 @@ pub fn semver_lt(a: SemVer, b: SemVer) -> bool {
     a.patch < b.patch
 }
 
-/// Known vulnerability advisory affecting versions matching `target_version` and `version_rule`.
+/// Known vulnerability advisory affecting versions inside `[start_version, target_version]`.
 pub struct Advisory {
     pub cve_id: str,
     pub product: str,
     pub ecosystem: Ecosystem,
+    pub start_version: str,
+    pub start_rule: StartRule,
     pub target_version: str,
     pub version_rule: VersionRule,
+    /// True when loaded from a verified `.btfeed` bundle (overrides built-in ranges for the same CVE).
+    pub from_feed: bool,
     /// CVSS v3/v4 base score multiplied by 10 (e.g. 98 == 9.8).
     pub cvss_x10: u32,
     pub cisa_kev: bool,
@@ -557,6 +623,7 @@ pub fn normalize_product(name: str) -> str {
     let lower = std.text.ascii_lower_str(name.trim())
     let base = strip_trailing_noise(lower)
     if base == "google chrome" || base == "chrome" { return "chrome" }
+    if base == "mozilla firefox esr" || base == "firefox esr" || base == "firefox-esr" { return "firefox-esr" }
     if base == "mozilla firefox" || base == "firefox" { return "firefox" }
     if base == "7-zip" || base == "7zip" { return "7-zip" }
     if base == "winrar" || base == "winrar archiver" { return "winrar" }
@@ -607,8 +674,11 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2024-7971",
         product: "chrome",
         ecosystem: Ecosystem.WindowsApp,
+        start_version: "*",
+        start_rule: StartRule.Any,
         target_version: "128.0.6613.84",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 96u32,
         cisa_kev: true,
         severity: bt_core.Severity.Critical,
@@ -619,8 +689,11 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2024-9680",
         product: "firefox",
         ecosystem: Ecosystem.WindowsApp,
+        start_version: "*",
+        start_rule: StartRule.Any,
         target_version: "131.0.2",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 98u32,
         cisa_kev: true,
         severity: bt_core.Severity.Critical,
@@ -628,11 +701,44 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         fix_hint: "Update Mozilla Firefox via Menu -> Help -> About Firefox",
     })
     add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-9680",
+        product: "firefox-esr",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "*",
+        start_rule: StartRule.Any,
+        target_version: "115.16.1",
+        version_rule: VersionRule.FixedBefore,
+        from_feed: false,
+        cvss_x10: 98u32,
+        cisa_kev: true,
+        severity: bt_core.Severity.Critical,
+        summary: "Use-after-free in Animation timelines allowing code execution in Firefox ESR < 115.16.1.",
+        fix_hint: "Update Mozilla Firefox ESR to >= 115.16.1 or >= 128.3.1",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-9680",
+        product: "firefox-esr",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "128.1.0",
+        start_rule: StartRule.AtLeast,
+        target_version: "128.3.1",
+        version_rule: VersionRule.FixedBefore,
+        from_feed: false,
+        cvss_x10: 98u32,
+        cisa_kev: true,
+        severity: bt_core.Severity.Critical,
+        summary: "Use-after-free in Animation timelines allowing code execution in Firefox ESR 128.1.0–128.3.0.",
+        fix_hint: "Update Mozilla Firefox ESR to >= 128.3.1",
+    })
+    add_advisory(mut db, Advisory {
         cve_id: "CVE-2025-0411",
         product: "7-zip",
         ecosystem: Ecosystem.WindowsApp,
+        start_version: "*",
+        start_rule: StartRule.Any,
         target_version: "24.09",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 70u32,
         cisa_kev: true,
         severity: bt_core.Severity.High,
@@ -643,8 +749,11 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2024-11477",
         product: "7-zip",
         ecosystem: Ecosystem.WindowsApp,
+        start_version: "*",
+        start_rule: StartRule.Any,
         target_version: "24.07",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 78u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
@@ -655,8 +764,11 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2023-38831",
         product: "winrar",
         ecosystem: Ecosystem.WindowsApp,
+        start_version: "*",
+        start_rule: StartRule.Any,
         target_version: "6.23",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 78u32,
         cisa_kev: true,
         severity: bt_core.Severity.High,
@@ -667,8 +779,11 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2023-47359",
         product: "vlc",
         ecosystem: Ecosystem.WindowsApp,
+        start_version: "*",
+        start_rule: StartRule.Any,
         target_version: "3.0.20",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 98u32,
         cisa_kev: false,
         severity: bt_core.Severity.Critical,
@@ -679,32 +794,162 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2026-34626",
         product: "adobe-acrobat",
         ecosystem: Ecosystem.WindowsApp,
-        target_version: "26.001.21431",
+        start_version: "24.0.0",
+        start_rule: StartRule.AtLeast,
+        target_version: "24.001.30365",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 63u32,
         cisa_kev: false,
         severity: bt_core.Severity.Medium,
-        summary: "Adobe Acrobat / Reader prototype pollution could allow arbitrary file read when opening a malicious file.",
+        summary: "Adobe Acrobat Classic prototype pollution could allow arbitrary file read when opening a malicious file.",
+        fix_hint: "Update Adobe Acrobat Classic to 24.001.30365 or newer via Help -> Check for Updates",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2026-34626",
+        product: "adobe-acrobat",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "15.008.20082",
+        start_rule: StartRule.AtLeast,
+        target_version: "26.001.21431",
+        version_rule: VersionRule.FixedBefore,
+        from_feed: false,
+        cvss_x10: 63u32,
+        cisa_kev: false,
+        severity: bt_core.Severity.Medium,
+        summary: "Adobe Acrobat / Reader Continuous prototype pollution could allow arbitrary file read when opening a malicious file.",
         fix_hint: "Update Adobe Acrobat/Reader to 26.001.21431 or newer via Help -> Check for Updates",
     })
     add_advisory(mut db, Advisory {
         cve_id: "CVE-2022-3602",
         product: "openssl",
         ecosystem: Ecosystem.System,
+        start_version: "3.0.0",
+        start_rule: StartRule.AtLeast,
         target_version: "3.0.7",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 75u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
         summary: "X.509 certificate verification name-constraint buffer overrun in OpenSSL 3.0.0–3.0.6.",
         fix_hint: "Upgrade OpenSSL to 3.0.7+ (or latest LTS release)",
     })
+    // Official NVD 2.0 multi-branch ranges for Git CVE-2024-32002 (2.44.1 is NOT affected).
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-32002",
+        product: "git",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "*",
+        start_rule: StartRule.Any,
+        target_version: "2.39.4",
+        version_rule: VersionRule.FixedBefore,
+        from_feed: false,
+        cvss_x10: 90u32,
+        cisa_kev: false,
+        severity: bt_core.Severity.Critical,
+        summary: "Git recursive clone symlink RCE on case-insensitive filesystems (official multi-branch range).",
+        fix_hint: "Upgrade Git for Windows to 2.39.4/2.40.2/2.41.1/2.42.2/2.43.4/2.44.1/2.45.1 or newer",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-32002",
+        product: "git",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "2.40.0",
+        start_rule: StartRule.AtLeast,
+        target_version: "2.40.2",
+        version_rule: VersionRule.FixedBefore,
+        from_feed: false,
+        cvss_x10: 90u32,
+        cisa_kev: false,
+        severity: bt_core.Severity.Critical,
+        summary: "Git recursive clone symlink RCE on case-insensitive filesystems (2.40.0–2.40.1).",
+        fix_hint: "Upgrade Git for Windows to 2.40.2 or newer",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-32002",
+        product: "git",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "2.41.0",
+        start_rule: StartRule.AtLeast,
+        target_version: "2.41.0",
+        version_rule: VersionRule.AffectedUpTo,
+        from_feed: false,
+        cvss_x10: 90u32,
+        cisa_kev: false,
+        severity: bt_core.Severity.Critical,
+        summary: "Git recursive clone symlink RCE on case-insensitive filesystems (2.41.0).",
+        fix_hint: "Upgrade Git for Windows to 2.41.1 or newer",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-32002",
+        product: "git",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "2.42.0",
+        start_rule: StartRule.AtLeast,
+        target_version: "2.42.2",
+        version_rule: VersionRule.FixedBefore,
+        from_feed: false,
+        cvss_x10: 90u32,
+        cisa_kev: false,
+        severity: bt_core.Severity.Critical,
+        summary: "Git recursive clone symlink RCE on case-insensitive filesystems (2.42.0–2.42.1).",
+        fix_hint: "Upgrade Git for Windows to 2.42.2 or newer",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-32002",
+        product: "git",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "2.43.0",
+        start_rule: StartRule.AtLeast,
+        target_version: "2.43.4",
+        version_rule: VersionRule.FixedBefore,
+        from_feed: false,
+        cvss_x10: 90u32,
+        cisa_kev: false,
+        severity: bt_core.Severity.Critical,
+        summary: "Git recursive clone symlink RCE on case-insensitive filesystems (2.43.0–2.43.3).",
+        fix_hint: "Upgrade Git for Windows to 2.43.4 or newer",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-32002",
+        product: "git",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "2.44.0",
+        start_rule: StartRule.AtLeast,
+        target_version: "2.44.0",
+        version_rule: VersionRule.AffectedUpTo,
+        from_feed: false,
+        cvss_x10: 90u32,
+        cisa_kev: false,
+        severity: bt_core.Severity.Critical,
+        summary: "Git recursive clone symlink RCE on case-insensitive filesystems (2.44.0).",
+        fix_hint: "Upgrade Git for Windows to 2.44.1 or newer",
+    })
+    add_advisory(mut db, Advisory {
+        cve_id: "CVE-2024-32002",
+        product: "git",
+        ecosystem: Ecosystem.WindowsApp,
+        start_version: "2.45.0",
+        start_rule: StartRule.AtLeast,
+        target_version: "2.45.0",
+        version_rule: VersionRule.AffectedUpTo,
+        from_feed: false,
+        cvss_x10: 90u32,
+        cisa_kev: false,
+        severity: bt_core.Severity.Critical,
+        summary: "Git recursive clone symlink RCE on case-insensitive filesystems (2.45.0).",
+        fix_hint: "Upgrade Git for Windows to 2.45.1 or newer",
+    })
     add_advisory(mut db, Advisory {
         cve_id: "CVE-2024-43796",
         product: "express",
         ecosystem: Ecosystem.Npm,
+        start_version: "*",
+        start_rule: StartRule.Any,
         target_version: "4.20.0",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 50u32,
         cisa_kev: false,
         severity: bt_core.Severity.Medium,
@@ -715,20 +960,26 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2023-49083",
         product: "cryptography",
         ecosystem: Ecosystem.PyPi,
+        start_version: "3.1",
+        start_rule: StartRule.AtLeast,
         target_version: "41.0.6",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 59u32,
         cisa_kev: false,
         severity: bt_core.Severity.Medium,
-        summary: "NULL pointer dereference loading crafted PKCS7 certificates in cryptography < 41.0.6.",
+        summary: "NULL pointer dereference loading crafted PKCS7 certificates in cryptography 3.1–41.0.5.",
         fix_hint: "Upgrade Python package cryptography to >= 41.0.6",
     })
     add_advisory(mut db, Advisory {
         cve_id: "CVE-2023-26964",
         product: "h2",
         ecosystem: Ecosystem.Cargo,
+        start_version: "*",
+        start_rule: StartRule.Any,
         target_version: "0.3.17",
         version_rule: VersionRule.FixedBefore,
+        from_feed: false,
         cvss_x10: 75u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
@@ -766,44 +1017,64 @@ pub fn audit_items_detailed(items: [InstalledItem], db: AdvisoryDb) -> AuditRepo
                     })
                     continue
                 }
-                let seen_cves = Vec.new<str>()
-                let len = adv_list.len()
-                for offset in 0u64..len {
-                    let adv = adv_list[len - 1u64 - offset]
-                    let already_seen = for sc in seen_cves {
-                        if sc == adv.cve_id {
-                            break true
-                        }
-                    } else {
-                        false
-                    }
-                    if already_seen {
-                        continue
-                    }
+                // Collect CVEs that have at least one verified feed entry so feed ranges replace built-in ranges.
+                let feed_cves = Vec.new<str>()
+                for i in 0u64..adv_list.len() {
+                    let adv = adv_list[i]
                     let eco_match = adv.ecosystem == item.ecosystem
                         || adv.ecosystem == Ecosystem.System
                         || item.ecosystem == Ecosystem.System
-                    if eco_match {
-                        seen_cves.push(adv.cve_id.clone())
-                        match parse_full_version(adv.target_version) {
-                            Option.Some(target_ver) => {
-                                if is_version_affected(ver, target_ver, adv.version_rule) {
-                                    findings.push(VulnFinding {
-                                        cve_id: adv.cve_id.clone(),
-                                        item_name: item.name.clone(),
-                                        installed_version: item.version.clone(),
-                                        fixed_version: adv.target_version.clone(),
-                                        version_rule: adv.version_rule,
-                                        cvss_x10: adv.cvss_x10,
-                                        cisa_kev: adv.cisa_kev,
-                                        severity: adv.severity,
-                                        summary: adv.summary.clone(),
-                                        fix_hint: adv.fix_hint.clone(),
-                                    })
-                                }
-                            }
-                            Option.None => {}
+                    if eco_match && adv.from_feed {
+                        let dup = for fc in feed_cves {
+                            if fc == adv.cve_id { break true }
+                        } else { false }
+                        if !dup {
+                            feed_cves.push(adv.cve_id.clone())
                         }
+                    }
+                }
+                // Check ALL candidate ranges for a CVE before deciding; report each matching CVE once.
+                let reported_cves = Vec.new<str>()
+                let len = adv_list.len()
+                for offset in 0u64..len {
+                    let adv = adv_list[len - 1u64 - offset]
+                    let eco_match = adv.ecosystem == item.ecosystem
+                        || adv.ecosystem == Ecosystem.System
+                        || item.ecosystem == Ecosystem.System
+                    if !eco_match {
+                        continue
+                    }
+                    if !adv.from_feed {
+                        let overridden = for fc in feed_cves {
+                            if fc == adv.cve_id { break true }
+                        } else { false }
+                        if overridden {
+                            continue
+                        }
+                    }
+                    let already_reported = for rc in reported_cves {
+                        if rc == adv.cve_id { break true }
+                    } else { false }
+                    if already_reported {
+                        continue
+                    }
+                    match is_version_in_range(ver, adv.start_version, adv.start_rule, adv.target_version, adv.version_rule) {
+                        Option.Some(true) => {
+                            reported_cves.push(adv.cve_id.clone())
+                            findings.push(VulnFinding {
+                                cve_id: adv.cve_id.clone(),
+                                item_name: item.name.clone(),
+                                installed_version: item.version.clone(),
+                                fixed_version: adv.target_version.clone(),
+                                version_rule: adv.version_rule,
+                                cvss_x10: adv.cvss_x10,
+                                cisa_kev: adv.cisa_kev,
+                                severity: adv.severity,
+                                summary: adv.summary.clone(),
+                                fix_hint: adv.fix_hint.clone(),
+                            })
+                        }
+                        _ => {}
                     }
                 }
             }

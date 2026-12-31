@@ -10,6 +10,11 @@ on:
         type: boolean
         required: false
         default: false
+      refresh_apps:
+        description: "Force a full per-app CIRCL history refresh on top of the existing signed feed"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -35,34 +40,34 @@ jobs:
           sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Check & download previous published feed (404-only backfill, pinned pubkey)
+      - name: Check & download previous published feed (file-first HTTP check, pinned pubkey)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PINNED_PUBKEY: ${{ vars.BLOODTEST_FEED_PUBKEY_HEX }}
         run: |
           set -euo pipefail
           mkdir -p target/prev
+          API_RESP=$(mktemp)
           API_ERR=$(mktemp)
+          trap 'rm -f "$API_RESP" "$API_ERR"' EXIT
           set +e
-          HTTP_STATUS=$(gh api -i "repos/${{ github.repository }}/releases/tags/intel-feed-latest" 2>"$API_ERR" | head -n 1 | awk '{print $2}')
+          gh api -i "repos/${{ github.repository }}/releases/tags/intel-feed-latest" >"$API_RESP" 2>"$API_ERR"
           GH_RC=$?
           set -e
+          HTTP_STATUS=$(awk 'NR==1 {print $2; exit}' "$API_RESP")
           if [ "$GH_RC" -ne 0 ]; then
-            if grep -q "HTTP 404" "$API_ERR" || [ "$HTTP_STATUS" = "404" ]; then
+            if [ "$HTTP_STATUS" = "404" ] || grep -q "HTTP 404" "$API_ERR"; then
               echo "PREV_READY=0" >> "$GITHUB_ENV"
-              echo "notice: intel-feed-latest release returned 404 (not yet created); running initial backfill"
-              rm -f "$API_ERR"
+              echo "notice: intel-feed-latest release returned 404 (not yet created); running initial full backfill"
               exit 0
             fi
             echo "error: failed to query intel-feed-latest release (rc=$GH_RC status=${HTTP_STATUS:-unknown}):" >&2
             cat "$API_ERR" >&2
-            rm -f "$API_ERR"
             exit 1
           fi
-          rm -f "$API_ERR"
           if [ "$HTTP_STATUS" = "404" ]; then
             echo "PREV_READY=0" >> "$GITHUB_ENV"
-            echo "notice: intel-feed-latest release returned 404 (not yet created); running initial backfill"
+            echo "notice: intel-feed-latest release returned 404 (not yet created); running initial full backfill"
             exit 0
           fi
           if [ "$HTTP_STATUS" != "200" ]; then
@@ -75,6 +80,7 @@ jobs:
           fi
           gh release download intel-feed-latest \
             --pattern "community.btfeed" \
+            --pattern "community.meta.json" \
             --dir target/prev
           if [ ! -s target/prev/community.btfeed ]; then
             echo "error: downloaded target/prev/community.btfeed is missing or empty" >&2
@@ -82,19 +88,23 @@ jobs:
           fi
           echo "PREV_READY=1" >> "$GITHUB_ENV"
 
-      - name: Aggregate real-time CVE & IOC feeds (CISA KEV + cvelistV5 + GHSA + per-app backfill + TweetFeed)
+      - name: Aggregate real-time CVE & IOC feeds (CISA KEV + cvelistV5 cursor + GHSA + daily full app history + TweetFeed)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PINNED_PUBKEY: ${{ vars.BLOODTEST_FEED_PUBKEY_HEX }}
+          REFRESH_APPS: ${{ inputs.refresh_apps || false }}
         run: |
           set -euo pipefail
           mkdir -p target
           if [ "${PREV_READY:-0}" = "1" ]; then
-            node scripts/fetch-cve-feed.mjs \
-              --prev-feed target/prev/community.btfeed \
-              --prev-pubkey "$PINNED_PUBKEY" \
-              --out target/community.payload.txt \
-              --meta target/community.meta.json
+            ARGS=(--prev-feed target/prev/community.btfeed --prev-pubkey "$PINNED_PUBKEY" --out target/community.payload.txt --meta target/community.meta.json)
+            if [ -s target/prev/community.meta.json ]; then
+              ARGS+=(--prev-meta target/prev/community.meta.json)
+            fi
+            if [ "$REFRESH_APPS" = "true" ]; then
+              ARGS+=(--refresh-apps)
+            fi
+            node scripts/fetch-cve-feed.mjs "${ARGS[@]}"
           else
             node scripts/fetch-cve-feed.mjs \
               --backfill \

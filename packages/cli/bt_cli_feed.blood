@@ -336,7 +336,7 @@ priv fn load_verified_feed_from_args(args: [str], min_version: u64) -> FeedLoadR
 
 priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio } {
     if args.len() < 2u64 {
-        let _ok = write_out_quiet("error: feed requires subcommand: test-sign <out> [--version <N>] [--created <rfc3339>] | verify <file> --pubkey <64-hex> [--state-file <p>] [--json] | sync --url <https-url> --out <file> --pubkey <64-hex> [--min-version <N>] [--state-file <p>]\n")
+        let _ok = write_out_quiet("error: feed requires subcommand: test-sign <out> [--version <N>] [--created <rfc3339>] | verify <file> --pubkey <64-hex> [--state-file <p>] [--json] | sync --url <https-url> --out <file> --pubkey <64-hex> [--min-version <N>] [--state-file <p>] [--json]\n")
         return 2u8
     }
     let sub = args[1u64]

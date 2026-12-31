@@ -25,7 +25,7 @@ bloodtest/
 │   ├── engine-signatures/ (bt_sigs, caps: [])        # Works (EICAR built-in; optional signed feeds)
 │   ├── engine-inspect/    (bt_inspect, caps: [])     # Works — Magic bytes, PE32/PE32+, script heuristics
 │   ├── engine-web/        (bt_web, caps: [])         # Works (4 .invalid built-in; real feeds Planned)
-│   ├── engine-vuln/       (bt_vuln, caps: [])        # Works (11 verified CVEs, full-part versions, Git .windows.N, Could not compare)
+│   ├── engine-vuln/       (bt_vuln, caps: [])        # Works (12 verified CVEs / 21 ranges, Git .windows.N, Could not compare)
 │   ├── engine-exposure/   (bt_exposure, caps: [])    # Works — Loopback/LAN scope, netstat parser
 │   ├── engine-hardening/  (bt_hardening, caps: [])   # Works — HomeSafe & Strict posture checks
 │   ├── engine-autoruns/   (bt_autoruns, caps: [])    # Works — Run/Winlogon/AppInit/Tasks audit
