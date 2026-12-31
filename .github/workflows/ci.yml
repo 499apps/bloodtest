@@ -298,7 +298,7 @@ jobs:
           Write-Host ("  [timing] ui-ux.test.mjs: {0:N2}s (exit={1})" -f $sw.Elapsed.TotalSeconds, $ec)
           if ($ec -ne 0) { exit $ec }
 
-      - name: Run R1 safety tests alone (Windows N2 shard 2, D: SSD)
+      - name: Run R1 safety tests alone (Windows N2 shard 2, D-drive SSD)
         if: matrix.shard == 2
         shell: pwsh
         run: |
