@@ -14,12 +14,12 @@ export const GATE0B_PART_1_TESTS = [
   "Fix 4 (N1): single commands say 'Not checked' with null counts/score for not_supported, timed_out, failed",
   "Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 in Strict, 1 failed exit 1 with UAC off",
   "Round 2 Fix 3: incomplete areas show 'Not fully checked' + findings so far in health and dashboard; empty shows 'Not checked'",
-  "Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, restore good record, failed restore and unreadable vault exit 2",
   "Pre-0c Fix 1: delayed 8.3 long-path lookup still quarantines .txt quickly and unresolvable root refuses in plain English",
   "PR3 Review: file removed by another program before final step reports gone and keeps restorable backup (CLI + daemon)",
 ];
 
 export const GATE0B_PART_2_TESTS = [
+  "Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, restore good record, failed restore and unreadable vault exit 2",
   "Round 2 Fix 5: shipped bloodtest binary ignores fake-result BLOODTEST_COLLECTOR_FAULT values alone and together in CLI and dashboard",
   "Pre-0c Fix 2 & 3: brief file lock retries safely, persistent lock explains plainly, and modified file is never deleted",
   "Pre-0c Fix 3: daemon refused_details explain in plain words that file is still there, why, and what to do next",

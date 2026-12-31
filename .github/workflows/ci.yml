@@ -338,6 +338,7 @@ jobs:
           Step-Time "blood load" { blood load .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           Step-Time "blood check" { blood check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           Step-Time "blood lint" { blood lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "blood test --all-reaching" { blood test --all-reaching; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           $c = Join-Path $env:TEMP "bloodtest.exe"
           $d = Join-Path $env:TEMP "bloodtest-daemon.exe"
           $f = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
@@ -473,9 +474,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, rounds: 22, extra: "UI/UX" }
-          - { shard: 2, rounds: 15, extra: "R1 Safety" }
-          - { shard: 3, rounds: 13, extra: "Blood Tests" }
+          - { shard: 1, rounds: 16, extra: "UI/UX" }
+          - { shard: 2, rounds: 16, extra: "R1 Safety" }
+          - { shard: 3, rounds: 18, extra: "N2" }
     steps:
       - name: Checkout (LF endings, no symlinks)
         uses: actions/checkout@v4
@@ -546,18 +547,6 @@ jobs:
             $dsw.Stop()
             Write-Host ("  [timing] build bt_daemon.main (shard 2): {0:N2}s" -f $dsw.Elapsed.TotalSeconds)
           }
-
-      - name: Run blood test --all-reaching (Windows N2 shard 3)
-        if: matrix.shard == 3
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $sw = [System.Diagnostics.Stopwatch]::StartNew()
-          blood test --all-reaching
-          $ec = $LASTEXITCODE
-          $sw.Stop()
-          Write-Host ("  [timing] blood test --all-reaching: {0:N2}s (exit={1})" -f $sw.Elapsed.TotalSeconds, $ec)
-          if ($ec -ne 0) { exit $ec }
 
       - name: Run N2 shard ${{ matrix.shard }}/3 (${{ matrix.rounds }} rounds)
         shell: pwsh
