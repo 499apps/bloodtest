@@ -200,3 +200,9 @@ test("CI config guard: Windows N2 shards total exactly 50 rounds and test harnes
     walk(instDir);
   }
 });
+
+test("TEMP PURPOSEFUL FAILURE PROOF (run 1: N2 shard 1/3)", () => {
+  if (process.env.BLOODTEST_N2_SHARD === "1/3") {
+    assert.fail("Intentional CI failure proof for windows-latest N2 shard 1/3");
+  }
+});
