@@ -2,7 +2,8 @@
   "gate": "0b",
   "branch": "phase0/truth-and-safety",
   "base_commit": "56578c4dc6094a2c654628be63e217d700f50673",
-  "timestamp_utc": "2026-12-31T01:57:34Z",
+  "verified_code_commit": "44715086bc5d1c21a62d0227673b022c5b37f6ca",
+  "timestamp_utc": "2026-12-31T03:16:56Z",
   "items": {
     "N1": {
       "title": "Never give a score for checks that did not run",
@@ -34,16 +35,40 @@
       "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt",
       "windows_unit_test": "evidence/gate-0b/blood-check-lint-test.txt"
+    },
+    "Fix1": {
+      "title": "Partial settings failure blocks score/grade; D10 confirmed-missing table",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/fix1-partial-settings-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "Fix2": {
+      "title": "Unreadable vault never looks empty across list, restore --all, and dashboard",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/fix2-unreadable-vault-repro.txt",
+      "after_proof": "evidence/gate-0b/fix2-unreadable-vault-after.txt"
+    },
+    "Fix3": {
+      "title": "Locale-independent Windows collectors (.NET Registry, ServiceController, Schedule.Service, netstat remote addr)",
+      "status": "passed_3os_ci_saved_fixtures",
+      "before_proof": "evidence/gate-0b/before/fix3-locale-repro.txt",
+      "after_proof": "evidence/gate-0b/blood-check-lint-test.txt"
+    },
+    "Fix4": {
+      "title": "Shared single-check formatters say Not checked with null counts/score",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/fix4-single-checks-repro.txt",
+      "after_proof": "evidence/gate-0b/fix4-single-checks-after.txt"
     }
   },
   "suites": {
-    "blood_unit_tests": "89/89 passed (0 errors, 0 warnings, 2 advice)",
-    "gate0b_reliability": "5/5 passed (317334ms)",
-    "safety_r1": "4/4 passed (26761ms)",
-    "security_r2": "1/1 passed (4983ms)",
-    "cve_feed": "2/2 passed (647ms)",
-    "backend": "4/4 passed (3337ms)",
-    "ui_ux": "2/2 passed (14795ms)"
+    "blood_unit_tests": "93/93 passed (0 errors, 0 warnings, 1 advice)",
+    "gate0b_reliability": "9/9 passed (279353ms)",
+    "safety_r1": "4/4 passed (25650ms)",
+    "security_r2": "1/1 passed (4937ms)",
+    "cve_feed": "2/2 passed (1108ms)",
+    "backend": "4/4 passed (3136ms)",
+    "ui_ux": "2/2 passed (14615ms)"
   },
-  "ci_run": "https://github.com/499apps/bloodtest/actions/runs/52886115165"
+  "ci_run": "https://github.com/499apps/bloodtest/actions/runs/52891712273"
 }
