@@ -7,68 +7,70 @@
   "items": {
     "N1": {
       "title": "Never give a score for checks that did not run",
-      "status": "passed_3os_ci",
+      "status": "passed_linux_macos_ci_windows_masked",
       "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
     },
     "N2": {
       "title": "Two scans must never create two vault keys",
-      "status": "passed_3os_ci",
+      "status": "passed_linux_macos_ci_windows_masked",
       "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
     },
     "N3": {
       "title": "Make quarantine and restore safe",
-      "status": "passed_3os_ci",
+      "status": "passed_linux_macos_ci_windows_masked",
       "before_proof": "evidence/gate-0b/before/n3-overwrite-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
     },
     "N4": {
       "title": "Finish the scan, and report what was skipped",
-      "status": "passed_3os_ci",
+      "status": "passed_linux_macos_ci_windows_masked",
       "before_proof": "evidence/gate-0b/before/n4-skip-and-missing-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
     },
     "N5": {
       "title": "Protect Microsoft and Windows files in every program",
-      "status": "passed_3os_ci",
+      "status": "failed_windows_ci",
+      "failure_note": "Windows CI log in run 52892700747 failed with: CLI deleted relative protected file!",
       "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt",
       "windows_unit_test": "evidence/gate-0b/blood-check-lint-test.txt"
     },
     "Fix1": {
       "title": "Partial settings failure blocks score/grade; D10 confirmed-missing table",
-      "status": "passed_3os_ci",
+      "status": "passed_linux_macos_ci_windows_masked",
       "before_proof": "evidence/gate-0b/before/fix1-partial-settings-repro.txt",
       "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
     },
     "Fix2": {
       "title": "Unreadable vault never looks empty across list, restore --all, and dashboard",
-      "status": "passed_3os_ci",
+      "status": "passed_linux_macos_ci_windows_masked",
       "before_proof": "evidence/gate-0b/before/fix2-unreadable-vault-repro.txt",
       "after_proof": "evidence/gate-0b/fix2-unreadable-vault-after.txt"
     },
     "Fix3": {
       "title": "Locale-independent Windows collectors (.NET Registry, ServiceController, Schedule.Service, netstat remote addr)",
-      "status": "passed_3os_ci_saved_fixtures",
+      "status": "passed_linux_macos_ci_windows_masked",
       "before_proof": "evidence/gate-0b/before/fix3-locale-repro.txt",
       "after_proof": "evidence/gate-0b/blood-check-lint-test.txt"
     },
     "Fix4": {
       "title": "Shared single-check formatters say Not checked with null counts/score",
-      "status": "passed_3os_ci",
+      "status": "passed_linux_macos_ci_windows_masked",
       "before_proof": "evidence/gate-0b/before/fix4-single-checks-repro.txt",
       "after_proof": "evidence/gate-0b/fix4-single-checks-after.txt"
     }
   },
   "suites": {
     "blood_unit_tests": "93/93 passed (0 errors, 0 warnings, 1 advice)",
-    "gate0b_reliability": "9/9 passed (279353ms)",
-    "safety_r1": "4/4 passed (25650ms)",
+    "gate0b_reliability": "failed_windows_ci (N5 failed on windows-latest; 9/9 local)",
+    "safety_r1": "failed_windows_ci (1,000-file test timed out at 120s on windows-latest; 4/4 local)",
     "security_r2": "1/1 passed (4937ms)",
     "cve_feed": "2/2 passed (1108ms)",
     "backend": "4/4 passed (3136ms)",
     "ui_ux": "2/2 passed (14615ms)"
   },
-  "ci_run": "https://github.com/499apps/bloodtest/actions/runs/52891712273"
+  "ci_run": "https://github.com/499apps/bloodtest/actions/runs/52892700747",
+  "ci_run_note": "Run 52892700747 (and runs since 99ff30e) falsely reported green on Windows despite 2 not ok lines (R1 1,000-file timeout + N5 RUNNER~1) because pwsh only reported the last command exit code. Round 2 Fix 1a exposes real red status."
 }

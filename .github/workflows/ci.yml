@@ -72,6 +72,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p target
           blood load .
           blood check
@@ -91,26 +92,47 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path target | Out-Null
           blood load .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood lint
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood test --all-reaching
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $c = Join-Path $env:TEMP "bloodtest.exe"
           $d = Join-Path $env:TEMP "bloodtest-daemon.exe"
           $f = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
           blood build bt_cli.main -o $c
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood build bt_daemon.main -o $d
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood build bt_feedbuild.main -o $f
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item -Force $c target\bloodtest.exe
           Copy-Item -Force $d target\bloodtest-daemon.exe
           Copy-Item -Force $f target\bloodtest-feedbuild.exe
           $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
           $env:BLOODTEST_DAEMON_BIN = (Resolve-Path target\bloodtest-daemon.exe).Path
           $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
-          node --test tests/safety-r1.test.mjs
-          node --test tests/gate0b-reliability.test.mjs
-          node --test tests/security-r2.test.mjs
-          node --test tests/cve-feed.test.mjs
-          node --test tests/backend.test.mjs
-          node --test tests/ui-ux.test.mjs
+          $failed = 0
+          foreach ($suite in @(
+            "tests/safety-r1.test.mjs",
+            "tests/gate0b-reliability.test.mjs",
+            "tests/security-r2.test.mjs",
+            "tests/cve-feed.test.mjs",
+            "tests/backend.test.mjs",
+            "tests/ui-ux.test.mjs"
+          )) {
+            node --test $suite
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "::error::Node test suite failed: $suite (exit $LASTEXITCODE)"
+              $failed++
+            }
+          }
+          if ($failed -ne 0) {
+            Write-Error "$failed Node test suite(s) failed"
+            exit 1
+          }

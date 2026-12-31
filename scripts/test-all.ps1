@@ -6,17 +6,19 @@ $ErrorActionPreference = "Stop"
 $env:PATH = "C:\Users\a\AppData\Local\Programs\Blood\bin;C:\Program Files\LLVM\bin;" + $env:PATH
 $env:LIB = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.41.34120\lib\x64;C:\Program Files (x86)\Windows Kits\10\Lib\10.0.22621.0\um\x64;C:\Program Files (x86)\Windows Kits\10\Lib\10.0.22621.0\ucrt\x64"
 
-Write-Host "=== 1/8 Blood check & lint ==="
+Write-Host "=== 1/9 Blood load, check & lint ==="
+blood load .
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 blood check
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 blood lint
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "=== 2/8 Blood unit & fuzz tests ==="
+Write-Host "=== 2/9 Blood unit & fuzz tests ==="
 blood test --all-reaching
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "=== 3/8 Build BloodTest CLI, daemon & feedbuild binaries ==="
+Write-Host "=== 3/9 Build BloodTest CLI, daemon & feedbuild binaries ==="
 New-Item -ItemType Directory -Force -Path target | Out-Null
 $tmpExe = Join-Path $env:TEMP "bloodtest.exe"
 $tmpDaemon = Join-Path $env:TEMP "bloodtest-daemon.exe"
@@ -34,23 +36,27 @@ $env:BLOODTEST_BIN = $tmpExe
 $env:BLOODTEST_DAEMON_BIN = $tmpDaemon
 $env:BLOODTEST_FEEDBUILD_BIN = $tmpFb
 
-Write-Host "=== 4/8 R1 file-safety & DPAPI tests (1,000-file round-trip + crash survival) ==="
+Write-Host "=== 4/9 R1 file-safety & DPAPI tests (1,000-file round-trip + crash survival) ==="
 node --test tests/safety-r1.test.mjs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "=== 5/8 R2 localhost security tests (Host/Origin/token/CSRF/431/slow-client) ==="
+Write-Host "=== 5/9 Gate 0b reliability tests (N1-N5) ==="
+node --test tests/gate0b-reliability.test.mjs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Host "=== 6/9 R2 localhost security tests (Host/Origin/token/CSRF/431/slow-client) ==="
 node --test tests/security-r2.test.mjs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "=== 6/8 Real-time CVE & IOC feed aggregator E2E tests ==="
+Write-Host "=== 7/9 Real-time CVE & IOC feed aggregator E2E tests ==="
 node --test tests/cve-feed.test.mjs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "=== 7/8 Backend API, CLI E2E, & Asset Integrity tests ==="
+Write-Host "=== 8/9 Backend API, CLI E2E, & Asset Integrity tests ==="
 node --test tests/backend.test.mjs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "=== 8/8 Headless Chromium UI/UX & WCAG AA tests ==="
+Write-Host "=== 9/9 Headless Chromium UI/UX & WCAG AA tests ==="
 node --test tests/ui-ux.test.mjs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
