@@ -1,0 +1,16 @@
+Fix 3 Before Proof (commit 6bdfe59)
+===================================
+Issue: Threats already found are hidden when an area is incomplete.
+
+Source evidence:
+- packages/webui/bt_webui.blood:569 (ports), 573 (autoruns), 577 (apps/vulns),
+  582 (adware), 584 (rootkit):
+  When `d.collector_status && d.collector_status !== 'checked'`, the dashboard clears
+  `dashCache.<area> = null`, calls `renderDashFindings()` (dropping already-found
+  findings), and calls `renderNotChecked(...)` (showing only "Not checked").
+- packages/cli/bt_cli_collectors.blood:815-835 (`run_health_checkup_with`):
+  - JSON sets risk counts (`port_risks`, `autorun_risks`, `vulnerabilities`) to `null`
+    with no separate partial findings-so-far field or findings list.
+  - Text prints only `Not checked (<status>: <reason>)` and omits already-found risks.
+- packages/cli/bt_cli_format.blood:98 (`format_ports_output`):
+  Drops `exposure_findings` and `ports` completely (`[]`) when `status != Checked`.

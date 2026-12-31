@@ -44,19 +44,50 @@ test "HomeSafe ignores strict-only failures while Strict penalizes them" {
     let strict = evaluate_posture(snap, HardeningProfile.Strict)
     assert home.complete
     assert home.score == 100u32
+    assert home.grade == "A"
+    assert home.failed == 0u32
+    assert home.unknown == 0u32
     assert strict.complete
+    assert strict.failed == 2u32
     assert strict.score < 100u32
     assert profile_name(HardeningProfile.HomeSafe) == "home"
     assert status_name(CheckStatus.Pass) == "pass"
     assert status_name(CheckStatus.NotApplicable) == "not_applicable"
     let saw_llmnr = false
+    let saw_ps = false
     for c in home.checks {
         if c.id == "WIN-LLMNR" {
             assert c.title == "Turn off LLMNR multicast name resolution"
+            assert !c.scored
             saw_llmnr = true
+        }
+        if c.id == "WIN-PS-LOG" {
+            assert !c.scored
+            saw_ps = true
         }
     }
     assert saw_llmnr
+    assert saw_ps
+
+    let uac_off = OsPostureSnapshot {
+        uac_enabled: CheckStatus.Fail,
+        ..snap
+    }
+    let home_uac = evaluate_posture(uac_off, HardeningProfile.HomeSafe)
+    assert home_uac.complete
+    assert home_uac.failed == 1u32
+    assert home_uac.score < 100u32
+
+    let strict_unk = OsPostureSnapshot {
+        llmnr_disabled: CheckStatus.Unknown,
+        powershell_scriptblock_log: CheckStatus.Unknown,
+        ..snap
+    }
+    let home_unk = evaluate_posture(strict_unk, HardeningProfile.HomeSafe)
+    assert home_unk.complete
+    assert home_unk.unknown == 0u32
+    assert home_unk.failed == 0u32
+    assert home_unk.score == 100u32
 }
 
 test "1 of 12 readable blocks score and NotApplicable does not block score" {
@@ -100,6 +131,11 @@ test "unknown snapshot produces incomplete N/A without false fails" {
     assert !rep.complete
     assert rep.grade == "N/A"
     assert rep.failed == 0u32
-    assert rep.unknown == 12u32
+    assert rep.unknown == 10u32
     assert rep.scored_unknown == 10u32
+    let rep_s = evaluate_posture(unknown_snapshot(), HardeningProfile.Strict)
+    assert !rep_s.complete
+    assert rep_s.failed == 0u32
+    assert rep_s.unknown == 12u32
+    assert rep_s.scored_unknown == 12u32
 }

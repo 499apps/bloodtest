@@ -10,6 +10,19 @@ priv fn sip_key() -> std.crypto.SipKey {
 test "daemon single pass deploys canary, quarantines threat, and restores byte-for-byte" {
     provide { std.sys.Host } {
         provide { std.sys.MemFs, std.sys.Random.Fixed } {
+            // Seed host SystemRoot/WINDIR inside MemFs so bt_guard's fail-closed lstat check passes.
+            match std.sys.Env.var("SystemRoot") {
+                Option.Some(sr) if !sr.is_empty() => {
+                    let _ok = try { std.sys.Fs.make_dir_all(sr)?; true } catch { std.sys.IoError { .. } => false }
+                }
+                _ => {}
+            }
+            match std.sys.Env.var("WINDIR") {
+                Option.Some(wd) if !wd.is_empty() => {
+                    let _ok = try { std.sys.Fs.make_dir_all(wd)?; true } catch { std.sys.IoError { .. } => false }
+                }
+                _ => {}
+            }
             std.sys.Fs.make_dir_all("watch")?
             std.sys.write_text("watch/safe.txt", "normal user document")?
             let original_payload = "vssadmin delete shadows /all"

@@ -161,7 +161,11 @@ test("N1: health never scores incomplete checks across all 4 areas, failure mode
       const env = { ...process.env, BLOODTEST_COLLECTOR_FAULT: `${area}=${mode}` };
       const jRes = spawnSync(cli, ["health", "--json"], { cwd: ROOT, env, encoding: "utf8", timeout: 30000 });
       const h = JSON.parse(jRes.stdout);
-      const totalFindings = (h.hardening_failed || 0) + (h.port_risks || 0) + (h.autorun_risks || 0) + (h.vulnerabilities || 0);
+      const totalFindings =
+        (h.hardening_failed ?? h.hardening_failed_so_far ?? 0) +
+        (h.port_risks ?? h.port_risks_so_far ?? 0) +
+        (h.autorun_risks ?? h.autorun_risks_so_far ?? 0) +
+        (h.vulnerabilities ?? h.vulnerabilities_so_far ?? 0);
       const expectedExit = totalFindings > 0 ? 1 : 3;
       assert.equal(jRes.status, expectedExit, `Expected exit ${expectedExit} for ${area}=${mode}, got ${jRes.status}: ${jRes.stdout}${jRes.stderr}`);
       assert.equal(h.complete, false, `${area}=${mode} must mark complete=false`);
@@ -463,7 +467,7 @@ test("N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and
     fs.writeFileSync(path.join(vDmg, "blobs", "orphan99.btq"), Buffer.from("orphan-bytes"));
 
     const listDmg = spawnSync(cli, ["quarantine", "list", "--vault", vDmg, "--json"], { cwd: ROOT, encoding: "utf8" });
-    assert.equal(listDmg.status, 0);
+    assert.equal(listDmg.status, 3, `Expected exit 3 when vault has needs_attention items: ${listDmg.stdout}`);
     const dmgJson = JSON.parse(listDmg.stdout);
     assert.ok(dmgJson.needs_attention.length >= 2, `Expected >=2 needs_attention items, got ${JSON.stringify(dmgJson)}`);
     const kinds = dmgJson.needs_attention.map((x) => x.kind);
@@ -875,7 +879,7 @@ test("Fix 1 (N1): partial settings failure blocks score/grade; 1-of-12 readable 
         while (Date.now() < wd) {
           const ev = await send("Runtime.evaluate", { expression: "document.body.innerText", returnByValue: true });
           txt = String(ev.result?.value || "");
-          if (txt.includes("Checkup incomplete") && txt.includes("Not checked")) break;
+          if (txt.includes("Checkup incomplete") && (txt.includes("Not fully checked") || txt.includes("Not checked"))) break;
           await new Promise((r) => setTimeout(r, 150));
         }
         assert.ok(txt.includes("Checkup incomplete"), `UI missing incomplete banner: ${txt.slice(0, 400)}`);
@@ -1102,5 +1106,307 @@ test("Fix 4 (N1): single commands say 'Not checked' with null counts/score for n
         assert.equal(j[k], null, `${cmd} ${mode} field '${k}' must be null, got ${j[k]}`);
       }
     }
+  }
+});
+
+test("Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 in Strict, 1 failed exit 1 with UAC off", async () => {
+  const { cli } = getBins();
+  const baseFault = "ports=clean_empty,autoruns=clean_empty,apps=clean_empty";
+  const homeEnv = { ...process.env, BLOODTEST_COLLECTOR_FAULT: `settings=defaults_home,${baseFault}` };
+  const uacOffEnv = { ...process.env, BLOODTEST_COLLECTOR_FAULT: `settings=defaults_home_uac_off,${baseFault}` };
+
+  // 1. Home profile, normal defaults -> score 100, 0 failed, exit 0 (text + JSON).
+  const ht = spawnSync(cli, ["health", "--profile", "home"], { cwd: ROOT, env: homeEnv, encoding: "utf8", timeout: 20000 });
+  assert.equal(ht.status, 0, `Home normal defaults must exit 0: ${ht.stdout}${ht.stderr}`);
+  assert.ok(ht.stdout.includes("100/100"), ht.stdout);
+  assert.ok(ht.stdout.includes("0 failed"), ht.stdout);
+  const hjRes = spawnSync(cli, ["health", "--profile", "home", "--json"], { cwd: ROOT, env: homeEnv, encoding: "utf8", timeout: 20000 });
+  assert.equal(hjRes.status, 0, hjRes.stdout);
+  const hj = JSON.parse(hjRes.stdout);
+  assert.equal(hj.complete, true);
+  assert.equal(hj.health_score, 100);
+  assert.equal(hj.hardening_score, 100);
+  assert.equal(hj.hardening_failed, 0);
+
+  // audit-hardening --profile home marks Strict-only checks Optional, not scored (never FAIL).
+  const ah = spawnSync(cli, ["audit-hardening", "--profile", "home"], { cwd: ROOT, env: homeEnv, encoding: "utf8", timeout: 20000 });
+  assert.equal(ah.status, 0, ah.stdout);
+  assert.ok(ah.stdout.includes("OPTIONAL, NOT SCORED"), ah.stdout);
+  assert.ok(!ah.stdout.includes("[FAIL]"), `Home defaults must not mark Strict checks as [FAIL]: ${ah.stdout}`);
+
+  // 2. Strict profile, same PC -> 2 failed, exit 1 (text + JSON).
+  const st = spawnSync(cli, ["health", "--profile", "strict"], { cwd: ROOT, env: homeEnv, encoding: "utf8", timeout: 20000 });
+  assert.equal(st.status, 1, `Strict normal defaults must exit 1: ${st.stdout}${st.stderr}`);
+  assert.ok(st.stdout.includes("2 failed"), st.stdout);
+  const sjRes = spawnSync(cli, ["health", "--profile", "strict", "--json"], { cwd: ROOT, env: homeEnv, encoding: "utf8", timeout: 20000 });
+  assert.equal(sjRes.status, 1, sjRes.stdout);
+  const sj = JSON.parse(sjRes.stdout);
+  assert.equal(sj.hardening_failed, 2);
+
+  // 3. Home profile, UAC off -> 1 failed, exit 1 (text + JSON).
+  const ut = spawnSync(cli, ["health", "--profile", "home"], { cwd: ROOT, env: uacOffEnv, encoding: "utf8", timeout: 20000 });
+  assert.equal(ut.status, 1, `Home UAC off must exit 1: ${ut.stdout}${ut.stderr}`);
+  assert.ok(ut.stdout.includes("1 failed"), ut.stdout);
+  const ujRes = spawnSync(cli, ["health", "--profile", "home", "--json"], { cwd: ROOT, env: uacOffEnv, encoding: "utf8", timeout: 20000 });
+  assert.equal(ujRes.status, 1, ujRes.stdout);
+  const uj = JSON.parse(ujRes.stdout);
+  assert.equal(uj.hardening_failed, 1);
+
+  // 4. Dashboard checks for Home defaults, Strict, and Home UAC off.
+  const port = await getFreePort();
+  const uiProc = spawn(cli, ["ui", "--port", String(port), "--no-open"], {
+    cwd: ROOT,
+    env: homeEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let outBuf = "";
+  uiProc.stdout.on("data", (d) => { outBuf += String(d); });
+  uiProc.stderr.on("data", (d) => { outBuf += String(d); });
+  try {
+    const deadline = Date.now() + 10000;
+    let launchUrl = "";
+    while (Date.now() < deadline) {
+      const m = outBuf.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[0-9a-f]+/);
+      if (m) { launchUrl = m[0]; break; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(launchUrl, `UI URL missing: ${outBuf}`);
+    await withCdp(async (send) => {
+      await send("Page.navigate", { url: launchUrl });
+      const wd = Date.now() + 15000;
+      while (Date.now() < wd) {
+        const ev = await send("Runtime.evaluate", {
+          expression: "document.getElementById('hscore')?.textContent + '|' + document.getElementById('k-hard-sub')?.textContent",
+          returnByValue: true,
+        });
+        if (String(ev.result?.value || "") === "100|Grade A · 0 failed") break;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      const homeVals = await send("Runtime.evaluate", {
+        expression: "JSON.stringify({score:document.getElementById('hscore')?.textContent,kh:document.getElementById('k-hard-sub')?.textContent,dashBadges:document.getElementById('hbadges')?.textContent,hardHtml:document.getElementById('hard-body')?.innerText})",
+        returnByValue: true,
+      });
+      const hv = JSON.parse(String(homeVals.result?.value || "{}"));
+      assert.equal(hv.score, "100");
+      assert.equal(hv.kh, "Grade A · 0 failed");
+      assert.ok(hv.dashBadges.includes("0 active findings"), `Expected 0 active findings on Home defaults: ${hv.dashBadges}`);
+      assert.ok(hv.hardHtml.includes("Optional, not scored"), `Expected Optional, not scored in hardening table: ${hv.hardHtml.slice(0, 400)}`);
+
+      // Switch dropdown to Strict and verify 2 failed.
+      await send("Runtime.evaluate", {
+        expression: "const sel=document.getElementById('profile');sel.value='strict';sel.dispatchEvent(new Event('change'));",
+        returnByValue: true,
+      });
+      const wd2 = Date.now() + 10000;
+      let sTxt = "";
+      while (Date.now() < wd2) {
+        const ev = await send("Runtime.evaluate", { expression: "document.getElementById('k-hard-sub')?.textContent", returnByValue: true });
+        sTxt = String(ev.result?.value || "");
+        if (sTxt.includes("2 failed")) break;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      assert.ok(sTxt.includes("2 failed"), `Dashboard Strict profile should show 2 failed: ${sTxt}`);
+    });
+  } finally {
+    uiProc.kill("SIGKILL");
+    await new Promise((r) => uiProc.once("exit", r));
+  }
+});
+
+test("Round 2 Fix 3: incomplete areas show 'Not fully checked' + findings so far in health and dashboard; empty shows 'Not checked'", async () => {
+  const { cli } = getBins();
+  const faultEnv = {
+    ...process.env,
+    BLOODTEST_COLLECTOR_FAULT: "settings=defaults_home,ports=failed,autoruns=partial_threat,apps=partial_vuln",
+  };
+
+  // health text & JSON.
+  const ht = spawnSync(cli, ["health", "--profile", "home"], { cwd: ROOT, env: faultEnv, encoding: "utf8", timeout: 20000 });
+  assert.equal(ht.status, 1, `Findings must exit 1 even when incomplete: ${ht.stdout}`);
+  assert.ok(ht.stdout.includes("Checkup incomplete: 1 of 4 areas checked"), ht.stdout);
+  assert.ok(!ht.stdout.includes("Health Score:"), ht.stdout);
+  assert.ok(ht.stdout.includes("Open Ports:     Not checked"), ht.stdout);
+  assert.ok(ht.stdout.includes("Autoruns:       Not fully checked"), ht.stdout);
+  assert.ok(ht.stdout.includes("TempUpdater"), `Missing partial autorun finding in text: ${ht.stdout}`);
+  assert.ok(ht.stdout.includes("Installed Apps: Not fully checked"), ht.stdout);
+  assert.ok(ht.stdout.includes("CVE-2025-0411"), `Missing partial CVE finding in text: ${ht.stdout}`);
+
+  const hjRes = spawnSync(cli, ["health", "--profile", "home", "--json"], { cwd: ROOT, env: faultEnv, encoding: "utf8", timeout: 20000 });
+  assert.equal(hjRes.status, 1, hjRes.stdout);
+  const hj = JSON.parse(hjRes.stdout);
+  assert.equal(hj.complete, false);
+  assert.equal(hj.health_score, null);
+  assert.equal(hj.listening_ports, null);
+  assert.equal(hj.port_risks, null);
+  assert.equal(hj.port_risks_so_far, null);
+  assert.equal(hj.areas.ports.partial_data, false);
+  assert.equal(hj.autorun_entries, null);
+  assert.equal(hj.autorun_risks, null);
+  assert.ok(hj.autorun_risks_so_far >= 1, `Expected >= 1 autorun finding so far: ${hjRes.stdout}`);
+  assert.equal(hj.autorun_risks_so_far, hj.areas.autoruns.findings.length);
+  assert.equal(hj.areas.autoruns.partial_data, true);
+  assert.ok(hj.areas.autoruns.findings.some((f) => f.name === "TempUpdater"));
+  assert.equal(hj.installed_apps, null);
+  assert.equal(hj.vulnerabilities, null);
+  assert.ok(hj.vulnerabilities_so_far >= 1, `Expected >= 1 vulnerability finding so far: ${hjRes.stdout}`);
+  assert.equal(hj.vulnerabilities_so_far, hj.areas.apps.findings.length);
+  assert.equal(hj.areas.apps.partial_data, true);
+  assert.ok(hj.areas.apps.findings.some((f) => f.cve === "CVE-2025-0411"));
+
+  // Live dashboard check.
+  const port = await getFreePort();
+  const uiProc = spawn(cli, ["ui", "--port", String(port), "--no-open"], {
+    cwd: ROOT,
+    env: faultEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let outBuf = "";
+  uiProc.stdout.on("data", (d) => { outBuf += String(d); });
+  uiProc.stderr.on("data", (d) => { outBuf += String(d); });
+  try {
+    const deadline = Date.now() + 10000;
+    let launchUrl = "";
+    while (Date.now() < deadline) {
+      const m = outBuf.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[0-9a-f]+/);
+      if (m) { launchUrl = m[0]; break; }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(launchUrl, `UI URL missing: ${outBuf}`);
+    await withCdp(async (send) => {
+      await send("Page.navigate", { url: launchUrl });
+      const wd = Date.now() + 15000;
+      let snap = null;
+      while (Date.now() < wd) {
+        const ev = await send("Runtime.evaluate", {
+          expression: "JSON.stringify({score:document.getElementById('hscore')?.textContent,kp:document.getElementById('k-ports')?.textContent,ka:document.getElementById('k-auto')?.textContent,kv:document.getElementById('k-vuln')?.textContent,dash:document.getElementById('dash-findings-body')?.innerText,auto:document.getElementById('auto-body')?.innerText,vulns:document.getElementById('vulns-body')?.innerText})",
+          returnByValue: true,
+        });
+        snap = JSON.parse(String(ev.result?.value || "{}"));
+        if (snap.dash && snap.dash.includes("TempUpdater") && snap.dash.includes("CVE-2025-0411") && snap.ka === "Not fully checked" && snap.kv === "Not fully checked") break;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      assert.equal(snap.score, "--");
+      assert.equal(snap.kp, "Not checked");
+      assert.equal(snap.ka, "Not fully checked");
+      assert.equal(snap.kv, "Not fully checked");
+      assert.ok(snap.dash.includes("TempUpdater"), `Dashboard findings missing TempUpdater: ${snap.dash}`);
+      assert.ok(snap.dash.includes("CVE-2025-0411"), `Dashboard findings missing CVE-2025-0411: ${snap.dash}`);
+      assert.ok(snap.auto.includes("Not fully checked") && snap.auto.includes("TempUpdater"), `Autoruns section incomplete: ${snap.auto}`);
+      assert.ok(snap.vulns.includes("Not fully checked") && snap.vulns.includes("CVE-2025-0411"), `Vulns section incomplete: ${snap.vulns}`);
+    });
+  } finally {
+    uiProc.kill("SIGKILL");
+    await new Promise((r) => uiProc.once("exit", r));
+  }
+});
+
+test("Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, restore good record, failed restore and unreadable vault exit 2", () => {
+  const { cli } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-r2-fix4-"));
+  const lockedPaths = [];
+  const lockFile = (fp) => {
+    if (process.platform === "win32") {
+      const user = process.env.USERNAME || "";
+      if (!user) return false;
+      const r = spawnSync("icacls", [fp, "/deny", `${user}:(R)`], { encoding: "utf8" });
+      if (r.status === 0) { lockedPaths.push(fp); return true; }
+      return false;
+    }
+    if (typeof process.getuid === "function" && process.getuid() === 0) return false;
+    fs.chmodSync(fp, 0o000);
+    lockedPaths.push(fp);
+    return true;
+  };
+  const unlockAll = () => {
+    for (const fp of lockedPaths) {
+      if (!fs.existsSync(fp)) continue;
+      if (process.platform === "win32") {
+        const user = process.env.USERNAME || "";
+        if (user) spawnSync("icacls", [fp, "/remove:d", user], { encoding: "utf8" });
+      } else {
+        try { fs.chmodSync(fp, 0o600); } catch { /* ignore */ }
+      }
+    }
+  };
+  const seed = (vDir, name) => {
+    const p = path.join(tmpDir, `${name}.ps1`);
+    const content = makeTriggerPayload(Buffer.from(name));
+    fs.writeFileSync(p, content);
+    const q = spawnSync(cli, ["scan", p, "--quarantine", "--yes", "--vault", vDir, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(q.status, 1, q.stdout + q.stderr);
+    const m = q.stdout.match(/quarantined:([0-9a-f]+)/);
+    assert.ok(m, `Missing record id: ${q.stdout}`);
+    return { id: m[1], hash: sha256(content) };
+  };
+
+  try {
+    // 1. All records good -> list exit 0, restore --all exit 0.
+    const vGood = path.join(tmpDir, "v-good");
+    const good1 = seed(vGood, "all-good");
+    assert.equal(spawnSync(cli, ["quarantine", "list", "--vault", vGood, "--json"], { cwd: ROOT, encoding: "utf8" }).status, 0);
+    assert.equal(spawnSync(cli, ["quarantine", "restore", "--all", "--to-dir", path.join(tmpDir, "out-good"), "--vault", vGood], { cwd: ROOT, encoding: "utf8" }).status, 0);
+    assert.equal(sha256(fs.readFileSync(path.join(tmpDir, "out-good", `${good1.id}.restored`))), good1.hash);
+
+    // 2. One unreadable record + one good record -> reported ONCE as unreadable_record ("could not read"), exit 3, good restored!
+    const vUnr = path.join(tmpDir, "v-unr");
+    const badRec = seed(vUnr, "unr-bad");
+    const okRec = seed(vUnr, "unr-good");
+    const badMetaPath = path.join(vUnr, "meta", `${badRec.id}.btqm`);
+    if (lockFile(badMetaPath)) {
+      const lt = spawnSync(cli, ["quarantine", "list", "--vault", vUnr], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(lt.status, 3, `Unreadable record list must exit 3: ${lt.stdout}`);
+      assert.ok(lt.stdout.includes("could not read"), `Text must say 'could not read': ${lt.stdout}`);
+      assert.ok(!lt.stdout.includes("damaged"), `Text must NOT call unreadable record 'damaged': ${lt.stdout}`);
+      assert.ok(lt.stdout.includes("1 need(s) attention"), `Expected exactly 1 need attention: ${lt.stdout}`);
+
+      const lj = spawnSync(cli, ["quarantine", "list", "--vault", vUnr, "--json"], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(lj.status, 3, lj.stdout);
+      const ljson = JSON.parse(lj.stdout);
+      assert.equal(ljson.needs_attention.length, 1, `Unreadable record must be reported ONCE: ${lj.stdout}`);
+      assert.equal(ljson.needs_attention[0].kind, "unreadable_record");
+
+      const outUnr = path.join(tmpDir, "out-unr");
+      const ra = spawnSync(cli, ["quarantine", "restore", "--all", "--to-dir", outUnr, "--vault", vUnr, "--json"], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(ra.status, 3, `restore --all with 1 unreadable + 1 good must exit 3: ${ra.stdout}`);
+      const raj = JSON.parse(ra.stdout);
+      assert.equal(raj.restored, 1);
+      assert.equal(raj.failed, 0);
+      assert.equal(raj.needs_attention, 1);
+      assert.equal(sha256(fs.readFileSync(path.join(outUnr, `${okRec.id}.restored`))), okRec.hash);
+    }
+
+    // 3. One damaged record with matching blob -> reported once as damaged_record, exit 3.
+    const vDmg = path.join(tmpDir, "v-dmg");
+    const dRec = seed(vDmg, "dmg-one");
+    fs.writeFileSync(path.join(vDmg, "meta", `${dRec.id}.btqm`), "not-valid-meta", "utf8");
+    const ld = spawnSync(cli, ["quarantine", "list", "--vault", vDmg, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(ld.status, 3, ld.stdout);
+    const ldj = JSON.parse(ld.stdout);
+    assert.equal(ldj.needs_attention.length, 1, `Damaged record with blob must be reported once: ${ld.stdout}`);
+    assert.equal(ldj.needs_attention[0].kind, "damaged_record");
+    const rd = spawnSync(cli, ["quarantine", "restore", "--all", "--to-dir", path.join(tmpDir, "out-dmg"), "--vault", vDmg], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(rd.status, 3, rd.stdout);
+
+    // 4. One failed restore (corrupted blob) -> exit 2.
+    const vFail = path.join(tmpDir, "v-fail");
+    const fRec = seed(vFail, "fail-blob");
+    const fBlob = path.join(vFail, "blobs", `${fRec.id}.btq`);
+    const b = fs.readFileSync(fBlob);
+    b[b.length - 1] ^= 0xff;
+    fs.writeFileSync(fBlob, b);
+    const rf = spawnSync(cli, ["quarantine", "restore", "--all", "--to-dir", path.join(tmpDir, "out-fail"), "--vault", vFail, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(rf.status, 2, `Failed restore must exit 2: ${rf.stdout}`);
+    assert.equal(JSON.parse(rf.stdout).failed, 1);
+
+    // 5. Unreadable vault (meta dir locked) -> list exit 2, restore --all exit 2.
+    const vLock = path.join(tmpDir, "v-lock");
+    seed(vLock, "lock-vault");
+    if (lockFile(path.join(vLock, "meta"))) {
+      assert.equal(spawnSync(cli, ["quarantine", "list", "--vault", vLock], { cwd: ROOT, encoding: "utf8" }).status, 2);
+      assert.equal(spawnSync(cli, ["quarantine", "restore", "--all", "--to-dir", path.join(tmpDir, "out-lock"), "--vault", vLock], { cwd: ROOT, encoding: "utf8" }).status, 2);
+    }
+  } finally {
+    unlockAll();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

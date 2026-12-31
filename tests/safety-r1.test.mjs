@@ -200,7 +200,8 @@ test("R1: crash/stop at every quarantine stage keeps original intact or restorab
     const recs = JSON.parse(listRes.stdout).records || [];
     if (recs.length > 0) {
       const rAll = spawnSync(cli, ["quarantine", "restore", "--all", "--to-dir", killRestore, "--vault", killVault, "--json"], { cwd: ROOT, encoding: "utf8" });
-      assert.equal(rAll.status, 0, rAll.stdout + rAll.stderr);
+      assert.ok(rAll.status === 0 || rAll.status === 3, rAll.stdout + rAll.stderr);
+      assert.equal(JSON.parse(rAll.stdout).failed, 0, rAll.stdout);
       for (const f of fs.readdirSync(killRestore)) {
         restHashes.add(sha256(fs.readFileSync(path.join(killRestore, f))));
       }

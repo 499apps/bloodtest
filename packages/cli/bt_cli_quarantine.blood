@@ -69,11 +69,13 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
                 out.push_str("] ${r.id}  ${r.threat_name}  (${r.original_path}, ${r.size} bytes)\n")
             }
             for iss in inv.issues {
-                out.push_str("  - [needs attention: ${iss.kind}] ${iss.id}  (${iss.path}: ${iss.reason})\n")
+                let iss_label = if iss.kind == "unreadable_record" { "could not read" } else { iss.kind }
+                out.push_str("  - [needs attention: ${iss_label}] ${iss.id}  (${iss.path}: ${iss.reason})\n")
             }
         }
         if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
-        return if inv.readable { 0u8 } else { 2u8 }
+        if !inv.readable { return 2u8 }
+        return if !inv.issues.is_empty() { 3u8 } else { 0u8 }
     }
     if sub == "restore" {
         let allow_overwrite = has_flag(args, "--overwrite")
@@ -144,7 +146,8 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
                 "restored_all: restored=${restored_count} failed=${failed_count} needs_attention=${inv.issues.len()} to_dir=${to_dir}\n"
             }
             if !write_out_quiet(msg) { return 2u8 }
-            return if failed_count == 0u64 { 0u8 } else { 2u8 }
+            if failed_count > 0u64 { return 2u8 }
+            return if !inv.issues.is_empty() { 3u8 } else { 0u8 }
         }
         if args.len() < 3u64 {
             let _ok = write_out_quiet("error: quarantine restore requires <id>\n")

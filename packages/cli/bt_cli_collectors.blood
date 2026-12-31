@@ -63,9 +63,7 @@ pub struct AppsCollection {
     pub items: Vec<bt_vuln.InstalledItem>,
 }
 
-/// Reads optional test-only fault injection from `BLOODTEST_COLLECTOR_FAULT`
-/// (e.g. `settings=timeout`, `ports=failed`, `setting:win-uac=failed`, `all=not_supported`).
-priv fn check_collector_fault_spec(raw: str, area: str) -> Option<(CollectStatus, str)> {
+priv fn collector_fault_value(raw: str, area: str) -> Option<str> {
     if raw.is_empty() {
         return Option.None
     }
@@ -82,6 +80,17 @@ priv fn check_collector_fault_spec(raw: str, area: str) -> Option<(CollectStatus
         let k = std.text.ascii_lower_str(pair[0u64..idx].trim())
         let v = std.text.ascii_lower_str(pair[idx + 1u64..pair.len()].trim())
         if k == target || (k == "all" && !target.starts_with("setting:")) {
+            return Option.Some(v)
+        }
+    }
+    Option.None
+}
+
+/// Reads optional test-only fault injection from `BLOODTEST_COLLECTOR_FAULT`
+/// (e.g. `settings=timeout`, `ports=failed`, `setting:win-uac=failed`, `all=not_supported`).
+priv fn check_collector_fault_spec(raw: str, area: str) -> Option<(CollectStatus, str)> {
+    match collector_fault_value(raw, area) {
+        Option.Some(v) => {
             if v == "timeout" || v == "timed_out" {
                 return Option.Some((CollectStatus.TimedOut, "Injected test timeout"))
             }
@@ -91,9 +100,10 @@ priv fn check_collector_fault_spec(raw: str, area: str) -> Option<(CollectStatus
             if v == "failed" || v == "fail" {
                 return Option.Some((CollectStatus.Failed, "Injected test collector failure"))
             }
+            Option.None
         }
+        Option.None => Option.None,
     }
-    Option.None
 }
 
 priv fn collector_fault_env() -> str needs { std.sys.Env } {
@@ -404,6 +414,34 @@ priv fn collect_windows_posture_status_with(
     fault_spec: str,
     profile: bt_hardening.HardeningProfile,
 ) -> PostureCollection needs { std.sys.Process } {
+    match collector_fault_value(fault_spec, "settings") {
+        Option.Some(v) if v == "defaults_home" || v == "defaults_home_uac_off" => {
+            let uac_st = if v == "defaults_home_uac_off" {
+                bt_hardening.CheckStatus.Fail
+            } else {
+                bt_hardening.CheckStatus.Pass
+            }
+            return PostureCollection {
+                status: CollectStatus.Checked,
+                reason: "",
+                snapshot: bt_hardening.OsPostureSnapshot {
+                    firewall_private_on: bt_hardening.CheckStatus.Pass,
+                    firewall_public_on: bt_hardening.CheckStatus.Pass,
+                    uac_enabled: uac_st,
+                    realtime_av_on: bt_hardening.CheckStatus.Pass,
+                    smbv1_disabled: bt_hardening.CheckStatus.Pass,
+                    rdp_disabled: bt_hardening.CheckStatus.Pass,
+                    rdp_nla_required: bt_hardening.CheckStatus.NotApplicable,
+                    wdigest_disabled: bt_hardening.CheckStatus.Pass,
+                    autorun_disabled: bt_hardening.CheckStatus.Pass,
+                    llmnr_disabled: bt_hardening.CheckStatus.Fail,
+                    powershell_scriptblock_log: bt_hardening.CheckStatus.Fail,
+                    secure_boot_on: bt_hardening.CheckStatus.Pass,
+                },
+            }
+        }
+        _ => {}
+    }
     match check_collector_fault_spec(fault_spec, "settings") {
         Option.Some((st, reason)) => {
             return PostureCollection { status: st, reason, snapshot: bt_hardening.unknown_snapshot() }
@@ -461,6 +499,12 @@ priv fn collect_windows_posture_status(profile: bt_hardening.HardeningProfile) -
 
 /// Collects local listening ports via read-only `netstat.exe -ano` using locale-independent parsing.
 priv fn collect_listening_ports_status_with(on_windows: bool, fault_spec: str) -> PortsCollection needs { std.sys.Process } {
+    match collector_fault_value(fault_spec, "ports") {
+        Option.Some(v) if v == "clean_empty" => {
+            return PortsCollection { status: CollectStatus.Checked, reason: "", ports: Vec.new<bt_exposure.ListeningPort>() }
+        }
+        _ => {}
+    }
     match check_collector_fault_spec(fault_spec, "ports") {
         Option.Some((st, reason)) => {
             return PortsCollection { status: st, reason, ports: Vec.new<bt_exposure.ListeningPort>() }
@@ -563,6 +607,27 @@ pub fn parse_autoruns_ps_output(text: str) -> AutorunsCollection {
 /// Collects Windows Run/RunOnce/Winlogon/AppInit/ScheduledTasks entries without relying on
 /// English `reg.exe` or `schtasks.exe` messages.
 priv fn collect_windows_autoruns_status_with(on_windows: bool, fault_spec: str) -> AutorunsCollection needs { std.sys.Process } {
+    match collector_fault_value(fault_spec, "autoruns") {
+        Option.Some(v) if v == "clean_empty" => {
+            return AutorunsCollection { status: CollectStatus.Checked, reason: "", entries: Vec.new<bt_autoruns.AutostartEntry>() }
+        }
+        Option.Some(v) if v == "partial_threat" => {
+            let entries = Vec.new<bt_autoruns.AutostartEntry>()
+            entries.push(bt_autoruns.AutostartEntry {
+                kind: bt_autoruns.PersistenceKind.RegistryRun,
+                location: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                name: "TempUpdater",
+                command: "powershell.exe -EncodedCommand SQBFAFgA -File C:\\Users\\demo\\AppData\\Local\\Temp\\updater.ps1",
+                signed_publisher: Option.None,
+            })
+            return AutorunsCollection {
+                status: CollectStatus.Failed,
+                reason: "One or more startup locations could not be read (Access denied)",
+                entries,
+            }
+        }
+        _ => {}
+    }
     match check_collector_fault_spec(fault_spec, "autoruns") {
         Option.Some((st, reason)) => {
             return AutorunsCollection { status: st, reason, entries: Vec.new<bt_autoruns.AutostartEntry>() }
@@ -633,6 +698,26 @@ pub fn parse_apps_ps_output(text: str) -> AppsCollection {
 /// Collects installed Windows desktop applications from HKLM/WOW6432Node/HKCU Uninstall keys
 /// via pure `.NET Registry` (locale-independent; distinguishes missing vs access denied).
 priv fn collect_windows_installed_apps_status_with(on_windows: bool, fault_spec: str) -> AppsCollection needs { std.sys.Process } {
+    match collector_fault_value(fault_spec, "apps") {
+        Option.Some(v) if v == "clean_empty" => {
+            return AppsCollection { status: CollectStatus.Checked, reason: "", items: Vec.new<bt_vuln.InstalledItem>() }
+        }
+        Option.Some(v) if v == "partial_vuln" => {
+            let items = Vec.new<bt_vuln.InstalledItem>()
+            items.push(bt_vuln.InstalledItem {
+                name: "7-Zip",
+                version: "23.01",
+                ecosystem: bt_vuln.Ecosystem.WindowsApp,
+                source: "windows_registry",
+            })
+            return AppsCollection {
+                status: CollectStatus.Failed,
+                reason: "One or more app registry roots could not be read (Access denied)",
+                items,
+            }
+        }
+        _ => {}
+    }
     match check_collector_fault_spec(fault_spec, "apps") {
         Option.Some((st, reason)) => {
             return AppsCollection { status: st, reason, items: Vec.new<bt_vuln.InstalledItem>() }
@@ -775,6 +860,16 @@ priv fn run_health_checkup_with(on_windows: bool, fault_spec: str, profile: bt_h
     if appsc.status == CollectStatus.Checked { areas_checked = areas_checked + 1u32 }
     let complete = areas_checked == 4u32
 
+    let any_settings_read = hard.passed > 0u32 || hard.failed > 0u32 || hard.not_applicable > 0u32
+    let any_ports_read = !portc.ports.is_empty() || !port_findings.is_empty()
+    let any_auto_read = !autoc.entries.is_empty() || !auto_findings.is_empty()
+    let any_apps_read = !appsc.items.is_empty() || !vuln_findings.is_empty()
+
+    let partial_settings = !settings_ok && any_settings_read
+    let partial_ports = portc.status != CollectStatus.Checked && any_ports_read
+    let partial_auto = autoc.status != CollectStatus.Checked && any_auto_read
+    let partial_apps = appsc.status != CollectStatus.Checked && any_apps_read
+
     let has_findings = !port_findings.is_empty() || !auto_findings.is_empty() || !vuln_findings.is_empty() || hard.failed > 0u32
     let exit_code: u8 = if has_findings {
         1u8
@@ -792,17 +887,51 @@ priv fn run_health_checkup_with(on_windows: bool, fault_spec: str, profile: bt_h
         }
         let hs_json = if settings_ok { "${hard.score}" } else { "null" }
         let hg_json = if settings_ok { "\"${hard.grade}\"" } else { "null" }
+        let hf_json = if settings_ok { "${hard.failed}" } else { "null" }
+        let hf_sf = if partial_settings { "${hard.failed}" } else { "null" }
         let p_cnt = if portc.status == CollectStatus.Checked { "${portc.ports.len()}" } else { "null" }
         let pr_cnt = if portc.status == CollectStatus.Checked { "${port_findings.len()}" } else { "null" }
+        let pr_sf = if partial_ports { "${port_findings.len()}" } else { "null" }
         let a_cnt = if autoc.status == CollectStatus.Checked { "${autoc.entries.len()}" } else { "null" }
         let ar_cnt = if autoc.status == CollectStatus.Checked { "${auto_findings.len()}" } else { "null" }
+        let ar_sf = if partial_auto { "${auto_findings.len()}" } else { "null" }
         let v_cnt = if appsc.status == CollectStatus.Checked { "${appsc.items.len()}" } else { "null" }
         let vr_cnt = if appsc.status == CollectStatus.Checked { "${vuln_findings.len()}" } else { "null" }
-        let text = "{\"health_score\":${score_json},\"complete\":${if complete { "true" } else { "false" }},\"areas_checked\":${areas_checked},\"areas_total\":4,\"profile\":\"${bt_hardening.profile_name(profile)}\",\"hardening_score\":${hs_json},\"hardening_grade\":${hg_json},\"hardening_failed\":${hard.failed},\"hardening_not_applicable\":${hard.not_applicable},\"listening_ports\":${p_cnt},\"port_risks\":${pr_cnt},\"autorun_entries\":${a_cnt},\"autorun_risks\":${ar_cnt},\"installed_apps\":${v_cnt},\"vulnerabilities\":${vr_cnt},\"areas\":{\"settings\":{\"status\":\"${collect_status_name(eff_set_st)}\",\"reason\":\"${json_escape(eff_set_reason)}\"},\"ports\":{\"status\":\"${collect_status_name(portc.status)}\",\"reason\":\"${json_escape(portc.reason)}\"},\"autoruns\":{\"status\":\"${collect_status_name(autoc.status)}\",\"reason\":\"${json_escape(autoc.reason)}\"},\"apps\":{\"status\":\"${collect_status_name(appsc.status)}\",\"reason\":\"${json_escape(appsc.reason)}\"}}}\n"
+        let vr_sf = if partial_apps { "${vuln_findings.len()}" } else { "null" }
+
+        let sf_json = std.bytes.Bytes.with_capacity(128u64)
+        let sf_n = 0u64
+        for c in hard.checks {
+            if c.scored && c.status == bt_hardening.CheckStatus.Fail {
+                if sf_n > 0u64 { sf_json.push_str(",") }
+                sf_json.push_str("{\"id\":\"${json_escape(c.id)}\",\"ref\":\"${json_escape(c.benchmark_ref)}\",\"title\":\"${json_escape(c.title)}\",\"severity\":\"${bt_core.severity_name(c.severity)}\"}")
+                sf_n = sf_n + 1u64
+            }
+        }
+        let pf_json = std.bytes.Bytes.with_capacity(128u64)
+        for i in 0u64..port_findings.len() {
+            if i > 0u64 { pf_json.push_str(",") }
+            let f = port_findings[i]
+            pf_json.push_str("{\"port\":${f.port},\"proto\":\"${json_escape(f.proto)}\",\"bind\":\"${json_escape(f.bind_addr)}\",\"service\":\"${json_escape(f.service_name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\"}")
+        }
+        let af_json = std.bytes.Bytes.with_capacity(128u64)
+        for i in 0u64..auto_findings.len() {
+            if i > 0u64 { af_json.push_str(",") }
+            let f = auto_findings[i]
+            af_json.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"name\":\"${json_escape(f.name)}\",\"location\":\"${json_escape(f.location)}\",\"command\":\"${json_escape(f.command)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\"}")
+        }
+        let vf_json = std.bytes.Bytes.with_capacity(128u64)
+        for i in 0u64..vuln_findings.len() {
+            if i > 0u64 { vf_json.push_str(",") }
+            let f = vuln_findings[i]
+            vf_json.push_str("{\"cve\":\"${json_escape(f.cve_id)}\",\"item\":\"${json_escape(f.item_name)}\",\"installed\":\"${json_escape(f.installed_version)}\",\"fixed\":\"${json_escape(f.fixed_version)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\"}")
+        }
+
+        let text = "{\"health_score\":${score_json},\"complete\":${if complete { "true" } else { "false" }},\"areas_checked\":${areas_checked},\"areas_total\":4,\"profile\":\"${bt_hardening.profile_name(profile)}\",\"hardening_score\":${hs_json},\"hardening_grade\":${hg_json},\"hardening_failed\":${hf_json},\"hardening_failed_so_far\":${hf_sf},\"hardening_not_applicable\":${hard.not_applicable},\"listening_ports\":${p_cnt},\"port_risks\":${pr_cnt},\"port_risks_so_far\":${pr_sf},\"autorun_entries\":${a_cnt},\"autorun_risks\":${ar_cnt},\"autorun_risks_so_far\":${ar_sf},\"installed_apps\":${v_cnt},\"vulnerabilities\":${vr_cnt},\"vulnerabilities_so_far\":${vr_sf},\"areas\":{\"settings\":{\"status\":\"${collect_status_name(eff_set_st)}\",\"reason\":\"${json_escape(eff_set_reason)}\",\"partial_data\":${if partial_settings { "true" } else { "false" }},\"findings_so_far\":${hf_sf},\"findings\":[${sf_json.to_str() ?? ""}]},\"ports\":{\"status\":\"${collect_status_name(portc.status)}\",\"reason\":\"${json_escape(portc.reason)}\",\"partial_data\":${if partial_ports { "true" } else { "false" }},\"findings_so_far\":${pr_sf},\"findings\":[${pf_json.to_str() ?? ""}]},\"autoruns\":{\"status\":\"${collect_status_name(autoc.status)}\",\"reason\":\"${json_escape(autoc.reason)}\",\"partial_data\":${if partial_auto { "true" } else { "false" }},\"findings_so_far\":${ar_sf},\"findings\":[${af_json.to_str() ?? ""}]},\"apps\":{\"status\":\"${collect_status_name(appsc.status)}\",\"reason\":\"${json_escape(appsc.reason)}\",\"partial_data\":${if partial_apps { "true" } else { "false" }},\"findings_so_far\":${vr_sf},\"findings\":[${vf_json.to_str() ?? ""}]}}}\n"
         return (exit_code, text)
     }
 
-    let out = std.bytes.Bytes.with_capacity(512u64)
+    let out = std.bytes.Bytes.with_capacity(768u64)
     if complete {
         let score = compute_health_score(hard.score, port_findings.len(), auto_findings.len(), vuln_findings.len())
         out.push_str("=== BloodTest Home PC Health Score: ${score}/100 (profile=${bt_hardening.profile_name(profile)}) ===\n")
@@ -811,21 +940,43 @@ priv fn run_health_checkup_with(on_windows: bool, fault_spec: str, profile: bt_h
     }
     if settings_ok {
         out.push_str("  Hardening:      ${hard.score}/100 (Grade ${hard.grade}, ${hard.failed} failed, ${hard.not_applicable} n/a, ${hard.unknown} skipped)\n")
+    } else if partial_settings {
+        out.push_str("  Hardening:      Not fully checked (${collect_status_name(eff_set_st)}: ${eff_set_reason}) — ${hard.failed} failed found so far\n")
+        for c in hard.checks {
+            if c.scored && c.status == bt_hardening.CheckStatus.Fail {
+                out.push_str("    - [${bt_core.severity_name(c.severity)}] ${c.title} (${c.benchmark_ref})\n")
+            }
+        }
     } else {
         out.push_str("  Hardening:      Not checked (${collect_status_name(eff_set_st)}: ${eff_set_reason})\n")
     }
     if portc.status == CollectStatus.Checked {
         out.push_str("  Open Ports:     ${portc.ports.len()} listening, ${port_findings.len()} LAN-exposed risks\n")
+    } else if partial_ports {
+        out.push_str("  Open Ports:     Not fully checked (${collect_status_name(portc.status)}: ${portc.reason}) — ${port_findings.len()} risk(s) found so far\n")
+        for f in port_findings {
+            out.push_str("    - [${bt_core.severity_name(f.severity)}] ${f.proto}:${f.port} (${f.service_name} on ${f.bind_addr})\n")
+        }
     } else {
         out.push_str("  Open Ports:     Not checked (${collect_status_name(portc.status)}: ${portc.reason})\n")
     }
     if autoc.status == CollectStatus.Checked {
         out.push_str("  Autoruns:       ${autoc.entries.len()} startup entries, ${auto_findings.len()} suspicious\n")
+    } else if partial_auto {
+        out.push_str("  Autoruns:       Not fully checked (${collect_status_name(autoc.status)}: ${autoc.reason}) — ${auto_findings.len()} suspicious found so far\n")
+        for f in auto_findings {
+            out.push_str("    - [${bt_core.severity_name(f.severity)}] ${f.rule_id} ${f.name} -> ${f.command}\n")
+        }
     } else {
         out.push_str("  Autoruns:       Not checked (${collect_status_name(autoc.status)}: ${autoc.reason})\n")
     }
     if appsc.status == CollectStatus.Checked {
         out.push_str("  Installed Apps: ${appsc.items.len()} checked, ${vuln_findings.len()} known CVEs flagged\n")
+    } else if partial_apps {
+        out.push_str("  Installed Apps: Not fully checked (${collect_status_name(appsc.status)}: ${appsc.reason}) — ${vuln_findings.len()} known CVE(s) found so far\n")
+        for f in vuln_findings {
+            out.push_str("    - [${bt_core.severity_name(f.severity)}] ${f.cve_id} ${f.item_name} ${f.installed_version} (fix >= ${f.fixed_version})\n")
+        }
     } else {
         out.push_str("  Installed Apps: Not checked (${collect_status_name(appsc.status)}: ${appsc.reason})\n")
     }

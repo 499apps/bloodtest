@@ -516,6 +516,7 @@ pub fn inspect_vault(vault_dir: str) -> VaultInventory needs { std.sys.Fs } {
     let records = Vec.new<QuarantineRecord>()
     let issues = Vec.new<VaultIssue>()
     let valid_ids = Vec.new<str>()
+    let meta_stems = Vec.new<str>()
 
     let root_state: Result<bool, str> = try {
         let _st = std.sys.Fs.lstat(vault_dir)?
@@ -589,15 +590,16 @@ pub fn inspect_vault(vault_dir: str) -> VaultInventory needs { std.sys.Fs } {
                 continue
             }
             let stem = strip_suffix(e.name, ".btqm")
+            meta_stems.push(stem.clone())
             let mp = std.path.join(mdir, e.name)
-            let txt_opt: Option<str> = try {
-                Option.Some(std.sys.Fs.read_text(mp)?)
+            let read_res: Result<str, str> = try {
+                Result.Ok(std.sys.Fs.read_text(mp)?)
             } catch {
-                std.sys.IoError { .. } => { Option.None }
-                std.Malformed { .. } => { Option.None }
+                std.sys.IoError { .. } => Result.Err("unreadable")
+                std.Malformed { .. } => Result.Err("malformed")
             }
-            match txt_opt {
-                Option.Some(txt) => {
+            match read_res {
+                Result.Ok(txt) => {
                     match parse_meta(txt) {
                         Option.Some(rec) => {
                             let rec_id = rec.id.clone()
@@ -651,13 +653,22 @@ pub fn inspect_vault(vault_dir: str) -> VaultInventory needs { std.sys.Fs } {
                         }
                     }
                 }
-                Option.None => {
-                    issues.push(VaultIssue {
-                        id: stem,
-                        kind: "damaged_record",
-                        path: mp,
-                        reason: "unreadable_metadata",
-                    })
+                Result.Err(err_kind) => {
+                    if err_kind == "unreadable" {
+                        issues.push(VaultIssue {
+                            id: stem,
+                            kind: "unreadable_record",
+                            path: mp,
+                            reason: "could not read record file",
+                        })
+                    } else {
+                        issues.push(VaultIssue {
+                            id: stem,
+                            kind: "damaged_record",
+                            path: mp,
+                            reason: "corrupt_or_incomplete_metadata",
+                        })
+                    }
                 }
             }
         }
@@ -677,12 +688,17 @@ pub fn inspect_vault(vault_dir: str) -> VaultInventory needs { std.sys.Fs } {
                     reason: "meta_unreadable_could_not_verify",
                 })
             } else {
-                let seen = for vid in valid_ids {
+                let seen_valid = for vid in valid_ids {
                     if vid == stem {
                         break true
                     }
                 } else { false }
-                if !seen {
+                let seen_meta = for ms in meta_stems {
+                    if ms == stem {
+                        break true
+                    }
+                } else { false }
+                if !seen_valid && !seen_meta {
                     issues.push(VaultIssue {
                         id: stem,
                         kind: "orphan_blob",

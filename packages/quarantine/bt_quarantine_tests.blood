@@ -159,3 +159,27 @@ test "crash at every quarantine stage leaves original intact or restorable copy"
         }
     }
 }
+
+test "damaged meta record with matching blob is reported once, never double-counted as orphan" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("v/meta")?
+        std.sys.Fs.make_dir_all("v/blobs")?
+        std.sys.write_text("v/meta/rec01.btqm", "corrupt-metadata-here")?
+        std.sys.write_text("v/blobs/rec01.btq", "encrypted-blob-bytes")?
+        std.sys.write_text("v/blobs/real_orphan.btq", "orphan-bytes")?
+        let inv = inspect_vault("v")
+        assert inv.readable
+        assert inv.issues.len() == 2u64
+        let saw_dmg = false
+        let saw_rec01_orphan = false
+        let saw_real_orphan = false
+        for iss in inv.issues {
+            if iss.id == "rec01" && iss.kind == "damaged_record" { saw_dmg = true }
+            if iss.id == "rec01" && iss.kind == "orphan_blob" { saw_rec01_orphan = true }
+            if iss.id == "real_orphan" && iss.kind == "orphan_blob" { saw_real_orphan = true }
+        }
+        assert saw_dmg
+        assert !saw_rec01_orphan
+        assert saw_real_orphan
+    }
+}
