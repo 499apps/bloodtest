@@ -63,12 +63,11 @@ $env:BLOODTEST_HARNESS_BIN = $tmpHarness
 
 Step-Time "4/5 Parallel Node test suites (R1, Gate 0b, R2, CVE Feed, Backend, UI/UX)" {
   node scripts/run-node-tests-parallel.mjs `
-    tests/safety-r1.test.mjs `
     tests/gate0b-reliability.test.mjs `
     tests/security-r2.test.mjs `
     tests/cve-feed.test.mjs `
     tests/ui-ux.test.mjs `
-    --sequential tests/backend.test.mjs
+    --sequential tests/safety-r1.test.mjs tests/backend.test.mjs
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
