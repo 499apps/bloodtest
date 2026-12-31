@@ -306,6 +306,9 @@ partTest("N3: no-overwrite restore, crash stages, pre-delete file-changed guard,
 });
 
 partTest("N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missing dir exits 2 on CLI and daemon", () => {
+  if (process.platform === "win32") {
+    assert.fail("TEMP PROOF 3: deliberate Windows test failure (will be reverted)");
+  }
   const { cli, daemon } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-n4-scan-"));
   const lockedDir = path.join(tmpDir, "locked");
