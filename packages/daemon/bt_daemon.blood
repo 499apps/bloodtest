@@ -23,6 +23,7 @@ pub struct RefusedDetail {
     pub path: str,
     pub status: str,
     pub reason: str,
+    pub presence: bt_keys.FilePresence,
     pub message: str,
 }
 
@@ -209,22 +210,26 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                 && !res.detections.is_empty() {
                 let guard = bt_keys.check_may_quarantine_cached(full_path, bytes.view_of(), mut guard_cache)
                 if guard.verdict != bt_keys.GuardVerdict.SafeToQuarantine {
+                    let presence = bt_keys.check_file_presence(full_path)
                     refused_notes.push("refused:${bt_keys.guard_verdict_name(guard.verdict)}:${guard.reason}")
                     refused_details.push(RefusedDetail {
                         path: full_path.clone(),
                         status: "refused",
                         reason: guard.reason.clone(),
-                        message: bt_keys.explain_quarantine_refusal(full_path, guard.verdict, guard.reason),
+                        presence,
+                        message: bt_keys.explain_quarantine_refusal(full_path, guard.verdict, guard.reason, presence),
                     })
                 } else {
                     let key_ready = if bt_keys.is_all_zero(active_key) {
                         if !lazy_load_key {
+                            let presence = bt_keys.check_file_presence(full_path)
                             refused_notes.push("quarantine_failed:zero_key_rejected")
                             refused_details.push(RefusedDetail {
                                 path: full_path.clone(),
                                 status: "failed",
                                 reason: "zero_key_rejected",
-                                message: bt_keys.explain_quarantine_failure(full_path, "zero_key_rejected"),
+                                presence,
+                                message: bt_keys.explain_quarantine_failure(full_path, "zero_key_rejected", presence),
                             })
                             false
                         } else {
@@ -234,12 +239,14 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                             } catch {
                                 e => {
                                     let en = "key_${bt_keys.key_error_name(e)}"
+                                    let presence = bt_keys.check_file_presence(full_path)
                                     refused_notes.push("quarantine_failed:${en}")
                                     refused_details.push(RefusedDetail {
                                         path: full_path.clone(),
                                         status: "failed",
                                         reason: en.clone(),
-                                        message: bt_keys.explain_quarantine_failure(full_path, en),
+                                        presence,
+                                        message: bt_keys.explain_quarantine_failure(full_path, en, presence),
                                     })
                                     false
                                 }
@@ -254,21 +261,25 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                                 quarantined = quarantined + 1u64
                             }
                             bt_keys.SafeQuarantineOutcome.Refused { verdict, reason } => {
+                                let presence = bt_keys.check_file_presence(full_path)
                                 refused_notes.push("refused:${bt_keys.guard_verdict_name(verdict)}:${reason}")
                                 refused_details.push(RefusedDetail {
                                     path: full_path.clone(),
                                     status: "refused",
                                     reason: reason.clone(),
-                                    message: bt_keys.explain_quarantine_refusal(full_path, verdict, reason),
+                                    presence,
+                                    message: bt_keys.explain_quarantine_refusal(full_path, verdict, reason, presence),
                                 })
                             }
                             bt_keys.SafeQuarantineOutcome.Failed(err_name) => {
+                                let presence = bt_keys.check_file_presence(full_path)
                                 refused_notes.push("quarantine_failed:${err_name}")
                                 refused_details.push(RefusedDetail {
                                     path: full_path.clone(),
                                     status: "failed",
                                     reason: err_name.clone(),
-                                    message: bt_keys.explain_quarantine_failure(full_path, err_name),
+                                    presence,
+                                    message: bt_keys.explain_quarantine_failure(full_path, err_name, presence),
                                 })
                             }
                         }
@@ -401,7 +412,8 @@ pub fn main() -> u8 {
                 out.push_str("],\"refused_details\":[")
                 for i in 0u64..rep.refused_details.len() {
                     if i > 0u64 { out.push_str(",") }
-                    out.push_str("{\"path\":\"${daemon_json_escape(rep.refused_details[i].path)}\",\"status\":\"${daemon_json_escape(rep.refused_details[i].status)}\",\"reason\":\"${daemon_json_escape(rep.refused_details[i].reason)}\",\"file_still_present\":true,\"message\":\"${daemon_json_escape(rep.refused_details[i].message)}\"}")
+                    let d = rep.refused_details[i]
+                    out.push_str("{\"path\":\"${daemon_json_escape(d.path)}\",\"status\":\"${daemon_json_escape(d.status)}\",\"reason\":\"${daemon_json_escape(d.reason)}\",\"file_still_present\":${bt_keys.file_presence_json_bool(d.presence)},\"file_presence\":\"${bt_keys.file_presence_name(d.presence)}\",\"message\":\"${daemon_json_escape(d.message)}\"}")
                 }
                 out.push_str("]}\n")
                 if !write_line(out.to_str() ?? "") { return 2u8 }

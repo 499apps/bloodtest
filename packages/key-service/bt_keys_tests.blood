@@ -124,12 +124,33 @@ test "resolve_canonical_path fails closed on missing 8.3 path and expands Window
                     }
                 }
             }
-            let rmsg = explain_quarantine_refusal("C:\\demo\\a.txt", GuardVerdict.CouldNotTell, "path_resolve_failed")
+            let rmsg = explain_quarantine_refusal("C:\\demo\\a.txt", GuardVerdict.CouldNotTell, "path_resolve_failed", FilePresence.Present)
             assert rmsg.contains("still on your PC")
             assert rmsg.contains("Next:")
-            let fmsg = explain_quarantine_failure("C:\\demo\\b.txt", "file_locked")
-            assert fmsg.contains("still on your PC")
-            assert fmsg.contains("Next:")
+            let rmsg_gone = explain_quarantine_refusal("C:\\demo\\a.txt", GuardVerdict.CouldNotTell, "path_resolve_failed", FilePresence.Gone)
+            assert rmsg_gone.contains("no longer there")
+            assert rmsg_gone.contains("BloodTest did not remove it")
+            let rmsg_unk = explain_quarantine_refusal("C:\\demo\\a.txt", GuardVerdict.CouldNotTell, "path_resolve_failed", FilePresence.Unknown)
+            assert rmsg_unk.contains("could not tell")
+
+            let fmsg_lock = explain_quarantine_failure("C:\\demo\\b.txt", "file_locked", FilePresence.Present)
+            assert fmsg_lock.contains("still on your PC")
+            assert fmsg_lock.contains("locked")
+            assert fmsg_lock.contains("Next:")
+            let fmsg_perm = explain_quarantine_failure("C:\\demo\\b.txt", "permission_denied", FilePresence.Present)
+            assert fmsg_perm.contains("still on your PC")
+            assert fmsg_perm.contains("does not have permission")
+            assert !fmsg_perm.contains("locked")
+            assert fmsg_perm.contains("Next:")
+            let fmsg_unk = explain_quarantine_failure("C:\\demo\\b.txt", "remove_error_unknown", FilePresence.Unknown)
+            assert fmsg_unk.contains("could not tell")
+            assert fmsg_unk.contains("Next:")
+            let fmsg_miss = explain_quarantine_failure("C:\\demo\\b.txt", "file_missing", FilePresence.Gone)
+            assert fmsg_miss.contains("no longer there")
+            assert fmsg_miss.contains("BloodTest did not remove it")
+            assert file_presence_json_bool(FilePresence.Present) == "true"
+            assert file_presence_json_bool(FilePresence.Gone) == "false"
+            assert file_presence_json_bool(FilePresence.Unknown) == "null"
         }
     }
 }

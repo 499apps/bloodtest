@@ -93,6 +93,45 @@ int32_t bt_win_long_path(
     }
     return (int32_t)written;
 }
+
+int32_t bt_win_remove_file(
+    const uint8_t *path_utf8,
+    size_t path_len
+) {
+    if (!path_utf8 || path_len == 0) {
+        return -1;
+    }
+    int wlen = MultiByteToWideChar(
+        CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)path_utf8, (int)path_len, NULL, 0
+    );
+    if (wlen <= 0 || wlen > 32767) {
+        return -2;
+    }
+    wchar_t *wpath = (wchar_t *)HeapAlloc(
+        GetProcessHeap(), 0, ((size_t)wlen + 1) * sizeof(wchar_t)
+    );
+    if (!wpath) {
+        return -3;
+    }
+    if (MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)path_utf8, (int)path_len, wpath, wlen
+        ) <= 0) {
+        HeapFree(GetProcessHeap(), 0, wpath);
+        return -4;
+    }
+    wpath[wlen] = 0;
+
+    BOOL ok = DeleteFileW(wpath);
+    DWORD err = ok ? 0 : GetLastError();
+    HeapFree(GetProcessHeap(), 0, wpath);
+    if (ok) {
+        return 0;
+    }
+    if (err == 0 || err > 2147483647U) {
+        return -5;
+    }
+    return (int32_t)err;
+}
 #else
 int32_t bt_win_long_path(
     const uint8_t *in_utf8,
@@ -104,6 +143,15 @@ int32_t bt_win_long_path(
     (void)in_len;
     (void)out_utf8;
     (void)out_cap;
+    return -99;
+}
+
+int32_t bt_win_remove_file(
+    const uint8_t *path_utf8,
+    size_t path_len
+) {
+    (void)path_utf8;
+    (void)path_len;
     return -99;
 }
 #endif

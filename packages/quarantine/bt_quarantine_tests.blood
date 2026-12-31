@@ -153,10 +153,44 @@ test "crash at every quarantine stage leaves original intact or restorable copy"
             assert std.sys.Fs.exists("orig.ps1")?
             assert std.sys.Fs.read_text("orig.ps1")? == content
             if st >= 3u8 {
+                assert rec.status == VaultStatus.OriginalNotRemoved
+                let inv = inspect_vault("vault")
+                assert inv.records.len() == 1u64
+                assert inv.records[0u64].status == VaultStatus.OriginalNotRemoved
+                assert !inv.issues.is_empty()
+                assert inv.issues[0u64].kind == "original_not_removed"
                 let restored = restore_file("vault", rec.id, vault_key(), Option.Some("restored.ps1"))?
                 assert std.sys.Fs.read_text(restored)? == content
             }
         }
+    }
+}
+
+test "unremoved backup is deduplicated on re-scan and promoted on removal" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        let content = "DEDUP_BACKUP_PAYLOAD_98765"
+        std.sys.write_text("sticky.ps1", content)?
+
+        // Simulate two interrupted/failed removals before final delete.
+        let r1 = quarantine_file_stop_at("vault", "sticky.ps1", sample_det(), vault_key(), 4u8)?
+        assert r1.status == VaultStatus.OriginalNotRemoved
+        let r2 = quarantine_file_stop_at("vault", "sticky.ps1", sample_det(), vault_key(), 4u8)?
+        assert r2.id == r1.id
+        assert r2.status == VaultStatus.OriginalNotRemoved
+        let inv_mid = inspect_vault("vault")
+        assert inv_mid.records.len() == 1u64
+        assert inv_mid.issues.len() == 1u64
+        assert inv_mid.issues[0u64].kind == "original_not_removed"
+
+        // Full completion reuses the exact same record ID and promotes it to Quarantined.
+        let r3 = quarantine_file_stop_at("vault", "sticky.ps1", sample_det(), vault_key(), 0u8)?
+        assert r3.id == r1.id
+        assert r3.status == VaultStatus.Quarantined
+        assert !std.sys.Fs.exists("sticky.ps1")?
+        let inv_end = inspect_vault("vault")
+        assert inv_end.records.len() == 1u64
+        assert inv_end.records[0u64].status == VaultStatus.Quarantined
+        assert inv_end.issues.is_empty()
     }
 }
 

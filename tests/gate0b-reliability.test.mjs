@@ -951,11 +951,11 @@ test("Fix 2 (N3): unreadable vault never looks empty across list, restore --all,
   }
 });
 
-test("Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.exe on PATH", () => {
-  if (process.platform === "win32") {
-    // On Windows, real netstat parsing + DE/FR/ES samples are covered by bt_exposure & bt_cli Blood unit tests.
-    return;
-  }
+test("Fix 3 (N1): locale-independent netstat parsing via fake DE/FR/ES netstat.exe on PATH", {
+  skip: process.platform === "win32"
+    ? "POSIX shell netstat.exe shim test (Windows real netstat + DE/FR/ES samples covered by bt_exposure & bt_cli Blood tests)"
+    : false,
+}, () => {
   const { cli } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-fix3-locale-"));
   try {
@@ -1470,9 +1470,10 @@ test("Round 2 Fix 5: shipped bloodtest binary ignores fake-result BLOODTEST_COLL
   }
 });
 
-test("Pre-0c Fix 1: delayed 8.3 long-path lookup still quarantines .txt quickly and unresolvable root refuses in plain English", () => {
+test("Pre-0c Fix 1: delayed 8.3 long-path lookup still quarantines .txt quickly and unresolvable root refuses in plain English", {
+  skip: process.platform !== "win32" ? "Windows-only 8.3 short-path lookup test" : false,
+}, () => {
   const { cli } = getBins();
-  if (process.platform !== "win32") return;
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pre0c-longpath-12345-"));
   try {
@@ -1560,9 +1561,10 @@ test("Pre-0c Fix 1: delayed 8.3 long-path lookup still quarantines .txt quickly 
   }
 });
 
-test("Pre-0c Fix 2 & 3: brief file lock retries safely, persistent lock explains plainly, and modified file is never deleted", async () => {
+test("Pre-0c Fix 2 & 3: brief file lock retries safely, persistent lock explains plainly, and modified file is never deleted", {
+  skip: process.platform !== "win32" ? "Windows-only FileShare.Read lock test" : false,
+}, async () => {
   const { cli } = getBins();
-  if (process.platform !== "win32") return;
 
   const holdReadLock = async (filePath, holdMs) => {
     const escaped = filePath.replace(/'/g, "''");
@@ -1743,6 +1745,336 @@ test("Pre-0c Fix 3: daemon refused_details explain in plain words that file is s
     assert.equal(j.refused_details[0].file_still_present, true);
     assert.match(j.refused_details[0].message, /still on your PC/i);
     assert.match(j.refused_details[0].message, /Next:/i);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+function setDenyDelete(dirPath, filePath, denied) {
+  if (process.platform === "win32") {
+    const user = process.env.USERNAME || "";
+    if (!user) return false;
+    if (denied) {
+      // Use explicit FileSystemAccessRule WITHOUT Synchronize (icacls /deny u:(D) also denies
+      // Synchronize, which blocks synchronous reads). Denying Delete on the file plus
+      // DeleteSubdirectoriesAndFiles on its parent keeps reading allowed and fails DeleteFileW
+      // with ERROR_ACCESS_DENIED (5).
+      const dEsc = dirPath.replace(/'/g, "''");
+      const fEsc = filePath.replace(/'/g, "''");
+      const uEsc = user.replace(/'/g, "''");
+      const ps = [
+        `$env:PSModulePath=Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\\v1.0\\Modules';`,
+        `$d='${dEsc}'; $f='${fEsc}'; $u='${uEsc}';`,
+        `$da=Get-Acl -LiteralPath $d; $da.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($u,'DeleteSubdirectoriesAndFiles','Deny'))); Set-Acl -LiteralPath $d $da;`,
+        `$fa=Get-Acl -LiteralPath $f; $fa.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($u,'Delete','Deny'))); Set-Acl -LiteralPath $f $fa;`,
+      ].join(" ");
+      const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { encoding: "utf8" });
+      if (r.status !== 0) {
+        console.error("setDenyDelete failed:", r.status, r.stderr);
+      }
+      return r.status === 0;
+    }
+    spawnSync("icacls", [filePath, "/remove:d", user], { encoding: "utf8" });
+    spawnSync("icacls", [dirPath, "/remove:d", user], { encoding: "utf8" });
+    return true;
+  }
+  if (typeof process.getuid === "function" && process.getuid() === 0) return false;
+  fs.chmodSync(dirPath, denied ? 0o555 : 0o755);
+  return true;
+}
+
+test("PR3 Review: no permission to delete reports permission_denied (not file_locked), honest original_not_removed status, and restorable backup (CLI + daemon)", (t) => {
+  const { cli, daemon } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-perm-"));
+  const cliDir = path.join(tmpDir, "cli-watch");
+  const cliFile = path.join(cliDir, "deny_del_cli.txt");
+  const cliVault = path.join(tmpDir, "vault-cli");
+  const dDir = path.join(tmpDir, "daemon-watch");
+  const dFile = path.join(dDir, "deny_del_daemon.txt");
+  const dVault = path.join(tmpDir, "vault-daemon");
+  let cliLocked = false;
+  let dLocked = false;
+  try {
+    fs.mkdirSync(cliDir, { recursive: true });
+    fs.mkdirSync(dDir, { recursive: true });
+    const cliPayload = makeTriggerPayload(Buffer.from("pr3-deny-delete-cli"));
+    const dPayload = makeTriggerPayload(Buffer.from("pr3-deny-delete-daemon"));
+    fs.writeFileSync(cliFile, cliPayload);
+    fs.writeFileSync(dFile, dPayload);
+    cliLocked = setDenyDelete(cliDir, cliFile, true);
+    dLocked = setDenyDelete(dDir, dFile, true);
+    if (!cliLocked || !dLocked) {
+      t.skip("Cannot deny delete permission in this environment (e.g. root or missing USERNAME)");
+      return;
+    }
+
+    // 1. CLI scan --quarantine --yes
+    const q = spawnSync(cli, ["scan", cliFile, "--quarantine", "--yes", "--vault", cliVault, "--json"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(q.status, 1, q.stdout + q.stderr);
+    const qj = JSON.parse(q.stdout);
+    assert.equal(fs.existsSync(cliFile), true, "Unremovable file must stay on disk");
+    assert.equal(qj.quarantined[0], "quarantine_failed:permission_denied", `Expected permission_denied, got ${JSON.stringify(qj.quarantined)}`);
+    assert.ok(Array.isArray(qj.quarantine_notices) && qj.quarantine_notices.length === 1, `Missing quarantine_notices: ${q.stdout}`);
+    const notice = qj.quarantine_notices[0];
+    assert.equal(notice.reason, "permission_denied");
+    assert.equal(notice.file_still_present, true);
+    assert.equal(notice.file_presence, "present");
+    assert.match(notice.message, /still on your PC/i);
+    assert.match(notice.message, /permission/i);
+    assert.doesNotMatch(notice.message, /file locked|another program kept/i);
+    assert.match(notice.message, /Next:/i);
+
+    const listJ = spawnSync(cli, ["quarantine", "list", "--vault", cliVault, "--json"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
+    assert.equal(listJ.status, 3, `List with original_not_removed must exit 3: ${listJ.stdout}`);
+    const lj = JSON.parse(listJ.stdout);
+    assert.equal(lj.records.length, 1);
+    assert.equal(lj.records[0].status, "original_not_removed");
+    assert.ok(lj.needs_attention.some((x) => x.kind === "original_not_removed"), `Expected original_not_removed in needs_attention: ${listJ.stdout}`);
+
+    const listT = spawnSync(cli, ["quarantine", "list", "--vault", cliVault], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
+    assert.equal(listT.status, 3, listT.stdout);
+    assert.match(listT.stdout, /original[_ ]not[_ ]removed/i);
+
+    const restoredCli = path.join(tmpDir, "restored_cli.txt");
+    const rs = spawnSync(cli, ["quarantine", "restore", lj.records[0].id, "--to", restoredCli, "--vault", cliVault], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
+    assert.equal(rs.status, 0, rs.stdout + rs.stderr);
+    assert.equal(sha256(fs.readFileSync(restoredCli)), sha256(cliPayload));
+
+    // 2. Daemon --once --quarantine --yes
+    const dr = spawnSync(daemon, ["--once", "--watch", dDir, "--vault", dVault, "--quarantine", "--yes"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert.equal(dr.status, 1, dr.stdout + dr.stderr);
+    const dj = JSON.parse(dr.stdout.trim());
+    assert.equal(fs.existsSync(dFile), true, "Unremovable file must stay on disk after daemon sweep");
+    assert.equal(dj.refused[0], "quarantine_failed:permission_denied", `Daemon expected permission_denied, got ${JSON.stringify(dj.refused)}`);
+    assert.ok(Array.isArray(dj.refused_details) && dj.refused_details.length === 1, `Missing daemon refused_details: ${dr.stdout}`);
+    const dd = dj.refused_details[0];
+    assert.equal(dd.reason, "permission_denied");
+    assert.equal(dd.file_still_present, true);
+    assert.equal(dd.file_presence, "present");
+    assert.match(dd.message, /still on your PC/i);
+    assert.match(dd.message, /permission/i);
+    assert.doesNotMatch(dd.message, /file locked|another program kept/i);
+    assert.match(dd.message, /Next:/i);
+
+    const dList = spawnSync(cli, ["quarantine", "list", "--vault", dVault, "--json"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    });
+    assert.equal(dList.status, 3, dList.stdout);
+    const dlj = JSON.parse(dList.stdout);
+    assert.equal(dlj.records.length, 1);
+    assert.equal(dlj.records[0].status, "original_not_removed");
+    assert.ok(dlj.needs_attention.some((x) => x.kind === "original_not_removed"));
+  } finally {
+    if (cliLocked) setDenyDelete(cliDir, cliFile, false);
+    if (dLocked) setDenyDelete(dDir, dFile, false);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR3 Review: two scans of an unremovable file reuse one backup and promote once permission is restored", (t) => {
+  const { cli } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-dedup-"));
+  const watchDir = path.join(tmpDir, "watch");
+  const target = path.join(watchDir, "sticky_threat.txt");
+  const vault = path.join(tmpDir, "vault");
+  let locked = false;
+  try {
+    fs.mkdirSync(watchDir, { recursive: true });
+    const payload = makeTriggerPayload(Buffer.from("pr3-dedup-unchanged-file"));
+    fs.writeFileSync(target, payload);
+    locked = setDenyDelete(watchDir, target, true);
+    if (!locked) {
+      t.skip("Cannot deny delete permission in this environment");
+      return;
+    }
+
+    // Scan #1 -> 1 backup with status original_not_removed.
+    const s1 = spawnSync(cli, ["scan", target, "--quarantine", "--yes", "--vault", vault, "--json"], { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+    assert.equal(s1.status, 1, s1.stdout + s1.stderr);
+    const l1 = JSON.parse(spawnSync(cli, ["quarantine", "list", "--vault", vault, "--json"], { cwd: ROOT, encoding: "utf8" }).stdout);
+    assert.equal(l1.records.length, 1);
+    assert.equal(l1.records[0].status, "original_not_removed");
+    const recId = l1.records[0].id;
+    assert.equal(fs.readdirSync(path.join(vault, "blobs")).filter((n) => n.endsWith(".btq")).length, 1);
+    assert.equal(fs.readdirSync(path.join(vault, "meta")).filter((n) => n.endsWith(".btqm")).length, 1);
+
+    // Scan #2 -> MUST NOT create a second copy or second record.
+    const s2 = spawnSync(cli, ["scan", target, "--quarantine", "--yes", "--vault", vault, "--json"], { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+    assert.equal(s2.status, 1, s2.stdout + s2.stderr);
+    const l2Res = spawnSync(cli, ["quarantine", "list", "--vault", vault, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(l2Res.status, 3, l2Res.stdout);
+    const l2 = JSON.parse(l2Res.stdout);
+    assert.equal(l2.records.length, 1, `Second scan created duplicate record: ${l2Res.stdout}`);
+    assert.equal(l2.records[0].id, recId, "Second scan must reuse the existing backup record ID");
+    assert.equal(l2.records[0].status, "original_not_removed");
+    assert.equal(fs.readdirSync(path.join(vault, "blobs")).filter((n) => n.endsWith(".btq")).length, 1, "Second scan created duplicate .btq blob");
+    assert.equal(fs.readdirSync(path.join(vault, "meta")).filter((n) => n.endsWith(".btqm")).length, 1, "Second scan created duplicate .btqm metadata");
+
+    // Restore delete permission -> Scan #3 promotes the same record to quarantined and removes the file.
+    setDenyDelete(watchDir, target, false);
+    locked = false;
+    const s3 = spawnSync(cli, ["scan", target, "--quarantine", "--yes", "--vault", vault, "--json"], { cwd: ROOT, encoding: "utf8", timeout: 30000 });
+    assert.equal(s3.status, 1, s3.stdout + s3.stderr);
+    const s3j = JSON.parse(s3.stdout);
+    assert.equal(s3j.quarantined[0], `quarantined:${recId}`, `Third scan should promote same record: ${s3.stdout}`);
+    assert.equal(fs.existsSync(target), false, "Original file should be removed once permission is restored");
+    const l3Res = spawnSync(cli, ["quarantine", "list", "--vault", vault, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(l3Res.status, 0, `Promoted vault should list exit 0: ${l3Res.stdout}`);
+    const l3 = JSON.parse(l3Res.stdout);
+    assert.equal(l3.records.length, 1);
+    assert.equal(l3.records[0].id, recId);
+    assert.equal(l3.records[0].status, "quarantined");
+    assert.equal(l3.needs_attention.length, 0);
+
+    const restored = path.join(tmpDir, "promoted_restored.txt");
+    const rr = spawnSync(cli, ["quarantine", "restore", recId, "--to", restored, "--vault", vault], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(rr.status, 0, rr.stdout + rr.stderr);
+    assert.equal(sha256(fs.readFileSync(restored)), sha256(payload));
+  } finally {
+    if (locked) setDenyDelete(watchDir, target, false);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR3 Review: file removed by another program before final step reports gone and keeps restorable backup (CLI + daemon)", async () => {
+  const { cli, daemon } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-gone-"));
+  const waitForMetaAndDelete = async (metaDir, targetPath) => {
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      if (fs.existsSync(metaDir) && fs.readdirSync(metaDir).some((n) => n.endsWith(".btqm"))) {
+        fs.unlinkSync(targetPath);
+        return true;
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return false;
+  };
+  try {
+    // 1. CLI
+    const cliFile = path.join(tmpDir, "vanish_cli.txt");
+    const cliVault = path.join(tmpDir, "vault-cli");
+    const cliPayload = makeTriggerPayload(Buffer.from("pr3-vanished-cli"));
+    fs.writeFileSync(cliFile, cliPayload);
+    const cliEnv = { ...process.env, BLOODTEST_TEST_PRE_DELETE_DELAY_MS: "1500" };
+    const cp = spawn(cli, ["scan", cliFile, "--quarantine", "--yes", "--vault", cliVault, "--json"], {
+      cwd: ROOT,
+      env: cliEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let cliOut = "";
+    let cliErr = "";
+    cp.stdout.on("data", (d) => { cliOut += String(d); });
+    cp.stderr.on("data", (d) => { cliErr += String(d); });
+    assert.equal(await waitForMetaAndDelete(path.join(cliVault, "meta"), cliFile), true, "Timed out waiting for CLI .btqm");
+    const cliCode = await new Promise((resolve) => cp.once("close", resolve));
+    assert.equal(cliCode, 1, cliOut + cliErr);
+    const cj = JSON.parse(cliOut);
+    assert.equal(cj.quarantined[0], "quarantine_failed:file_missing", `Expected file_missing, got ${JSON.stringify(cj.quarantined)}`);
+    assert.ok(Array.isArray(cj.quarantine_notices) && cj.quarantine_notices.length === 1, cliOut);
+    assert.equal(cj.quarantine_notices[0].file_still_present, false);
+    assert.equal(cj.quarantine_notices[0].file_presence, "gone");
+    assert.match(cj.quarantine_notices[0].message, /no longer there/i);
+    assert.match(cj.quarantine_notices[0].message, /BloodTest did not remove it/i);
+    assert.match(cj.quarantine_notices[0].message, /Next:/i);
+
+    const cliList = spawnSync(cli, ["quarantine", "list", "--vault", cliVault, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(cliList.status, 3, cliList.stdout);
+    const clj = JSON.parse(cliList.stdout);
+    assert.equal(clj.records[0].status, "original_not_removed");
+    assert.ok(clj.needs_attention.some((x) => x.kind === "original_not_removed"));
+
+    const cliRestored = path.join(tmpDir, "vanish_cli_restored.txt");
+    const crs = spawnSync(cli, ["quarantine", "restore", clj.records[0].id, "--to", cliRestored, "--vault", cliVault], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(crs.status, 0, crs.stdout + crs.stderr);
+    assert.equal(sha256(fs.readFileSync(cliRestored)), sha256(cliPayload));
+
+    // 2. Daemon
+    const dWatch = path.join(tmpDir, "daemon-watch");
+    const dVault = path.join(tmpDir, "vault-daemon");
+    fs.mkdirSync(dWatch, { recursive: true });
+    const dFile = path.join(dWatch, "vanish_daemon.txt");
+    const dPayload = makeTriggerPayload(Buffer.from("pr3-vanished-daemon"));
+    fs.writeFileSync(dFile, dPayload);
+    const dEnv = { ...process.env, BLOODTEST_TEST_PRE_DELETE_DELAY_MS: "1500" };
+    const dp = spawn(daemon, ["--once", "--watch", dWatch, "--vault", dVault, "--quarantine", "--yes"], {
+      cwd: ROOT,
+      env: dEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let dOut = "";
+    let dErr = "";
+    dp.stdout.on("data", (d) => { dOut += String(d); });
+    dp.stderr.on("data", (d) => { dErr += String(d); });
+    assert.equal(await waitForMetaAndDelete(path.join(dVault, "meta"), dFile), true, "Timed out waiting for daemon .btqm");
+    const dCode = await new Promise((resolve) => dp.once("close", resolve));
+    assert.equal(dCode, 1, dOut + dErr);
+    const dj = JSON.parse(dOut.trim());
+    assert.equal(dj.refused[0], "quarantine_failed:file_missing", dOut);
+    assert.ok(Array.isArray(dj.refused_details) && dj.refused_details.length === 1, dOut);
+    assert.equal(dj.refused_details[0].file_still_present, false);
+    assert.equal(dj.refused_details[0].file_presence, "gone");
+    assert.match(dj.refused_details[0].message, /no longer there/i);
+    assert.match(dj.refused_details[0].message, /BloodTest did not remove it/i);
+
+    const dList = spawnSync(cli, ["quarantine", "list", "--vault", dVault, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(dList.status, 3, dList.stdout);
+    const dlj = JSON.parse(dList.stdout);
+    assert.equal(dlj.records[0].status, "original_not_removed");
+    assert.ok(dlj.needs_attention.some((x) => x.kind === "original_not_removed"));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR3 Review: crash before removal (--stop-stage 3 and --stop-stage 4) records original_not_removed honestly", () => {
+  const { cli } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-crash-"));
+  try {
+    for (const st of [3, 4]) {
+      const vault = path.join(tmpDir, `vault-stage-${st}`);
+      const target = path.join(tmpDir, `crash_stage_${st}.txt`);
+      const payload = makeTriggerPayload(Buffer.from(`pr3-crash-stage-${st}`));
+      fs.writeFileSync(target, payload);
+      const q = spawnSync(cli, ["scan", target, "--quarantine", "--yes", "--stop-stage", String(st), "--vault", vault, "--json"], {
+        cwd: ROOT,
+        encoding: "utf8",
+        timeout: 30000,
+      });
+      assert.equal(q.status, 1, q.stdout + q.stderr);
+      assert.equal(fs.existsSync(target), true, `stop-stage ${st} must leave original intact`);
+      assert.deepEqual(fs.readFileSync(target), payload);
+
+      const listRes = spawnSync(cli, ["quarantine", "list", "--vault", vault, "--json"], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(listRes.status, 3, `stop-stage ${st} list must exit 3: ${listRes.stdout}`);
+      const lj = JSON.parse(listRes.stdout);
+      assert.equal(lj.records.length, 1);
+      assert.equal(lj.records[0].status, "original_not_removed", `stop-stage ${st} must record original_not_removed, not quarantined`);
+      assert.ok(lj.needs_attention.some((x) => x.kind === "original_not_removed"), `stop-stage ${st} missing original_not_removed in needs_attention: ${listRes.stdout}`);
+
+      const restored = path.join(tmpDir, `restored_stage_${st}.txt`);
+      const rs = spawnSync(cli, ["quarantine", "restore", lj.records[0].id, "--to", restored, "--vault", vault], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(rs.status, 0, rs.stdout + rs.stderr);
+      assert.equal(sha256(fs.readFileSync(restored)), sha256(payload));
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

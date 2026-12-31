@@ -6,6 +6,7 @@ priv const MAX_VAULT_FILE_BYTES: u64 = 67108864u64
 @derive(Copy, Eq, Show)
 pub enum VaultStatus {
     Quarantined,
+    OriginalNotRemoved,
     Restored,
     Purged,
 }
@@ -14,6 +15,7 @@ pub enum VaultStatus {
 pub fn status_name(s: VaultStatus) -> str {
     match s {
         VaultStatus.Quarantined => "quarantined",
+        VaultStatus.OriginalNotRemoved => "original_not_removed",
         VaultStatus.Restored => "restored",
         VaultStatus.Purged => "purged",
     }
@@ -229,6 +231,7 @@ priv fn encode_meta(rec: QuarantineRecord) -> Vec<u8> {
 }
 
 priv fn parse_status(s: str) -> VaultStatus {
+    if s == "original_not_removed" { return VaultStatus.OriginalNotRemoved }
     if s == "restored" { return VaultStatus.Restored }
     if s == "purged" { return VaultStatus.Purged }
     VaultStatus.Quarantined
@@ -372,10 +375,9 @@ pub fn verify_stored_entry(
     bt_sigs.sha256_hex(plain.view_of()) == expected_sha256
 }
 
-/// Removes `file_path` only if its current on-disk SHA-256 still matches `expected_sha256`
-/// and its metadata still matches `expected_len` / `expected_modified_ns` (when non-zero).
-/// Leaves the file untouched and fails `VaultError.FileChanged` if modified in the meantime.
-pub fn finalize_remove_if_unchanged(
+/// Verifies `file_path` is still a regular file matching `expected_len` and `expected_sha256`.
+/// Fails `VaultError.FileChanged` if modified or replaced.
+pub fn verify_file_unchanged(
     file_path: str,
     expected_sha256: str,
     expected_len: u64,
@@ -388,15 +390,77 @@ pub fn finalize_remove_if_unchanged(
     if bt_sigs.sha256_hex(cur_bytes.view_of()) != expected_sha256 {
         fail VaultError.FileChanged
     }
+}
+
+/// Finds an existing verified `OriginalNotRemoved` backup for the exact same file path,
+/// content SHA-256, and compatible vault key so re-scanning an unremovable file never creates
+/// duplicate encrypted copies.
+pub fn find_existing_unremoved_backup(
+    vault_dir: str,
+    resolved_path: str,
+    sha256: str,
+    key: [u8; 32],
+) -> Option<QuarantineRecord> needs { std.sys.Fs } {
+    if is_all_zero_key(key) {
+        return Option.None
+    }
+    let key_id = key_id_for_key(key)
+    let inv = inspect_vault(vault_dir)
+    for rec in inv.records {
+        if rec.status == VaultStatus.OriginalNotRemoved
+            && rec.original_path == resolved_path
+            && rec.sha256 == sha256
+            && (rec.key_id.is_empty() || rec.key_id == key_id)
+            && verify_stored_entry(vault_dir, rec.id, key, sha256) {
+            return Option.Some(rec.clone())
+        }
+    }
+    Option.None
+}
+
+/// Durably promotes a vault record to `VaultStatus.Quarantined` after the original file
+/// has been removed from disk.
+pub fn mark_record_quarantined(
+    vault_dir: str,
+    rec: QuarantineRecord,
+) -> QuarantineRecord needs { std.sys.Fs } fails { VaultError, std.sys.IoError } {
+    if !is_safe_id(rec.id) {
+        fail VaultError.InvalidId
+    }
+    let updated = QuarantineRecord {
+        id: rec.id.clone(),
+        original_path: rec.original_path.clone(),
+        sha256: rec.sha256.clone(),
+        size: rec.size,
+        rule_id: rec.rule_id.clone(),
+        threat_name: rec.threat_name.clone(),
+        category: rec.category.clone(),
+        severity: rec.severity.clone(),
+        status: VaultStatus.Quarantined,
+        key_id: rec.key_id.clone(),
+    }
+    std.sys.Fs.write_durable(meta_path(vault_dir, updated.id), encode_meta(updated).view_of(), std.os.SyncMode.Stable)?
+    updated
+}
+
+/// Removes `file_path` only if its current on-disk SHA-256 still matches `expected_sha256`
+/// and its size still matches `expected_len`.
+/// Leaves the file untouched and fails `VaultError.FileChanged` if modified in the meantime.
+pub fn finalize_remove_if_unchanged(
+    file_path: str,
+    expected_sha256: str,
+    expected_len: u64,
+) needs { std.sys.Fs } fails { VaultError, std.sys.IoError } {
+    verify_file_unchanged(file_path, expected_sha256, expected_len)?
     std.sys.Fs.remove(file_path)?
 }
 
 /// Crash-safe quarantine with optional `stop_stage` for fault-injection testing:
 /// - `stop_stage == 1`: stop before writing blob (original untouched).
 /// - `stop_stage == 2`: stop after durable blob write (original untouched).
-/// - `stop_stage == 3`: stop after durable metadata write (original untouched).
-/// - `stop_stage == 4`: stop after read-back decrypt + SHA-256 verification (original untouched).
-/// - `stop_stage == 0`: full atomic completion — re-checks file unchanged, then removes original.
+/// - `stop_stage == 3`: stop after durable metadata write as `original_not_removed` (original untouched).
+/// - `stop_stage == 4`: stop after read-back decrypt + SHA-256 verification as `original_not_removed` (original untouched).
+/// - `stop_stage == 0`: full atomic completion — re-checks file unchanged, removes original, then promotes to `quarantined`.
 pub fn quarantine_file_stop_at(
     vault_dir: str,
     file_path: str,
@@ -430,6 +494,21 @@ pub fn quarantine_file_stop_at(
     let sha256 = bt_sigs.sha256_hex(plain_view)
     let key_id = key_id_for_key(key)
 
+    // Reuse an existing verified unremoved backup instead of creating duplicate copies.
+    if stop_stage == 0u8 || stop_stage == 4u8 {
+        match find_existing_unremoved_backup(vault_dir, resolved, sha256, key) {
+            Option.Some(existing) => {
+                if stop_stage == 4u8 {
+                    return existing
+                }
+                verify_file_unchanged(resolved, existing.sha256, existing.size)?
+                std.sys.Fs.remove(resolved)?
+                return mark_record_quarantined(vault_dir, existing)?
+            }
+            Option.None => {}
+        }
+    }
+
     let rnd = try {
         std.sys.Random.bytes(28u64)?
     } catch {
@@ -454,6 +533,8 @@ pub fn quarantine_file_stop_at(
         std.crypto.AeadSealError.InputTooLong => { fail VaultError.CorruptHeader }
     }
 
+    // Write honestly as `original_not_removed` BEFORE attempting to delete the original;
+    // promote to `quarantined` only AFTER removal succeeds.
     let rec = QuarantineRecord {
         id: id.clone(),
         original_path: resolved.clone(),
@@ -463,7 +544,7 @@ pub fn quarantine_file_stop_at(
         threat_name: det.name.clone(),
         category: bt_core.category_name(det.category),
         severity: bt_core.severity_name(det.severity),
-        status: VaultStatus.Quarantined,
+        status: VaultStatus.OriginalNotRemoved,
         key_id,
     }
     let meta_bytes = encode_meta(rec)
@@ -471,7 +552,7 @@ pub fn quarantine_file_stop_at(
         return rec
     }
 
-    // Durable write: blob -> flush -> meta -> flush -> read-back verify -> unchanged check -> remove.
+    // Durable write: blob -> flush -> meta (original_not_removed) -> flush -> read-back verify -> unchanged check -> remove -> promote.
     std.sys.Fs.write_durable(blob_path(vault_dir, id), blob.view_of(), std.os.SyncMode.Stable)?
     if stop_stage == 2u8 {
         return rec
@@ -496,7 +577,7 @@ pub fn quarantine_file_stop_at(
         fail VaultError.FileChanged
     }
     std.sys.Fs.remove(resolved)?
-    rec
+    mark_record_quarantined(vault_dir, rec)?
 }
 
 /// Crash-safe quarantine (delegates to `quarantine_file_stop_at(..., 0)`).
@@ -603,7 +684,15 @@ pub fn inspect_vault(vault_dir: str) -> VaultInventory needs { std.sys.Fs } {
                     match parse_meta(txt) {
                         Option.Some(rec) => {
                             let rec_id = rec.id.clone()
-                            if rec.status == VaultStatus.Quarantined {
+                            if rec.status == VaultStatus.OriginalNotRemoved {
+                                issues.push(VaultIssue {
+                                    id: rec_id.clone(),
+                                    kind: "original_not_removed",
+                                    path: rec.original_path.clone(),
+                                    reason: "backup_saved_but_original_file_not_removed",
+                                })
+                            }
+                            if rec.status == VaultStatus.Quarantined || rec.status == VaultStatus.OriginalNotRemoved {
                                 let bp = blob_path(vault_dir, rec_id)
                                 if !blobs_ok {
                                     issues.push(VaultIssue {

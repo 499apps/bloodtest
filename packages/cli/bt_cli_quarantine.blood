@@ -69,7 +69,13 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
                 out.push_str("] ${r.id}  ${r.threat_name}  (${r.original_path}, ${r.size} bytes)\n")
             }
             for iss in inv.issues {
-                let iss_label = if iss.kind == "unreadable_record" { "could not read" } else { iss.kind }
+                let iss_label = if iss.kind == "unreadable_record" {
+                    "could not read"
+                } else if iss.kind == "original_not_removed" {
+                    "original not removed"
+                } else {
+                    iss.kind
+                }
                 out.push_str("  - [needs attention: ${iss_label}] ${iss.id}  (${iss.path}: ${iss.reason})\n")
             }
         }
@@ -118,7 +124,7 @@ priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std
             let restored_count: u64 = 0u64
             let failed_count: u64 = 0u64
             for r in inv.records {
-                if r.status != bt_quarantine.VaultStatus.Quarantined {
+                if r.status != bt_quarantine.VaultStatus.Quarantined && r.status != bt_quarantine.VaultStatus.OriginalNotRemoved {
                     continue
                 }
                 let dest = std.path.join(to_dir, "${r.id}.restored")
