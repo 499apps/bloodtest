@@ -339,21 +339,46 @@ const OVERLAP_CHECK_EXPR = `(() => {
   };
 })()`;
 
+function startUiServer(bin, port, maxReqs = 100) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(bin, ["ui", "--demo", "--port", String(port), "--max-requests", String(maxReqs)], {
+      cwd: ROOT,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    const timer = setTimeout(() => {
+      proc.kill();
+      reject(new Error(`Timed out waiting for startup token URL. Output: ${out}`));
+    }, 8000);
+    proc.stdout.on("data", (d) => {
+      out += d.toString("utf8");
+      const m = out.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=([0-9a-f]{64})/i);
+      if (m) {
+        clearTimeout(timer);
+        resolve({ proc, token: m[1] });
+      }
+    });
+    proc.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
 test("UI/UX & WCAG AA audit on live bloodtest ui --demo dashboard", async () => {
   const bin = findBinary();
   const port = await getFreePort();
   const base = `http://127.0.0.1:${port}`;
-  const server = spawn(bin, ["ui", "--demo", "--port", String(port), "--max-requests", "100"], {
-    cwd: ROOT,
-    stdio: "ignore",
-  });
+  const { proc: server, token } = await startUiServer(bin, port, 100);
   let browser;
   try {
-    await waitForHttp(`${base}/api/health`);
     browser = await CdpBrowser.launch();
     await browser.setViewport(1280, 800);
-    await browser.goto(`${base}/`);
+    await browser.goto(`${base}/?token=${token}`);
     await browser.waitFor(`document.getElementById('hscore')?.textContent?.trim() === '74' && document.querySelectorAll('#tbl-dash tbody tr').length === 4`);
+    // Confirm one-time token was stripped from the address bar after 302 bootstrap.
+    const currentUrl = await browser.eval(`location.href`);
+    assert.equal(currentUrl, `${base}/`, `Expected token stripped from URL bar, got ${currentUrl}`);
 
     // 1. Version & CVE-2025-0411 accuracy + above-the-fold + placeholder fit
     const dashState = await browser.eval(`(() => {

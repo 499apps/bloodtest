@@ -1,0 +1,23 @@
+Fix 2 Before Proof (commit 6bdfe59)
+===================================
+Issue: Healthy Windows PC reports `2 failed`, exit `1` in Home profile.
+
+Source evidence:
+- packages/engine-hardening/bt_hardening.blood:148-176:
+  evaluate_posture() increments `failed` (and `unknown`, `passed`, `not_applicable`)
+  BEFORE checking `count_in_score`:
+    CheckStatus.Fail => {
+        failed = failed + 1u32
+        if count_in_score { possible = possible + c.weight }
+    }
+    CheckStatus.Unknown => {
+        unknown = unknown + 1u32
+        if count_in_score { scored_unknown = scored_unknown + 1u32 }
+    }
+- WIN-LLMNR and WIN-PS-LOG have `home_safe_fix = false` (Strict-only checks).
+  Under table D10, missing values for those two checks are `CheckStatus.Fail`.
+- packages/cli/bt_cli.blood:154 (`if rep.failed > 0u32 { return 1u8 }`) and
+  packages/cli/bt_cli_collectors.blood:778 (`|| hard.failed > 0u32`) then return exit code 1
+  even though Home profile score is 100/100 (Grade A).
+- packages/webui/bt_webui.blood shows those Strict-only checks as `fail` in the active
+  findings table and KPI card under Home profile.

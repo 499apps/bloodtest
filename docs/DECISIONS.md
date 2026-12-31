@@ -1,0 +1,117 @@
+# BloodTest Engineering Decisions & Fault Audit
+
+Baseline commit audited: `4d64dd4` (`main`), audited on `2026-12-30`.
+
+---
+
+## 1. Independent Reproduction of Reviewer Faults (F1–F13)
+
+| # | Fault | Verdict | Raw Evidence / Notes |
+|---|---|---|---|
+| **F1** | Daemon quarantine loses files permanently (ephemeral random key never saved; zero-key fallback on RNG failure) | **CONFIRMED** | Reproduced live in `evidence/gate-0/before/f1-f3-f4-repro.txt`. Daemon quarantined `user_script_note.txt` (68 B), removed original, wrote no `vault.key`, CLI `quarantine restore` failed with exit code `2`. |
+| **F2** | Daemon test passes fixed key `[0x55u8; 32]` and never restores file | **CONFIRMED** | Verified in `packages/daemon/bt_daemon_tests.blood:10-30` (saved in `evidence/gate-0/before/f2-f11-evidence.txt`). |
+| **F3** | CLI stores vault key as plain 64-char hex inside `<vault_dir>/vault.key` beside encrypted blobs | **CONFIRMED** | Reproduced live in `evidence/gate-0/before/f1-f3-f4-repro.txt` (`vault.key exists=true len=64 is_64_plain_hex=true`). |
+| **F4** | Local Web UI skips `Host`/`Origin`/token checks and accepts file paths via `GET /api/scan?p=` | **CONFIRMED** | Reproduced live in `evidence/gate-0/before/f1-f3-f4-repro.txt` (`GET /api/vulns` with `Host: evil-rebind.attacker.example`, `Origin: https://evil.example`, no token returned `HTTP/1.1 200 OK` with full vulnerability JSON). |
+| **F5** | README claimed "5 real-time shields"; `bt_daemon.blood` hardcoded `shields=5` and only implemented `--once` on a flat folder | **CONFIRMED** | Verified at `packages/daemon/bt_daemon.blood:151` and `README.md:61`. |
+| **F6** | Background daemon installers broken / dangerous (Windows runs daemon with no args; macOS runs `version`; Linux runs `--once --quarantine` on `/home`) | **CONFIRMED** | Verified in `installers/windows/install-service.ps1:20`, `installers/macos/com.499apps.bloodtestd.plist:8-11`, and `installers/linux/bloodtestd.service:7`. |
+| **F7** | `bt_exploit`, `bt_bruteforce`, `bt_policy` not called by shipped CLI/daemon | **CONFIRMED** | Verified via workspace grep; only declared in `deps`. Moved to `Experimental / Paused` status (code preserved). |
+| **F8** | Built-in anti-malware signatures detect only EICAR plus basic `bt_inspect` heuristics | **CONFIRMED** | Verified in `packages/engine-signatures/bt_sigs.blood` and `packages/engine-inspect/bt_inspect.blood`. |
+| **F9** | Built-in CVE database has only 11 advisories; user must supply `--feed` and `--pubkey` manually | **CONFIRMED** | Verified in `packages/engine-vuln/bt_vuln.blood`. Bundled feed & automatic opt-out updater scheduled for Phase 1 (R4). |
+| **F10** | Built-in phishing web list contains only 4 `.invalid` test domains | **CONFIRMED** | Verified in `packages/engine-web/bt_web.blood`. Real licensed feed planned in Phase 1/3 (R4/R6). |
+| **F11** | `bloodtest_guard.wasm` not tracked in git; JS fallback knows 2 `.invalid` domains and only sets a `"!"` badge | **CONFIRMED (with detail)** | `git ls-files browser-guard/wasm/` returned empty (evidence in `evidence/gate-0/before/f2-f11-evidence.txt`). An untracked local `browser-guard/wasm/bloodtest_guard.wasm` (70,625 B) exists in the working folder but is absent from git/CI. Badge-only behavior confirmed at `browser-guard/background.js:89`. Full fix in Phase 3 (R6). |
+| **F12** | CI badge & 2-hour feed have 0 runs and no releases; missing secret generates ephemeral random key | **CONFIRMED (root cause found)** | `gh api repos/499apps/bloodtest/actions/permissions` returned `{"enabled":false,"sha_pinning_required":false}` (`evidence/gate-0/before/f12-actions-permissions.json`). GitHub Actions is disabled at the repo setting level (cannot be changed without user/admin approval). Also updated `intel-feed.yml` in Phase 0 to fail closed if `BLOODTEST_FEED_SEED_HEX` is missing. |
+| **F13** | `docs/ROADMAP.md` claimed "All phases Done"; `docs/ARCHITECTURE.md` said 12 packages vs 26 in `workspace.blood`; kernel drivers are scaffolds | **CONFIRMED** | Verified directly in both files and `workspace.blood` (now 27 packages after adding `packages/key-service`). |
+
+---
+
+## 2. Phase 0 Architecture Decisions
+
+### D1. Unified Key Service (`packages/key-service`, `bt_keys`) — R1
+- **Decision:** Introduce a dedicated workspace package `packages/key-service` (`bt_keys`) shared by both `bt_cli` and `bt_daemon`. Delete all ad-hoc key creation/fallback code from both binaries.
+- **Windows Protection:** Wrap the 32-byte master vault key using Windows DPAPI (`System.Security.Cryptography.ProtectedData`, `CurrentUser` scope, entropy `"BloodTestVaultKeyV1"`). Key material is piped exclusively over **stdin** to `powershell.exe -NoProfile -NonInteractive` (never via command-line arguments or temp files).
+- **Durability & Fail-Closed:** Write protected keys using `std.sys.Fs.write_durable(..., std.os.SyncMode.Stable)`, immediately read back and unprotect, verify byte-for-byte match, and reject all-zero keys. Never fall back to a zero key under any circumstance.
+- **Non-Windows Fallback:** Store encoded key at `vault.key.v2` via `write_durable(..., Stable)` with `chmod 600`. (Note: native OS Keychain / Secret Service integration can layer on top later.)
+- **Legacy Migration:** If plain-text `<vault_dir>/vault.key` exists without a protected key file, decode, validate non-zero, protect, durably write, read back & verify exact byte equality, and only then remove the legacy plain-text file.
+
+### D2. Crash-Safe Quarantine Ordering & Guards — R1
+- **Decision:** Keep `packages/quarantine` (`bt_quarantine`) at `caps: []` and enforce strict ordering inside `quarantine_file`:
+  1. Reject all-zero key (`VaultError.ZeroKeyRejected`).
+  2. Reject protected system paths (`VaultError.ProtectedSystemFile`).
+  3. Read original file without following symlinks and compute SHA-256.
+  4. Encrypt payload with ChaCha20-Poly1305 AEAD bound to record AAD.
+  5. `write_durable` encrypted blob (`SyncMode.Stable`).
+  6. `write_durable` metadata (`SyncMode.Stable`).
+  7. Read back both files from disk, decrypt with the caller's key, verify SHA-256 matches original (`VaultError.VerifyFailed` on mismatch; original left untouched).
+  8. Only then remove the original file.
+- **Default-Off & Signed Microsoft Protection:** Quarantine requires explicit opt-in (`--yes` for non-interactive CLI/daemon, interactive per-file `y/n` prompt in terminal CLI). Windows Authenticode-signed Microsoft executables are checked before quarantine and refused.
+- **Note on Pre-Alpha Crypto:** Blood `0.x` and `std.crypto` remain unaudited. This disclaimer is retained prominently in the README, docs, website, and quarantine confirmation prompt.
+
+### D3. Local Dashboard Hardening & Non-Blocking Server — R2
+- **Decision:** Keep `packages/webui` (`bt_webui`) at `caps: []` and move all request-security parsing/validation into pure testable helpers:
+  - Strict `Host` allowlist: `127.0.0.1:<port>` or `localhost:<port>` (case-insensitive); all others return `403 Forbidden`.
+  - Strict `Origin` validation when present (`http://127.0.0.1:<port>` or `http://localhost:<port>`); mismatches return `403 Forbidden`.
+  - Random 32-byte (64-hex) session token generated on server startup (fail closed if RNG fails). First request `GET /?token=<tok>` issues `302 Found` → `/` with `Set-Cookie: bt_session=<tok>; HttpOnly; SameSite=Strict; Path=/`. Client JS strips `?token=` from the URL bar if ever present and reads CSRF token from `<meta name="bt-csrf">`.
+  - Every mutating/path-accepting action (`/api/scan`) requires `POST`, valid `Origin`, valid session cookie, and matching `X-BloodTest-Token` header (`GET /api/scan` returns `405 Method Not Allowed`).
+  - Header size capped at 16,384 bytes (`431 Request Header Fields Too Large`).
+  - Concurrent connection handling using `std.tasks.PoolTasks` + bounded non-blocking read polling with a 2-second deadline so silent/slow TCP clients cannot stall the server.
+
+### D4. Honest Claims & Website Update Gate — F5–F13
+- **Decision:** Rewrite `README.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, and `installers/` immediately on the working branch using clear **`Works`**, **`Experimental`**, and **`Planned`** labels. Prepare the matching website corrections in `site/public/index.html` and `site/public/privacy/index.html` without deploying to Cloudflare until the user approves at Gate 0.
+
+### D5. Splitting `packages/cli/bt_cli.blood`
+- **Decision:** Split the 2,046-line `bt_cli.blood` into 7 focused files sharing `namespace bt_cli` (`bt_cli.blood`, `bt_cli_collectors.blood`, `bt_cli_format.blood`, `bt_cli_scan.blood`, `bt_cli_quarantine.blood`, `bt_cli_feed.blood`, `bt_cli_web.blood`) so swarm lanes can work without merge conflicts.
+
+### D6. GitHub Actions Disabled (`F12`)
+- **Decision:** Repository setting `actions/permissions.enabled` is `false`. Because enabling GitHub Actions is a repository write outside the working branch, we document it in `evidence/gate-0/NOT-VERIFIED.md` and ask the user to enable Actions and configure `BLOODTEST_FEED_SEED_HEX` at Gate 0. `intel-feed.yml` now fails closed if `BLOODTEST_FEED_SEED_HEX` is unset so no ephemeral signing keys are ever published.
+
+---
+
+## 3. Gate 0b Decisions (Brief 2 — N1–N5)
+
+### D7. Exit Code Contract & Existing Callers Audit (N4)
+- **Existing readers audited:**
+  - `tests/backend.test.mjs`: expects `0` (clean scan/help/version/restore/purge), `1` (threat/malicious URL/scam found), `2` (wrong pubkey / error).
+  - `tests/safety-r1.test.mjs`: expects `1` (threat detected in scan/daemon), `0` (restore success), `2` (daemon `--quarantine` without `--yes`).
+  - `tests/cve-feed.test.mjs`: expects `2` (wrong pubkey / insecure URL).
+- **Unified exit codes (all scan/audit/daemon commands):**
+  - `0` — Clean and complete (0 threats, 0 skipped / all areas checked)
+  - `1` — Threats, risks, or failed checks found (**wins over incomplete**)
+  - `2` — Could not start, invalid args, missing root folder, fatal key/vault error, or restore refused
+  - `3` — Incomplete (0 threats, but ≥ 1 item skipped, ≥ 1 main area not checked, or ≥ 1 vault record needs attention in `quarantine list` / `quarantine restore --all`)
+
+### D8. Single Shared Quarantine Guard (N5)
+- **Decision:** Place the single canonical quarantine gate in `packages/key-service/bt_guard.blood` (`bt_keys.check_may_quarantine_cached` and `bt_keys.safe_quarantine_file_with_guard`, with `check_may_quarantine` / `safe_quarantine_file_stop_at` kept as single-file convenience wrappers for unit tests). Both `bt_cli` and `bt_daemon` call `bt_keys.safe_quarantine_file_with_guard` exclusively and obtain their `GuardCheck` only from `bt_keys.check_may_quarantine_cached` (enforced by static source checks in `tests/gate0b-reliability.test.mjs`).
+- **Resolution & Fail-Closed:** Resolve relative paths, `.`/`..`, and symlinks via `std.sys.Fs.resolve`; on Windows normalize 8.3 short paths (`~`) via per-scan cached Win32 `GetLongPathNameW` (re-checking live `Fs.resolve` and `(dev, inode, inode_hi)` on both raw and remembered long paths); refuse the entire Windows folder (`SystemRoot` / `WINDIR` / `:/windows/`) and fail closed (`CouldNotTell`) if a set protected root cannot be resolved or accessed. Signature verification has 3 verdicts (`SafeToQuarantine`, `Protected`, `CouldNotTell`); any timeout, spawn error, or missing sentinel returns `CouldNotTell` and refuses quarantine.
+
+### D9. Cross-Process Vault Key Locking & Key ID (N2)
+- **Decision:** Wrap every key load, create, and legacy plain-text migration in an exclusive OS file lock on `<vault_dir>/vault.key.lock` via `std.sys.Fs.lock(fd, std.os.FlockMode.Exclusive)`. Replace silent `Fs.exists` `IoError => false` catches with fail-closed `KeyError.IoError`. Persist new keys via temp file + durable sync + exclusive hard-link (`link_os`) or `CreateNew` fallback so an existing key can never be overwritten. Record a 16-hex `key_id` (`SHA-256("BloodTestKeyIdV1:" || key)[0..16]`) in `vault.key.id` and in new `.btqm` records (empty `key_id` stays readable for pre-Gate-0b vaults).
+
+### D10. Hardening Missing-Value Semantics (Gate 0b Fix 1)
+- **Decision:** Distinguish unreadable (`CheckStatus.Unknown`, blocks score & grade) from confirmed-missing (`Pass`, `Fail`, or `NotApplicable`, never blocks score). `NotApplicable` checks are shown to the user and excluded from `possible`. If **any** check that counts toward the active profile (`HomeSafe` = 10 `home_safe_fix` checks; `Strict` = all 12) fails, is denied, times out, or is unparseable, the settings area is NOT `Checked` and emits no score or grade (while still listing partial reads and failures).
+
+| Check ID | Registry Value | Missing Means | Microsoft Source |
+|---|---|---|---|
+| `WIN-FW-PRIV` | `StandardProfile\EnableFirewall` | **Pass** (Windows Firewall defaults On) | Microsoft Learn — *Windows Defender Firewall with Advanced Security* |
+| `WIN-FW-PUB` | `PublicProfile\EnableFirewall` | **Pass** (Windows Firewall defaults On) | Microsoft Learn — *Windows Defender Firewall with Advanced Security* |
+| `WIN-UAC` | `Policies\System\EnableLUA` | **Fail** (cannot confirm UAC active without value) | Microsoft Learn — *User Account Control Group Policy and registry key settings* |
+| `WIN-AV-RT` | Defender `DisableRealtimeMonitoring` (Policy -> Local) -> `WinDefend` service | Check `WinDefend` numeric state (`4` = **Pass**, else **Fail**; service missing = **NotApplicable**; denied = **Unknown**) | Microsoft Learn — *ServiceControllerStatus Enum* |
+| `WIN-SMBV1` | `LanmanServer\Parameters\SMB1` | **Pass** (SMBv1 disabled by default on Win10 1709+/Win11) | Microsoft Learn — *SMBv1 is not installed by default in Windows 10/11* |
+| `WIN-RDP-OFF` | `Terminal Server\fDenyTSConnections` | **Pass** (RDP disabled by default when value unset) | Microsoft Learn — *Remote Desktop Services registry settings* |
+| `WIN-RDP-NLA` | `RDP-Tcp\UserAuthentication` | **NotApplicable** (value absent when RDP stack unconfigured) | Microsoft Learn — *Configure Network Level Authentication for RDS* |
+| `WIN-WDIGEST` | `WDigest\UseLogonCredential` | **Pass** (WDigest cleartext caching disabled by default since Win8.1/Server 2012 R2) | Microsoft Learn — *KB2871997 / WDigest Authentication* |
+| `WIN-AUTORUN` | `Policies\Explorer\NoDriveTypeAutoRun` | **Pass** (modern Windows disables AutoRun for USB/removable drives by default) | Microsoft Learn — *Disable AutoRun in Windows (KB967715)* |
+| `WIN-SECBOOT` | `SecureBoot\State\UEFISecureBootEnabled` | **NotApplicable** (absent on legacy BIOS / non-UEFI VMs) | Microsoft Learn — *Confirm-SecureBootUEFI / Secure Boot state key* |
+| `WIN-LLMNR` | `Policies\...\DNSClient\EnableMulticast` | **Fail** (LLMNR multicast enabled by default unless policy disables it) | Microsoft Learn — *Turn off multicast name resolution* |
+| `WIN-PS-LOG` | `Policies\...\PowerShell\ScriptBlockLogging\EnableScriptBlockLogging` | **Fail** (Script Block Logging off by default unless enabled) | Microsoft Learn — *About Logging Windows (PowerShell)* |
+
+### D11. Locale-Independent Windows Collectors Audit (Gate 0b Fix 3)
+- **Audit of every Windows command parsed as text:**
+  1. **`reg.exe` (posture, autoruns, installed apps, ADW proxy):** Previously matched English `"unable to find the specified registry key or value"`. Replaced with pure `.NET [Microsoft.Win32.Registry]` via `powershell.exe -NoProfile -NonInteractive`, emitting fixed ASCII records (`FOUND|`, `MISSING|`, `DENIED|`, `ERROR|`). Zero dependency on Windows display language or `PSModulePath`.
+  2. **`sc.exe query WinDefend`:** Previously matched English `"RUNNING"`. Primary path now uses .NET `ServiceController.Status` integer (`4` = Running); fallback `sc.exe` parser (`parse_sc_query_running`) reads the numeric Win32 state code (`1..7`, `4` = Running) across localized labels (`STATE`/`ZUSTAND`/`ÉTAT`/`ESTADO`).
+  3. **`netstat.exe -ano`:** Previously matched English `"listening"`. `parse_netstat_windows_checked` now identifies listening TCP sockets by their unspecified remote address (`0.0.0.0:0`, `[::]:0`, `*:*`) + numeric PID, and returns `Result.Err` (status `Failed`, never `0`) when non-empty output has zero understandable socket lines.
+  4. **`schtasks.exe /query /fo csv /nh /v`:** Primary path now uses `Schedule.Service` COM (`$t.State -eq 1` = Disabled, `\`-prefixed path); `parse_schtasks_csv_checked` also hardened to skip translated headers (requiring `\`-prefixed `TaskName`) and EN/DE/FR/ES `Disabled`/`N/A` tokens, returning `Result.Err` on unparseable non-empty output.
+  5. **Kernel drivers (`build_rootkit_json_with`):** Queries `reg.exe` for `REG_SZ`/`REG_EXPAND_SZ` tokens (type identifiers are never localized by Windows) and returns `Failed`/`TimedOut` on nonzero/timeout.
+- **Note:** Real non-English Windows VMs were not available locally or on GitHub Actions; German/French/Spanish samples were tested via saved synthetic fixtures matching Windows localized formats (documented in `evidence/gate-0b/NOT-VERIFIED.md`).
+
+### D12. Unreadable Vault & Record Contract (Gate 0b Fix 2 & Round 2 Fix 4)
+- **Decision:** In `bt_quarantine.inspect_vault`, only `IoKind.NotFound` on the vault root, `meta/`, or `blobs/` means empty. Any other I/O error sets `readable = false` and `read_error = "The vault could not be read (...)"`. When one folder is readable and the other is not, `partial = true` surfaces readable items alongside an incomplete-listing warning. Failed blob existence checks emit `blob_unreadable` (`could_not_check_locked_file`), never `missing_blob`. Both `quarantine list` and `quarantine restore --all` exit **`2`** when `!readable` (or when any restore fails), **`3`** (incomplete) when any record needs attention, and **`0`** only when the vault is readable and all records are healthy. An unreadable `.btqm` record file (`IoError`) is reported **once** as `unreadable_record` (`"could not read"`, never `"damaged"`) and its matching `.btq` stem is suppressed from `orphan_blob` so a single unreadable record is never double-counted. In `quarantine restore --all`, valid `Quarantined` records are still restored even when another record needs attention (exiting `3` if all valid restores succeeded). The dashboard displays the error banner when `!readable` (never `"Vault is empty"`) and labels `unreadable_record` as `"could not read"`.

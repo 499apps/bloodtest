@@ -1,0 +1,399 @@
+namespace bt_cli
+
+priv const MAX_SCAN_FILE_BYTES: u64 = 67108864u64
+priv const MAX_WALK_DEPTH: u32 = 32u32
+
+/// Record of a file or folder that could not be scanned (N4).
+pub struct SkippedItem {
+    pub path: str,
+    pub reason: str,
+}
+
+/// Scans a single file using symlink-safe bounded reads and pure-Blood engines.
+pub fn scan_file_bytes(target: str, data: [u8], db: bt_sigs.SignatureDb, allow: [bt_core.AllowRule]) -> bt_core.ScanResult {
+    if bt_core.is_allowed(target, bt_core.ShieldKind.Scanner, allow) {
+        return bt_core.aggregate_result(target, Vec.new<bt_core.Detection>(), true)
+    }
+    let hits = bt_sigs.scan_bytes(data, db)
+    let heur = bt_inspect.inspect_bytes(target, data)
+    for d in move heur {
+        hits.push(move d)
+    }
+    bt_core.aggregate_result(target, move hits, false)
+}
+
+priv fn io_error_skip_reason(err: std.sys.IoError) -> str {
+    match err.kind {
+        std.sys.IoKind.Denied | std.sys.IoKind.NotPermitted => "no_permission",
+        std.sys.IoKind.WouldBlock => "in_use",
+        std.sys.IoKind.Other { code } => {
+            if code == 32 || code == 33 { "in_use" } else { "read_error" }
+        }
+        _ => "read_error",
+    }
+}
+
+priv fn collect_files_resilient(
+    path: str,
+    depth: u32,
+    mut out: Vec<str>,
+    mut skipped: Vec<SkippedItem>,
+) needs { std.sys.Fs } {
+    if depth > MAX_WALK_DEPTH {
+        skipped.push(SkippedItem { path: path.clone(), reason: "too_deep" })
+        return
+    }
+    let st_res: Result<std.sys.Stat, str> = try {
+        Result.Ok(std.sys.Fs.lstat(path)?)
+    } catch {
+        e => Result.Err(io_error_skip_reason(e))
+    }
+    let st = match st_res {
+        Result.Ok(s) => s,
+        Result.Err(reason) => {
+            skipped.push(SkippedItem { path: path.clone(), reason })
+            return
+        }
+    }
+    match st.kind {
+        std.sys.FileKind.File => {
+            if st.len > MAX_SCAN_FILE_BYTES {
+                skipped.push(SkippedItem { path: path.clone(), reason: "too_large" })
+            } else {
+                out.push(path.clone())
+            }
+        }
+        std.sys.FileKind.Symlink => {
+            skipped.push(SkippedItem { path: path.clone(), reason: "symlink_not_followed" })
+        }
+        std.sys.FileKind.Dir => {
+            let entries_res: Result<Vec<std.sys.DirEntry>, str> = try {
+                Result.Ok(std.sys.Fs.list(path)?)
+            } catch {
+                e => Result.Err(io_error_skip_reason(e))
+            }
+            let entries = match entries_res {
+                Result.Ok(es) => es,
+                Result.Err(reason) => {
+                    skipped.push(SkippedItem { path: path.clone(), reason })
+                    return
+                }
+            }
+            for e in entries {
+                let child = std.path.join(path, e.name)
+                match e.kind {
+                    std.sys.FileKind.File => {
+                        collect_files_resilient(child, depth + 1u32, mut out, mut skipped)
+                    }
+                    std.sys.FileKind.Dir => {
+                        collect_files_resilient(child, depth + 1u32, mut out, mut skipped)
+                    }
+                    std.sys.FileKind.Symlink => {
+                        skipped.push(SkippedItem { path: child, reason: "symlink_not_followed" })
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn random_or_fallback_key() -> std.crypto.SipKey needs { std.sys.Random } {
+    try {
+        std.crypto.SipKey.random()?
+    } catch {
+        std.os.Errno { .. } => {
+            std.crypto.SipKey.from_bytes([
+                0x42u8, 0x4cu8, 0x4fu8, 0x4fu8, 0x44u8, 0x54u8, 0x45u8, 0x53u8,
+                0x54u8, 0x21u8, 0x30u8, 0x31u8, 0x20u8, 0x32u8, 0x30u8, 0x32u8,
+            ])
+        }
+    }
+}
+
+/// Prompts the user on stdin before quarantining an individual file.
+priv fn confirm_quarantine_file(file: str, det: bt_core.Detection) -> bool needs { std.sys.Stdio } {
+    let prompt = "WARNING: Pre-alpha Blood crypto is unaudited. Quarantine '${file}' (${det.rule_id}: ${det.name})? [y/N]: "
+    let _ok = write_out_quiet(prompt)
+    let buf = std.bytes.Bytes.with_capacity(64u64)
+    let n = try {
+        std.sys.Stdio.read_in(mut buf)?
+    } catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    if n == 0u64 {
+        return false
+    }
+    let ans = std.text.ascii_lower_str(buf.to_str() ?? "").trim()
+    ans == "y" || ans == "yes"
+}
+
+/// Options controlling scan output format and optional encrypted quarantine.
+pub struct ScanOptions {
+    pub as_json: bool,
+    pub quarantine_enabled: bool,
+    pub vault_dir: str,
+    pub vault_key: [u8; 32],
+}
+
+priv fn format_scan_output(
+    as_json: bool,
+    scanned_count: u64,
+    threats: u64,
+    skipped_items: [SkippedItem],
+    q_notes: [str],
+    results: [bt_core.ScanResult],
+) -> str {
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    let complete = skipped_items.is_empty()
+    if as_json {
+        out.push_str("{\"scanned\":")
+        out.push_u64(scanned_count)
+        out.push_str(",\"skipped\":")
+        out.push_u64(skipped_items.len())
+        out.push_str(",\"threats\":")
+        out.push_u64(threats)
+        out.push_str(",\"complete\":")
+        out.push_str(if complete { "true" } else { "false" })
+        out.push_str(",\"skipped_items\":[")
+        for i in 0u64..skipped_items.len() {
+            if i > 0u64 { out.push_str(",") }
+            out.push_str("{\"path\":\"")
+            out.push_str(json_escape(skipped_items[i].path))
+            out.push_str("\",\"reason\":\"")
+            out.push_str(json_escape(skipped_items[i].reason))
+            out.push_str("\"}")
+        }
+        out.push_str("],\"quarantined\":[")
+        for i in 0u64..q_notes.len() {
+            if i > 0u64 { out.push_str(",") }
+            out.push_str("\"")
+            out.push_str(json_escape(q_notes[i]))
+            out.push_str("\"")
+        }
+        out.push_str("],\"results\":[")
+        for i in 0u64..results.len() {
+            if i > 0u64 { out.push_str(",") }
+            out.push_str(format_result_json(results[i]))
+        }
+        out.push_str("]}\n")
+    } else {
+        for r in results {
+            out.push_str(format_result_text(r))
+        }
+        for s in skipped_items {
+            out.push_str("[skipped (")
+            out.push_str(s.reason)
+            out.push_str(")] ")
+            out.push_str(s.path)
+            out.push_str("\n")
+        }
+        for note in q_notes {
+            out.push_str("  Vault: ")
+            out.push_str(note)
+            out.push_str("\n")
+        }
+        out.push_str("Summary: scanned=")
+        out.push_u64(scanned_count)
+        out.push_str(" skipped=")
+        out.push_u64(skipped_items.len())
+        out.push_str(" threats=")
+        out.push_u64(threats)
+        out.push_str("\n")
+    }
+    out.to_str() ?? ""
+}
+
+priv fn scan_exit_code(threats: u64, skipped_count: u64) -> u8 {
+    // Threats found (1) always wins over incomplete (3).
+    if threats > 0u64 { return 1u8 }
+    if skipped_count > 0u64 { return 3u8 }
+    0u8
+}
+
+/// Scans a path (read-only) and returns `(exit_code, formatted_output)`.
+/// Pure `MemFs`-testable core used by `/api/scan` and unit tests.
+/// Exit codes: `0` clean & complete, `1` threats found, `2` missing/fatal error, `3` incomplete.
+pub fn run_scan_path_with_db(
+    target: str,
+    opts: ScanOptions,
+    db: bt_sigs.SignatureDb,
+) -> (u8, str) needs { std.sys.Fs } {
+    if opts.quarantine_enabled {
+        return (2u8, "error: read-only scan helper does not quarantine; use guarded bt_keys.safe_quarantine_file_stop_at\n")
+    }
+    let root_ok = try {
+        let _st = std.sys.Fs.lstat(target)?
+        true
+    } catch {
+        e => {
+            return (2u8, "error: failed to access '${target}': ${e}\n")
+        }
+    }
+    if !root_ok {
+        return (2u8, "error: failed to access '${target}'\n")
+    }
+    let files = Vec.new<str>()
+    let skipped = Vec.new<SkippedItem>()
+    collect_files_resilient(target, 0u32, mut files, mut skipped)
+
+    let allow = Vec.new<bt_core.AllowRule>()
+    let results = Vec.new<bt_core.ScanResult>()
+    let q_notes = Vec.new<str>()
+    let scanned_count: u64 = 0u64
+    let threats: u64 = 0u64
+
+    for file in files {
+        let data_res: Result<std.bytes.Bytes, str> = try {
+            Result.Ok(std.sys.Fs.read_regular_bounded_nofollow(file, MAX_SCAN_FILE_BYTES)?)
+        } catch {
+            e => Result.Err(io_error_skip_reason(e))
+        }
+        match data_res {
+            Result.Ok(bytes) => {
+                scanned_count = scanned_count + 1u64
+                let res = scan_file_bytes(file, bytes.view_of(), db, allow.view_of())
+                if res.verdict == bt_core.VerdictKind.Malicious || res.verdict == bt_core.VerdictKind.Suspicious {
+                    threats = threats + 1u64
+                }
+                results.push(move res)
+            }
+            Result.Err(reason) => {
+                skipped.push(SkippedItem { path: file.clone(), reason })
+            }
+        }
+    }
+
+    let text = format_scan_output(opts.as_json, scanned_count, threats, skipped.view_of(), q_notes.view_of(), results.view_of())
+    (scan_exit_code(threats, skipped.len()), text)
+}
+
+/// CLI handler for `bloodtest scan`, routing EVERY quarantine action through the single shared
+/// guard `bt_keys.safe_quarantine_file_stop_at` (N5) and reporting skipped items honestly (N4).
+priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if args.len() < 2u64 {
+        let _ok = write_out_quiet("error: scan requires a <path> argument\n")
+        return 2u8
+    }
+    let target = args[1u64]
+    let key = random_or_fallback_key()
+    let sig_db = bt_sigs.default_db(key)
+    match load_verified_feed_from_args(args, 0u64) {
+        FeedLoadResult.None => {}
+        FeedLoadResult.Loaded(vb) => {
+            let dummy_web = bt_web.new_db(key)
+            let dummy_vuln = bt_vuln.new_db(key)
+            let _stats = bt_intel.apply_bundle(vb, mut sig_db, mut dummy_web, mut dummy_vuln)
+        }
+        FeedLoadResult.Failed => { return 2u8 }
+    }
+    let do_q = has_flag(args, "--quarantine")
+    let auto_yes = has_flag(args, "--yes")
+    let stop_stage_u64 = parse_u64_flag(args, "--stop-stage", 0u64)
+    let stop_stage: u8 = if stop_stage_u64 >= 1u64 && stop_stage_u64 <= 4u64 { stop_stage_u64.to_u8() } else { 0u8 }
+    let vault_dir = parse_named_flag(args, "--vault") ?? default_vault_dir()
+    if !do_q {
+        let (code, text) = run_scan_path_with_db(
+            target,
+            ScanOptions { as_json, quarantine_enabled: false, vault_dir, vault_key: [0u8; 32] },
+            sig_db,
+        )
+        if !write_out_quiet(text) { return 2u8 }
+        return code
+    }
+
+    // Fail with exit code 2 if root target is missing or inaccessible.
+    let root_ok = try {
+        let _st = std.sys.Fs.lstat(target)?
+        true
+    } catch {
+        e => {
+            let _ok = write_out_quiet("error: failed to access '${target}': ${e}\n")
+            return 2u8
+        }
+    }
+    if !root_ok {
+        let _ok = write_out_quiet("error: failed to access '${target}'\n")
+        return 2u8
+    }
+
+    let files = Vec.new<str>()
+    let skipped = Vec.new<SkippedItem>()
+    collect_files_resilient(target, 0u32, mut files, mut skipped)
+
+    let allow = Vec.new<bt_core.AllowRule>()
+    let results = Vec.new<bt_core.ScanResult>()
+    let q_notes = Vec.new<str>()
+    let scanned_count: u64 = 0u64
+    let threats: u64 = 0u64
+    let vault_key_opt: Option<[u8; 32]> = Option.None
+    let guard_cache = bt_keys.new_guard_cache()
+
+    for file in files {
+        let data_res: Result<std.bytes.Bytes, str> = try {
+            Result.Ok(std.sys.Fs.read_regular_bounded_nofollow(file, MAX_SCAN_FILE_BYTES)?)
+        } catch {
+            e => Result.Err(io_error_skip_reason(e))
+        }
+        match data_res {
+            Result.Ok(bytes) => {
+                scanned_count = scanned_count + 1u64
+                let res = scan_file_bytes(file, bytes.view_of(), sig_db, allow.view_of())
+                if res.verdict == bt_core.VerdictKind.Malicious || res.verdict == bt_core.VerdictKind.Suspicious {
+                    threats = threats + 1u64
+                }
+                if res.verdict == bt_core.VerdictKind.Malicious && !res.detections.is_empty() {
+                    if !auto_yes && (as_json || !confirm_quarantine_file(file, res.detections[0u64])) {
+                        q_notes.push("skipped:confirmation_required")
+                    } else {
+                        // Pre-check guard once with per-scan cache before creating vault key.
+                        let guard = bt_keys.check_may_quarantine_cached(file, bytes.view_of(), mut guard_cache)
+                        if guard.verdict != bt_keys.GuardVerdict.SafeToQuarantine {
+                            q_notes.push("refused:${bt_keys.guard_verdict_name(guard.verdict)}:${guard.reason}")
+                        } else {
+                            let vk = match vault_key_opt {
+                                Option.Some(existing) => existing,
+                                Option.None => {
+                                    let loaded = try {
+                                        bt_keys.load_or_create_vault_key(vault_dir)?
+                                    } catch {
+                                        e => {
+                                            let _ok = write_out_quiet("error: failed to initialize DPAPI/protected vault key (${bt_keys.key_error_name(e)})\n")
+                                            return 2u8
+                                        }
+                                    }
+                                    vault_key_opt = Option.Some(loaded)
+                                    loaded
+                                }
+                            }
+                            match bt_keys.safe_quarantine_file_with_guard(vault_dir, guard, res.detections[0u64], vk, stop_stage) {
+                                bt_keys.SafeQuarantineOutcome.Quarantined(rec) => {
+                                    if stop_stage == 0u8 {
+                                        q_notes.push("quarantined:${rec.id}")
+                                    } else {
+                                        q_notes.push("stopped_stage_${stop_stage}:${rec.id}")
+                                    }
+                                }
+                                bt_keys.SafeQuarantineOutcome.Refused { verdict, reason } => {
+                                    q_notes.push("refused:${bt_keys.guard_verdict_name(verdict)}:${reason}")
+                                }
+                                bt_keys.SafeQuarantineOutcome.Failed(err_name) => {
+                                    q_notes.push("quarantine_failed:${err_name}")
+                                }
+                            }
+                        }
+                    }
+                }
+                results.push(move res)
+            }
+            Result.Err(reason) => {
+                skipped.push(SkippedItem { path: file.clone(), reason })
+            }
+        }
+    }
+
+    let text = format_scan_output(as_json, scanned_count, threats, skipped.view_of(), q_notes.view_of(), results.view_of())
+    if !write_out_quiet(text) { return 2u8 }
+    scan_exit_code(threats, skipped.len())
+}

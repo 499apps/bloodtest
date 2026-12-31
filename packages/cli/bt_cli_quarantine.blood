@@ -1,0 +1,217 @@
+namespace bt_cli
+
+priv fn default_vault_dir() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("LOCALAPPDATA") {
+        Option.Some(base) if !base.is_empty() => std.path.join(std.path.join(base, "BloodTest"), "vault"),
+        _ => ".bloodtest-vault",
+    }
+}
+
+priv fn build_quarantine_json(vault_dir: str) -> str needs { std.sys.Fs } {
+    let inv = bt_quarantine.inspect_vault(vault_dir)
+    let out = std.bytes.Bytes.with_capacity(384u64)
+    out.push_str("{\"vault\":\"")
+    out.push_str(json_escape(vault_dir))
+    out.push_str("\",\"readable\":${if inv.readable { "true" } else { "false" }},\"partial\":${if inv.partial { "true" } else { "false" }},\"error\":\"${json_escape(inv.read_error)}\",\"records\":[")
+    for i in 0u64..inv.records.len() {
+        if i > 0u64 { out.push_str(",") }
+        let r = inv.records[i]
+        out.push_str("{\"id\":\"${json_escape(r.id)}\",\"original_path\":\"${json_escape(r.original_path)}\",\"sha256\":\"${json_escape(r.sha256)}\",\"rule_id\":\"${json_escape(r.rule_id)}\",\"threat\":\"${json_escape(r.threat_name)}\",\"category\":\"${json_escape(r.category)}\",\"severity\":\"${json_escape(r.severity)}\",\"status\":\"${bt_quarantine.status_name(r.status)}\",\"key_id\":\"${json_escape(r.key_id)}\",\"size\":${r.size}}")
+    }
+    out.push_str("],\"needs_attention\":[")
+    for i in 0u64..inv.issues.len() {
+        if i > 0u64 { out.push_str(",") }
+        let iss = inv.issues[i]
+        out.push_str("{\"id\":\"${json_escape(iss.id)}\",\"kind\":\"${json_escape(iss.kind)}\",\"path\":\"${json_escape(iss.path)}\",\"reason\":\"${json_escape(iss.reason)}\"}")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? "{}"
+}
+
+priv fn cmd_quarantine(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Stdio } {
+    if args.len() < 2u64 {
+        let _ok = write_out_quiet("error: quarantine requires subcommand: list | restore | purge\n")
+        return 2u8
+    }
+    let sub = args[1u64]
+    let vault_dir = parse_named_flag(args, "--vault") ?? default_vault_dir()
+    if sub == "list" {
+        let inv = bt_quarantine.inspect_vault(vault_dir)
+        let out = std.bytes.Bytes.with_capacity(384u64)
+        if as_json {
+            out.push_str("{\"vault\":\"")
+            out.push_str(json_escape(vault_dir))
+            out.push_str("\",\"readable\":${if inv.readable { "true" } else { "false" }},\"partial\":${if inv.partial { "true" } else { "false" }},\"error\":\"${json_escape(inv.read_error)}\",\"records\":[")
+            for i in 0u64..inv.records.len() {
+                if i > 0u64 { out.push_str(",") }
+                let r = inv.records[i]
+                out.push_str("{\"id\":\"${json_escape(r.id)}\",\"original_path\":\"${json_escape(r.original_path)}\",\"threat\":\"${json_escape(r.threat_name)}\",\"status\":\"${bt_quarantine.status_name(r.status)}\",\"key_id\":\"${json_escape(r.key_id)}\",\"size\":${r.size}}")
+            }
+            out.push_str("],\"needs_attention\":[")
+            for i in 0u64..inv.issues.len() {
+                if i > 0u64 { out.push_str(",") }
+                let iss = inv.issues[i]
+                out.push_str("{\"id\":\"${json_escape(iss.id)}\",\"kind\":\"${json_escape(iss.kind)}\",\"path\":\"${json_escape(iss.path)}\",\"reason\":\"${json_escape(iss.reason)}\"}")
+            }
+            out.push_str("]}\n")
+        } else {
+            if !inv.readable {
+                out.push_str("${inv.read_error}\n")
+                if inv.partial {
+                    out.push_str("Warning: vault listing is incomplete (${inv.records.len()} record(s), ${inv.issues.len()} need(s) attention shown from readable folder).\n")
+                }
+            } else {
+                out.push_str("Quarantine Vault (${vault_dir}): ${inv.records.len()} record(s), ${inv.issues.len()} need(s) attention\n")
+            }
+            for r in inv.records {
+                out.push_str("  - [")
+                out.push_str(bt_quarantine.status_name(r.status))
+                out.push_str("] ${r.id}  ${r.threat_name}  (${r.original_path}, ${r.size} bytes)\n")
+            }
+            for iss in inv.issues {
+                let iss_label = if iss.kind == "unreadable_record" { "could not read" } else { iss.kind }
+                out.push_str("  - [needs attention: ${iss_label}] ${iss.id}  (${iss.path}: ${iss.reason})\n")
+            }
+        }
+        if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
+        if !inv.readable { return 2u8 }
+        return if !inv.issues.is_empty() { 3u8 } else { 0u8 }
+    }
+    if sub == "restore" {
+        let allow_overwrite = has_flag(args, "--overwrite")
+        let stop_u64 = parse_u64_flag(args, "--restore-stop-stage", 0u64)
+        let r_stop: u8 = if stop_u64 >= 1u64 && stop_u64 <= 3u64 { stop_u64.to_u8() } else { 0u8 }
+
+        if has_flag(args, "--all") {
+            let Option.Some(to_dir) = parse_named_flag(args, "--to-dir") else {
+                let _ok = write_out_quiet("error: quarantine restore --all requires --to-dir <dir>\n")
+                return 2u8
+            }
+            let inv = bt_quarantine.inspect_vault(vault_dir)
+            if !inv.readable {
+                let err_msg = if as_json {
+                    "{\"readable\":false,\"partial\":${if inv.partial { "true" } else { "false" }},\"error\":\"${json_escape(inv.read_error)}\",\"restored\":0,\"failed\":0,\"needs_attention\":${inv.issues.len()}}\n"
+                } else {
+                    "${inv.read_error}\n"
+                }
+                let _ok = write_out_quiet(err_msg)
+                return 2u8
+            }
+            let vk = try {
+                bt_keys.load_existing_vault_key(vault_dir)?
+            } catch {
+                e => {
+                    let _ok = write_out_quiet("error: failed to load quarantine vault key (${bt_keys.key_error_name(e)})\n")
+                    return 2u8
+                }
+            }
+            let mk_ok = try {
+                std.sys.Fs.make_dir_all(to_dir)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+            if !mk_ok {
+                let _ok = write_out_quiet("error: failed to create output directory '${to_dir}'\n")
+                return 2u8
+            }
+            let restored_count: u64 = 0u64
+            let failed_count: u64 = 0u64
+            for r in inv.records {
+                if r.status != bt_quarantine.VaultStatus.Quarantined {
+                    continue
+                }
+                let dest = std.path.join(to_dir, "${r.id}.restored")
+                let ok = try {
+                    let _d = bt_quarantine.restore_file_with_options(
+                        vault_dir,
+                        r.id,
+                        vk,
+                        bt_quarantine.RestoreOptions { dest_override: Option.Some(dest), allow_overwrite, stop_stage: r_stop },
+                    )?
+                    true
+                } catch {
+                    bt_quarantine.VaultError.InvalidId | bt_quarantine.VaultError.NotFound | bt_quarantine.VaultError.CorruptHeader | bt_quarantine.VaultError.DecryptFailed | bt_quarantine.VaultError.HashMismatch | bt_quarantine.VaultError.RandomFailed | bt_quarantine.VaultError.ZeroKeyRejected | bt_quarantine.VaultError.ProtectedSystemFile | bt_quarantine.VaultError.VerifyFailed | bt_quarantine.VaultError.DestinationExists | bt_quarantine.VaultError.FileChanged | bt_quarantine.VaultError.KeyIdMismatch | bt_quarantine.VaultError.PathResolveFailed => false
+                    std.sys.IoError { .. } => false
+                }
+                if ok {
+                    restored_count = restored_count + 1u64
+                } else {
+                    failed_count = failed_count + 1u64
+                }
+            }
+            let msg = if as_json {
+                "{\"restored\":${restored_count},\"failed\":${failed_count},\"needs_attention\":${inv.issues.len()},\"to_dir\":\"${json_escape(to_dir)}\"}\n"
+            } else {
+                "restored_all: restored=${restored_count} failed=${failed_count} needs_attention=${inv.issues.len()} to_dir=${to_dir}\n"
+            }
+            if !write_out_quiet(msg) { return 2u8 }
+            if failed_count > 0u64 { return 2u8 }
+            return if !inv.issues.is_empty() { 3u8 } else { 0u8 }
+        }
+        if args.len() < 3u64 {
+            let _ok = write_out_quiet("error: quarantine restore requires <id>\n")
+            return 2u8
+        }
+        let id = args[2u64]
+        let dest_ov = parse_named_flag(args, "--to")
+        let vk = try {
+            bt_keys.load_existing_vault_key(vault_dir)?
+        } catch {
+            e => {
+                let _ok = write_out_quiet("error: failed to load quarantine vault key (${bt_keys.key_error_name(e)})\n")
+                return 2u8
+            }
+        }
+        let restored_msg = try {
+            let dest = bt_quarantine.restore_file_with_options(
+                vault_dir,
+                id,
+                vk,
+                bt_quarantine.RestoreOptions { dest_override: dest_ov, allow_overwrite, stop_stage: r_stop },
+            )?
+            "restored: ${id} -> ${dest}\n"
+        } catch {
+            bt_quarantine.VaultError.DestinationExists => {
+                let short_id = if id.len() >= 8u64 { id[0u64..8u64] } else { id }
+                let _ok = write_out_quiet("error: destination already exists for '${id}'; nothing was overwritten. Use --to <new-path>.restored.${short_id} to save alongside it, or pass --overwrite to replace.\n")
+                return 2u8
+            }
+            bt_quarantine.VaultError.KeyIdMismatch => {
+                let _ok = write_out_quiet("error: vault key ID does not match record '${id}' (wrong vault key); refusing to restore.\n")
+                return 2u8
+            }
+            bt_quarantine.VaultError.InvalidId | bt_quarantine.VaultError.NotFound | bt_quarantine.VaultError.CorruptHeader | bt_quarantine.VaultError.DecryptFailed | bt_quarantine.VaultError.HashMismatch | bt_quarantine.VaultError.RandomFailed | bt_quarantine.VaultError.ZeroKeyRejected | bt_quarantine.VaultError.ProtectedSystemFile | bt_quarantine.VaultError.VerifyFailed | bt_quarantine.VaultError.FileChanged | bt_quarantine.VaultError.PathResolveFailed => {
+                let _ok = write_out_quiet("error: restore failed for '${id}'\n")
+                return 2u8
+            }
+            std.sys.IoError { .. } => {
+                let _ok = write_out_quiet("error: I/O failure restoring '${id}'\n")
+                return 2u8
+            }
+        }
+        if !write_out_quiet(restored_msg) { return 2u8 }
+        return 0u8
+    }
+    if sub == "purge" {
+        if args.len() < 3u64 {
+            let _ok = write_out_quiet("error: quarantine purge requires <id>\n")
+            return 2u8
+        }
+        let id = args[2u64]
+        let purged = try {
+            bt_quarantine.purge_record(vault_dir, id)?
+            true
+        } catch {
+            bt_quarantine.VaultError.InvalidId | bt_quarantine.VaultError.NotFound | bt_quarantine.VaultError.CorruptHeader | bt_quarantine.VaultError.DecryptFailed | bt_quarantine.VaultError.HashMismatch | bt_quarantine.VaultError.RandomFailed | bt_quarantine.VaultError.ZeroKeyRejected | bt_quarantine.VaultError.ProtectedSystemFile | bt_quarantine.VaultError.VerifyFailed | bt_quarantine.VaultError.DestinationExists | bt_quarantine.VaultError.FileChanged | bt_quarantine.VaultError.KeyIdMismatch | bt_quarantine.VaultError.PathResolveFailed => false
+        }
+        if !purged {
+            let _ok = write_out_quiet("error: failed to purge '${id}'\n")
+            return 2u8
+        }
+        if !write_out_quiet("purged: ${id}\n") { return 2u8 }
+        return 0u8
+    }
+    let _ok = write_out_quiet("error: unknown quarantine subcommand '${sub}'\n")
+    2u8
+}

@@ -1,0 +1,107 @@
+namespace bt_keys
+
+test "is_all_zero and keys_equal validate 32-byte keys" {
+    assert is_all_zero([0u8; 32])
+    let k = [0x42u8; 32]
+    assert !is_all_zero(k)
+    assert keys_equal(k, [0x42u8; 32])
+    assert !keys_equal(k, [0u8; 32])
+}
+
+test "migrate_legacy_key_with_mode upgrades plain-text key and removes original after verify" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs } {
+            std.sys.Fs.make_dir_all("vault")?
+            let hex_key = "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+            std.sys.write_text("vault/vault.key", hex_key)?
+            let migrated = migrate_legacy_key_with_mode("vault", false)?
+            assert migrated is .Some(_)
+            assert !std.sys.Fs.exists("vault/vault.key")?
+            assert std.sys.Fs.exists("vault/vault.key.v2")?
+            let v2 = std.sys.Fs.read_text("vault/vault.key.v2")?
+            assert v2.starts_with("BTK2:")
+            assert v2.contains(hex_key)
+        }
+    }
+}
+
+test "migrate_legacy_key_with_mode rejects all-zero plain-text key and preserves file" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs } {
+            std.sys.Fs.make_dir_all("vault_zero")?
+            let zero_hex = "0000000000000000000000000000000000000000000000000000000000000000"
+            std.sys.write_text("vault_zero/vault.key", zero_hex)?
+            let err_opt: Option<KeyError> = try {
+                let _k = migrate_legacy_key_with_mode("vault_zero", false)?
+                Option.None
+            } catch {
+                e => Option.Some(e)
+            }
+            assert err_opt == Option.Some(KeyError.ZeroKeyRejected)
+            assert std.sys.Fs.exists("vault_zero/vault.key")?
+        }
+    }
+}
+
+test "migrate_legacy_key_with_mode rejects malformed plain-text key" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs } {
+            std.sys.Fs.make_dir_all("vault_bad")?
+            std.sys.write_text("vault_bad/vault.key", "not-a-valid-hex-key")?
+            let err_opt: Option<KeyError> = try {
+                let _k = migrate_legacy_key_with_mode("vault_bad", false)?
+                Option.None
+            } catch {
+                e => Option.Some(e)
+            }
+            assert err_opt == Option.Some(KeyError.InvalidKeyFormat)
+        }
+    }
+}
+
+test "N5 guard blocks OS paths and signed Microsoft binary copies" {
+    provide { std.sys.Host } {
+        assert is_protected_windows_or_os_path("c:\\WiNdOwS\\explorer.exe")
+        assert is_protected_windows_or_os_path("C:\\Windows\\System32\\cmd.exe")
+        assert is_protected_windows_or_os_path("/usr/bin/ls")
+        assert is_protected_windows_or_os_path("/System/Library/CoreServices/Finder.app")
+
+        if is_windows() {
+            let sys_root = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
+            let src = std.path.join(sys_root, "notepad.exe")
+            let has_src = try { std.sys.Fs.exists(src)? } catch { std.sys.IoError { .. } => false }
+            if has_src {
+                let tmp_base = std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMP") ?? "."
+                let copy_path = std.path.join(tmp_base, "bt_n5_copy_notepad.exe")
+                let vault_dir = std.path.join(tmp_base, "bt_n5_vault")
+                let raw = std.sys.Fs.read(src)?
+                std.sys.Fs.write(copy_path, raw)?
+                let raw_again = std.sys.Fs.read(copy_path)?
+
+                let check = check_may_quarantine(copy_path, raw_again.view_of())
+                let det = bt_core.Detection {
+                    rule_id: "TEST-N5",
+                    name: "synthetic-n5-ms-copy",
+                    category: bt_core.ThreatCategory.Malware,
+                    severity: bt_core.Severity.High,
+                    score: 80u32,
+                    reason: "unit test on temp copy of signed binary",
+                }
+                let outcome = safe_quarantine_file_stop_at(vault_dir, copy_path, raw_again.view_of(), det, [0x42u8; 32], 0u8)
+                let still_there = std.sys.Fs.exists(copy_path)?
+
+                let _rm1 = try { std.sys.Fs.remove(copy_path)?; true } catch { std.sys.IoError { .. } => false }
+                let _rm2 = try { std.sys.Fs.remove_tree(vault_dir)?; true } catch { std.sys.IoError { .. } => false }
+
+                assert check.verdict == GuardVerdict.Protected
+                assert check.reason == "signed_microsoft_binary"
+                let was_refused = match outcome {
+                    SafeQuarantineOutcome.Refused { verdict: GuardVerdict.Protected, reason } => reason == "signed_microsoft_binary",
+                    _ => false,
+                }
+                assert was_refused
+                assert still_there
+            }
+        }
+    }
+}

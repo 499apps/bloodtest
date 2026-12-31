@@ -1,0 +1,12 @@
+Fix 1b After Timing Evidence
+============================
+longDir  = C:\Users\a\AppData\Local\Temp\bt-r1-after-bb8bc440\VeryLongFolderNameForShortTest
+shortDir = C:\Users\a\AppData\Local\Temp\BT-R1-~1\VERYLO~1
+500 files WITH ~: 6104 ms (exit=1, scanned=500, threats=500, quarantined=500)
+
+Comparison:
+  Before (commit 0036942):
+    - Local 20 files WITH ~: 32,984 ms (~1,649 ms/file; projected ~825,000 ms for 500 files)
+    - Windows CI 500 files WITH ~: timed out at 120,629 ms (run 52897094513)
+  After (Fix 1b GuardCache + single guard check per file):
+    - Local 500 files WITH ~: 6104 ms

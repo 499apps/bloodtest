@@ -1,0 +1,477 @@
+namespace bt_cli
+
+/// Escapes a string safely for JSON output without pulling extra crates.
+priv fn json_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 4u64)
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b == 34u8 {
+            out.push_str("\\\"")
+        } else if b == 92u8 {
+            out.push_str("\\\\")
+        } else if b == 10u8 {
+            out.push_str("\\n")
+        } else if b == 13u8 {
+            out.push_str("\\r")
+        } else if b == 9u8 {
+            out.push_str("\\t")
+        } else if b < 32u8 {
+            out.push_str("?")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn format_result_json(res: bt_core.ScanResult) -> str {
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"target\":\"")
+    out.push_str(json_escape(res.target))
+    out.push_str("\",\"verdict\":\"")
+    out.push_str(bt_core.verdict_name(res.verdict))
+    out.push_str("\",\"score\":")
+    out.push_u64(res.total_score.to_u64())
+    out.push_str(",\"detections\":[")
+    for i in 0u64..res.detections.len() {
+        if i > 0u64 {
+            out.push_str(",")
+        }
+        let d = res.detections[i]
+        out.push_str("{\"rule_id\":\"")
+        out.push_str(json_escape(d.rule_id))
+        out.push_str("\",\"name\":\"")
+        out.push_str(json_escape(d.name))
+        out.push_str("\",\"category\":\"")
+        out.push_str(bt_core.category_name(d.category))
+        out.push_str("\",\"severity\":\"")
+        out.push_str(bt_core.severity_name(d.severity))
+        out.push_str("\",\"score\":")
+        out.push_u64(d.score.to_u64())
+        out.push_str(",\"reason\":\"")
+        out.push_str(json_escape(d.reason))
+        out.push_str("\"}")
+    }
+    out.push_str("]}")
+    out.to_str() ?? "{}"
+}
+
+priv fn format_result_text(res: bt_core.ScanResult) -> str {
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    let verdict_label = if res.verdict == bt_core.VerdictKind.Clean {
+        "no known threats found"
+    } else {
+        bt_core.verdict_name(res.verdict)
+    }
+    out.push_str("[")
+    out.push_str(verdict_label)
+    out.push_str("] (score=")
+    out.push_u64(res.total_score.to_u64())
+    out.push_str(") ")
+    out.push_str(res.target)
+    out.push_str("\n")
+    for d in res.detections {
+        out.push_str("  - ")
+        out.push_str(d.rule_id)
+        out.push_str(" [")
+        out.push_str(bt_core.severity_name(d.severity))
+        out.push_str("/")
+        out.push_str(bt_core.category_name(d.category))
+        out.push_str("] ")
+        out.push_str(d.name)
+        out.push_str(": ")
+        out.push_str(d.reason)
+        out.push_str("\n")
+    }
+    out.to_str() ?? ""
+}
+
+pub fn format_ports_output(
+    status: CollectStatus,
+    reason: str,
+    ports: [bt_exposure.ListeningPort],
+    findings: [bt_exposure.ExposureFinding],
+    as_json: bool,
+) -> str {
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    let st_name = collect_status_name(status)
+    let complete = status == CollectStatus.Checked
+    let partial = !complete && (!ports.is_empty() || !findings.is_empty())
+    if as_json {
+        out.push_str("{\"collector_status\":\"${st_name}\",\"collector_reason\":\"${json_escape(reason)}\",\"partial_data\":${if partial { "true" } else { "false" }},\"findings_so_far\":")
+        if partial { out.push_u64(findings.len()) } else { out.push_str("null") }
+        out.push_str(",\"listening_ports\":")
+        if complete { out.push_u64(ports.len()) } else { out.push_str("null") }
+        out.push_str(",\"exposure_findings\":[")
+        for i in 0u64..findings.len() {
+            if i > 0u64 { out.push_str(",") }
+            let f = findings[i]
+            out.push_str("{\"port\":")
+            out.push_u64(f.port.to_u64())
+            out.push_str(",\"proto\":\"")
+            out.push_str(json_escape(f.proto))
+            out.push_str("\",\"bind\":\"")
+            out.push_str(json_escape(f.bind_addr))
+            out.push_str("\",\"service\":\"")
+            out.push_str(json_escape(f.service_name))
+            out.push_str("\",\"severity\":\"")
+            out.push_str(bt_core.severity_name(f.severity))
+            out.push_str("\",\"summary\":\"")
+            out.push_str(json_escape(f.home_summary))
+            out.push_str("\",\"fix\":\"")
+            out.push_str(json_escape(f.fix_hint))
+            out.push_str("\"}")
+        }
+        out.push_str("],\"ports\":[")
+        for i in 0u64..ports.len() {
+            if i > 0u64 { out.push_str(",") }
+            let p = ports[i]
+            let is_risky = for j in 0u64..findings.len() {
+                let f = findings[j]
+                if f.port == p.port && f.proto == p.proto && f.bind_addr == p.bind_addr {
+                    break true
+                }
+            } else { false }
+            out.push_str("{\"proto\":\"")
+            out.push_str(json_escape(p.proto))
+            out.push_str("\",\"bind\":\"")
+            out.push_str(json_escape(p.bind_addr))
+            out.push_str("\",\"port\":")
+            out.push_u64(p.port.to_u64())
+            out.push_str(",\"pid\":")
+            out.push_u64(p.pid.to_u64())
+            out.push_str(",\"scope\":\"")
+            out.push_str(bt_exposure.scope_name(p.scope))
+            out.push_str("\",\"risky\":")
+            out.push_str(if is_risky { "true" } else { "false" })
+            out.push_str("}")
+        }
+        out.push_str("]}\n")
+    } else {
+        if complete {
+            out.push_str("Open Port & LAN Exposure Audit (listening=${ports.len()}, risky=${findings.len()})\n")
+        } else if partial {
+            out.push_str("Open Port & LAN Exposure Audit: Not fully checked (${st_name}: ${reason}) — ${findings.len()} found so far\n")
+        } else {
+            out.push_str("Open Port & LAN Exposure Audit: Not checked (${st_name}: ${reason})\n")
+        }
+        for f in findings {
+            out.push_str("  - [")
+            out.push_str(bt_core.severity_name(f.severity))
+            out.push_str("] ")
+            out.push_str(f.proto)
+            out.push_str(":")
+            out.push_u64(f.port.to_u64())
+            out.push_str(" (")
+            out.push_str(f.service_name)
+            out.push_str(" on ")
+            out.push_str(f.bind_addr)
+            out.push_str("): ")
+            out.push_str(f.home_summary)
+            out.push_str("\n    Fix: ")
+            out.push_str(f.fix_hint)
+            out.push_str("\n")
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn format_hardening_output(
+    status: CollectStatus,
+    reason: str,
+    rep: bt_hardening.HardeningReport,
+    as_json: bool,
+) -> str {
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    let st_name = collect_status_name(status)
+    let scored_ok = status == CollectStatus.Checked && rep.complete
+    let any_read = rep.passed > 0u32 || rep.failed > 0u32 || rep.not_applicable > 0u32
+    let eff_status = if scored_ok {
+        "checked"
+    } else if status != CollectStatus.Checked {
+        st_name
+    } else {
+        "failed"
+    }
+    let eff_reason = if scored_ok {
+        ""
+    } else if !reason.is_empty() {
+        reason
+    } else {
+        "One or more scored settings could not be read"
+    }
+    if as_json {
+        out.push_str("{\"collector_status\":\"${eff_status}\",\"collector_reason\":\"${json_escape(eff_reason)}\",\"partial_data\":${if !scored_ok && any_read { "true" } else { "false" }},\"failed_so_far\":")
+        if !scored_ok && any_read { out.push_u64(rep.failed.to_u64()) } else { out.push_str("null") }
+        out.push_str(",\"profile\":\"")
+        out.push_str(bt_hardening.profile_name(rep.profile))
+        out.push_str("\",\"score\":")
+        if scored_ok { out.push_u64(rep.score.to_u64()) } else { out.push_str("null") }
+        out.push_str(",\"grade\":")
+        if scored_ok {
+            out.push_str("\"${rep.grade}\"")
+        } else {
+            out.push_str("null")
+        }
+        out.push_str(",\"passed\":")
+        if scored_ok { out.push_u64(rep.passed.to_u64()) } else { out.push_str("null") }
+        out.push_str(",\"failed\":")
+        if scored_ok { out.push_u64(rep.failed.to_u64()) } else { out.push_str("null") }
+        out.push_str(",\"not_applicable\":")
+        if scored_ok { out.push_u64(rep.not_applicable.to_u64()) } else { out.push_str("null") }
+        out.push_str(",\"unknown\":")
+        if scored_ok { out.push_u64(rep.unknown.to_u64()) } else { out.push_str("null") }
+        out.push_str(",\"checks\":[")
+        for i in 0u64..rep.checks.len() {
+            if i > 0u64 { out.push_str(",") }
+            let c = rep.checks[i]
+            out.push_str("{\"id\":\"")
+            out.push_str(json_escape(c.id))
+            out.push_str("\",\"ref\":\"")
+            out.push_str(json_escape(c.benchmark_ref))
+            out.push_str("\",\"title\":\"")
+            out.push_str(json_escape(c.title))
+            out.push_str("\",\"status\":\"")
+            out.push_str(bt_hardening.status_name(c.status))
+            out.push_str("\",\"severity\":\"")
+            out.push_str(bt_core.severity_name(c.severity))
+            out.push_str("\",\"home_safe\":")
+            out.push_str(if c.home_safe_fix { "true" } else { "false" })
+            out.push_str(",\"scored\":")
+            out.push_str(if c.scored { "true" } else { "false" })
+            out.push_str(",\"explanation\":\"")
+            out.push_str(json_escape(c.explanation))
+            out.push_str("\",\"fix\":\"")
+            out.push_str(json_escape(c.fix_hint))
+            out.push_str("\"}")
+        }
+        out.push_str("]}\n")
+    } else {
+        if scored_ok {
+            out.push_str("OS Hardening Audit (profile=${bt_hardening.profile_name(rep.profile)}, score=${rep.score}/100, grade=${rep.grade})\n")
+            out.push_str("  Passed=${rep.passed} Failed=${rep.failed} NotApplicable=${rep.not_applicable} Unknown=${rep.unknown}\n")
+        } else if any_read {
+            out.push_str("OS Hardening Audit (profile=${bt_hardening.profile_name(rep.profile)}): Not fully checked (${eff_status}: ${eff_reason})\n")
+            out.push_str("  Partial results so far: Passed=${rep.passed} Failed=${rep.failed} NotApplicable=${rep.not_applicable} Unknown=${rep.unknown}\n")
+        } else {
+            out.push_str("OS Hardening Audit (profile=${bt_hardening.profile_name(rep.profile)}): Not checked (${eff_status}: ${eff_reason})\n")
+        }
+        for c in rep.checks {
+            let tag = if !c.scored {
+                "OPTIONAL, NOT SCORED"
+            } else {
+                match c.status {
+                    bt_hardening.CheckStatus.Pass => "PASS",
+                    bt_hardening.CheckStatus.Fail => "FAIL",
+                    bt_hardening.CheckStatus.NotApplicable => "N/A",
+                    bt_hardening.CheckStatus.Unknown => "NOT CHECKED",
+                }
+            }
+            out.push_str("  [")
+            out.push_str(tag)
+            out.push_str("] ")
+            out.push_str(c.title)
+            out.push_str(" (")
+            out.push_str(c.benchmark_ref)
+            out.push_str(")\n")
+            if !c.scored {
+                out.push_str("    Optional, not scored in ${bt_hardening.profile_name(rep.profile)} profile\n")
+            } else if c.status == bt_hardening.CheckStatus.Fail {
+                out.push_str("    Why: ")
+                out.push_str(c.explanation)
+                out.push_str("\n    Fix: ")
+                out.push_str(c.fix_hint)
+                out.push_str("\n")
+            }
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn format_autoruns_output(
+    status: CollectStatus,
+    reason: str,
+    entries: [bt_autoruns.AutostartEntry],
+    findings: [bt_autoruns.AutostartFinding],
+    as_json: bool,
+) -> str {
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    let st_name = collect_status_name(status)
+    let partial = status != CollectStatus.Checked && (!entries.is_empty() || !findings.is_empty())
+    if as_json {
+        out.push_str("{\"collector_status\":\"${st_name}\",\"collector_reason\":\"${json_escape(reason)}\",\"partial_data\":${if partial { "true" } else { "false" }},\"findings_so_far\":")
+        if partial { out.push_u64(findings.len()) } else { out.push_str("null") }
+        out.push_str(",\"entries_scanned\":")
+        if status == CollectStatus.Checked { out.push_u64(entries.len()) } else { out.push_str("null") }
+        out.push_str(",\"findings\":[")
+        for i in 0u64..findings.len() {
+            if i > 0u64 { out.push_str(",") }
+            let f = findings[i]
+            out.push_str("{\"rule_id\":\"")
+            out.push_str(json_escape(f.rule_id))
+            out.push_str("\",\"name\":\"")
+            out.push_str(json_escape(f.name))
+            out.push_str("\",\"location\":\"")
+            out.push_str(json_escape(f.location))
+            out.push_str("\",\"command\":\"")
+            out.push_str(json_escape(f.command))
+            out.push_str("\",\"severity\":\"")
+            out.push_str(bt_core.severity_name(f.severity))
+            out.push_str("\",\"reason\":\"")
+            out.push_str(json_escape(f.reason))
+            out.push_str("\",\"recommendation\":\"")
+            out.push_str(json_escape(f.recommendation))
+            out.push_str("\"}")
+        }
+        out.push_str("],\"entries\":[")
+        for i in 0u64..entries.len() {
+            if i > 0u64 { out.push_str(",") }
+            let e = entries[i]
+            let is_flagged = for j in 0u64..findings.len() {
+                let f = findings[j]
+                if f.name == e.name && f.location == e.location {
+                    break true
+                }
+            } else { false }
+            out.push_str("{\"kind\":\"")
+            out.push_str(bt_autoruns.kind_name(e.kind))
+            out.push_str("\",\"location\":\"")
+            out.push_str(json_escape(e.location))
+            out.push_str("\",\"name\":\"")
+            out.push_str(json_escape(e.name))
+            out.push_str("\",\"command\":\"")
+            out.push_str(json_escape(e.command))
+            out.push_str("\",\"flagged\":")
+            out.push_str(if is_flagged { "true" } else { "false" })
+            out.push_str("}")
+        }
+        out.push_str("]}\n")
+    } else {
+        if status == CollectStatus.Checked {
+            out.push_str("Autostart & Persistence Audit (entries=${entries.len()}, findings=${findings.len()})\n")
+        } else if partial {
+            out.push_str("Autostart & Persistence Audit: Not fully checked (${st_name}: ${reason}) — ${findings.len()} found so far\n")
+        } else {
+            out.push_str("Autostart & Persistence Audit: Not checked (${st_name}: ${reason})\n")
+        }
+        for f in findings {
+            out.push_str("  - [")
+            out.push_str(bt_core.severity_name(f.severity))
+            out.push_str("] ")
+            out.push_str(f.rule_id)
+            out.push_str(" ")
+            out.push_str(f.name)
+            out.push_str(" -> ")
+            out.push_str(f.command)
+            out.push_str("\n    Why: ")
+            out.push_str(f.reason)
+            out.push_str("\n    Action: ")
+            out.push_str(f.recommendation)
+            out.push_str("\n")
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn format_vulns_output(
+    status: CollectStatus,
+    reason: str,
+    items: [bt_vuln.InstalledItem],
+    findings: [bt_vuln.VulnFinding],
+    as_json: bool,
+) -> str {
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    let st_name = collect_status_name(status)
+    let partial = status != CollectStatus.Checked && (!items.is_empty() || !findings.is_empty())
+    if as_json {
+        out.push_str("{\"collector_status\":\"${st_name}\",\"collector_reason\":\"${json_escape(reason)}\",\"partial_data\":${if partial { "true" } else { "false" }},\"findings_so_far\":")
+        if partial { out.push_u64(findings.len()) } else { out.push_str("null") }
+        out.push_str(",\"items_scanned\":")
+        if status == CollectStatus.Checked { out.push_u64(items.len()) } else { out.push_str("null") }
+        out.push_str(",\"vulnerabilities\":[")
+        for i in 0u64..findings.len() {
+            if i > 0u64 { out.push_str(",") }
+            let f = findings[i]
+            out.push_str("{\"cve\":\"")
+            out.push_str(json_escape(f.cve_id))
+            out.push_str("\",\"item\":\"")
+            out.push_str(json_escape(f.item_name))
+            out.push_str("\",\"installed\":\"")
+            out.push_str(json_escape(f.installed_version))
+            out.push_str("\",\"fixed\":\"")
+            out.push_str(json_escape(f.fixed_version))
+            out.push_str("\",\"kev\":")
+            out.push_str(if f.cisa_kev { "true" } else { "false" })
+            out.push_str(",\"cvss_x10\":")
+            out.push_u64(f.cvss_x10.to_u64())
+            out.push_str(",\"severity\":\"")
+            out.push_str(bt_core.severity_name(f.severity))
+            out.push_str("\",\"summary\":\"")
+            out.push_str(json_escape(f.summary))
+            out.push_str("\",\"fix\":\"")
+            out.push_str(json_escape(f.fix_hint))
+            out.push_str("\"}")
+        }
+        out.push_str("],\"items\":[")
+        for i in 0u64..items.len() {
+            if i > 0u64 { out.push_str(",") }
+            let it = items[i]
+            let is_vuln = for j in 0u64..findings.len() {
+                let f = findings[j]
+                if f.item_name == it.name && f.installed_version == it.version {
+                    break true
+                }
+            } else { false }
+            out.push_str("{\"name\":\"")
+            out.push_str(json_escape(it.name))
+            out.push_str("\",\"version\":\"")
+            out.push_str(json_escape(it.version))
+            out.push_str("\",\"ecosystem\":\"")
+            out.push_str(bt_vuln.ecosystem_name(it.ecosystem))
+            out.push_str("\",\"source\":\"")
+            out.push_str(json_escape(it.source))
+            out.push_str("\",\"vulnerable\":")
+            out.push_str(if is_vuln { "true" } else { "false" })
+            out.push_str("}")
+        }
+        out.push_str("]}\n")
+    } else {
+        if status == CollectStatus.Checked {
+            out.push_str("Vulnerability & Outdated Software Audit (items=${items.len()}, vulns=${findings.len()})\n")
+        } else if partial {
+            out.push_str("Vulnerability & Outdated Software Audit: Not fully checked (${st_name}: ${reason}) — ${findings.len()} found so far\n")
+        } else {
+            out.push_str("Vulnerability & Outdated Software Audit: Not checked (${st_name}: ${reason})\n")
+        }
+        for f in findings {
+            let kev_tag = if f.cisa_kev { " [CISA KEV]" } else { "" }
+            out.push_str("  - [")
+            out.push_str(bt_core.severity_name(f.severity))
+            out.push_str("] ")
+            out.push_str(f.cve_id)
+            out.push_str(kev_tag)
+            out.push_str(" ")
+            out.push_str(f.item_name)
+            out.push_str(" ")
+            out.push_str(f.installed_version)
+            out.push_str(" (fix >= ")
+            out.push_str(f.fixed_version)
+            out.push_str(")\n    Fix: ")
+            out.push_str(f.fix_hint)
+            out.push_str("\n")
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn compute_health_score(hardening_score: u32, port_risks: u64, autorun_risks: u64, vuln_risks: u64) -> u32 {
+    let base = hardening_score
+    let port_pen = std.num.min(port_risks * 8u64, 30u64).to_u32()
+    let auto_pen = std.num.min(autorun_risks * 12u64, 35u64).to_u32()
+    let vuln_pen = std.num.min(vuln_risks * 10u64, 35u64).to_u32()
+    let total_pen = port_pen + auto_pen + vuln_pen
+    if total_pen >= base {
+        return 0u32
+    }
+    base - total_pen
+}

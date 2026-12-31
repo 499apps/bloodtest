@@ -1,0 +1,10 @@
+✔ UI/UX & WCAG AA audit on live bloodtest ui --demo dashboard (1810.7623ms)
+✔ UI/UX & WCAG AA audit on public website (site/public + docs/assets) (1405.6244ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14822.742

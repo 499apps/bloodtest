@@ -1,0 +1,8 @@
+Gate 0b Round 2 (incl. Fix 5) — 3-OS CI 'not ok' Audit
+======================================================
+Commit:  2919d8591d049ef0f79dcc3ecc8f43a3d302635f
+Run URL: https://github.com/499apps/bloodtest/actions/runs/52908467634
+
+ubuntu-latest (job 163799888764): not ok = 0 | ok = 26 | Blood (ubuntu-latest)	Load, check, lint, test, and build (Linux / macOS)	2026-12-31T05:26:28.4826101Z ok listed=0 picked=95 executed=95 passed=95 failed=0 skipped=0 refused=0
+macos-15 (job 163799888551): not ok = 0 | ok = 26 | Blood (macos-15)	Load, check, lint, test, and build (Linux / macOS)	2026-12-31T05:27:19.1785840Z ok listed=0 picked=95 executed=95 passed=95 failed=0 skipped=0 refused=0
+windows-latest (job 163799888847): not ok = 0 | ok = 26 | Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T05:27:29.1349283Z ok listed=0 picked=95 executed=95 passed=95 failed=0 skipped=0 refused=0

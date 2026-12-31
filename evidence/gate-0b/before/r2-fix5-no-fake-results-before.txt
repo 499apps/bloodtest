@@ -1,0 +1,35 @@
+=== Round 2 Fix 5 BEFORE — Test failure ===
+✖ Round 2 Fix 5: shipped bloodtest binary ignores fake-result BLOODTEST_COLLECTOR_FAULT values alone and together in CLI and dashboard (3.6261ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 109.6528
+
+✖ failing tests:
+
+test at tests\gate0b-reliability.test.mjs:1414:1
+✖ Round 2 Fix 5: shipped bloodtest binary ignores fake-result BLOODTEST_COLLECTOR_FAULT values alone and together in CLI and dashboard (3.6261ms)
+  AssertionError [ERR_ASSERTION]: Shipped packages/cli/bt_cli_collectors.blood must NOT contain 'defaults_home'
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0b-reliability.test.mjs:1449:14)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+=== Round 2 Fix 5 BEFORE — Live binary repro ===
+With BLOODTEST_COLLECTOR_FAULT=settings=defaults_home,ports=clean_empty,autoruns=clean_empty,apps=clean_empty (exit=0):
+{"health_score":100,"complete":true,"areas_checked":4,"areas_total":4,"profile":"home","hardening_score":100,"hardening_grade":"A","hardening_failed":0,"hardening_failed_so_far":null,"hardening_not_applicable":1,"listening_ports":0,"port_risks":0,"port_risks_so_far":null,"autorun_entries":0,"autorun_risks":0,"autorun_risks_so_far":null,"installed_apps":0,"vulnerabilities":0,"vulnerabilities_so_far":null,"areas":{"settings":{"status":"checked","reason":"","partial_data":false,"findings_so_far":null,"findings":[]},"ports":{"status":"checked","reason":"","partial_data":false,"findings_so_far":null,"findings":[]},"autoruns":{"status":"checked","reason":"","partial_data":false,"findings_so_far":null,"findings":[]},"apps":{"status":"checked","reason":"","partial_data":false,"findings_so_far":null,"findings":[]}}}

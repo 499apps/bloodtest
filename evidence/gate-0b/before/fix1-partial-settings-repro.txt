@@ -1,0 +1,23 @@
+# Before-fix repro for Fix 1 (N1): partial settings failure still scores 100/100 (commit 6e30416)
+
+1. `packages/cli/bt_cli_collectors.blood:337-343`:
+   Only reports the settings area as failed when `ok_c == 0u32`:
+   ```blood
+   if ok_c == 0u32 {
+       if to_c > 0u32 {
+           return PostureCollection { status: CollectStatus.TimedOut, reason: "Registry posture checks timed out", snapshot: snap }
+       }
+       return PostureCollection { status: CollectStatus.Failed, reason: "Could not read Windows security settings", snapshot: snap }
+   }
+   PostureCollection { status: CollectStatus.Checked, reason: "", snapshot: snap }
+   ```
+   When 1 of 12 settings is readable and the other 11 fail with Access Denied, `ok_c == 1`, so `status` is `CollectStatus.Checked`.
+
+2. `packages/engine-hardening/bt_hardening.blood:177-189`:
+   `CheckStatus.Unknown` is omitted from `possible`:
+   ```blood
+   CheckStatus.Unknown => {
+       unknown = unknown + 1u32
+   }
+   ```
+   So if 1 scored setting passes and 11 are `Unknown`, `earned == possible`, giving `score=100, grade=A`.

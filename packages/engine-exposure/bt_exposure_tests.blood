@@ -20,6 +20,32 @@ test "parse_netstat_windows and audit_listening_ports ignore loopback and flag e
     assert scope_name(BindScope.AllInterfaces) == "all_interfaces"
 }
 
+test "parse_netstat_windows_checked handles DE, FR, ES locales and rejects garbage" {
+    // Saved synthetic samples matching Microsoft Windows localized `netstat -ano` output shapes:
+    // DE: ABHÖREN / HERGESTELLT, FR: ÉCOUTE / ÉTABLI, ES: ESCUCHANDO / ESTABLECIDO.
+    let de = "Aktive Verbindungen\n  Proto  Lokale Adresse         Remoteadresse          Status           PID\n  TCP    0.0.0.0:3389           0.0.0.0:0              ABHÖREN          1024\n  TCP    [::]:445               [::]:0                 ABHÖREN          4\n  TCP    198.51.100.10:50000    203.0.113.5:443        HERGESTELLT      2222\n"
+    let fr = "Connexions actives\n  Proto  Adresse locale         Adresse distante       État             PID\n  TCP    0.0.0.0:3389           0.0.0.0:0              ÉCOUTE           1024\n  TCP    [::]:445               [::]:0                 ÉCOUTE           4\n  TCP    198.51.100.10:50000    203.0.113.5:443        ÉTABLI           2222\n"
+    let es = "Conexiones activas\n  Proto  Dirección local        Dirección remota       Estado           PID\n  TCP    0.0.0.0:3389           0.0.0.0:0              ESCUCHANDO       1024\n  TCP    [::]:445               [::]:0                 ESCUCHANDO       4\n  TCP    198.51.100.10:50000    203.0.113.5:443        ESTABLECIDO      2222\n"
+
+    for sample in [de, fr, es] {
+        let parsed = match parse_netstat_windows_checked(sample) {
+            Result.Ok(v) => v,
+            Result.Err(_) => {
+                assert false
+                Vec.new<ListeningPort>()
+            }
+        }
+        assert parsed.len() == 2u64
+        let findings = audit_listening_ports(parsed.view_of())
+        assert findings.len() == 2u64
+        assert findings[0u64].port == 3389u16
+        assert findings[1u64].port == 445u16
+    }
+
+    let garbage = "Zugriff verweigert\nUnbekannter Fehler\n"
+    assert parse_netstat_windows_checked(garbage) is .Err(_)
+}
+
 test "fuzz parse_netstat_windows never traps" (seed: u64, mut random: std.Tape) {
     let n = random.pick(120u64)
     let buf = std.bytes.Bytes.with_capacity(n)

@@ -1,0 +1,19 @@
+=== [F1] BEFORE DAEMON RUN ===
+file: <USER_HOME>\AppData\Local\Temp\bt-repro-f1-f4-B5Vlwc\watch\user_script_note.txt exists=true bytes=68
+=== [F1] DAEMON RUN ===
+exit=1 stdout={"scanned":1,"threats":1,"quarantined":1,"canary_intact":true} stderr=
+=== [F1] AFTER DAEMON RUN ===
+original exists=false
+vault files: ["blobs\\4aa81530e4a0dfc12c7b88acc3b74621.btq (100 bytes)","daemon.jsonl (79 bytes)","meta\\4aa81530e4a0dfc12c7b88acc3b74621.btqm (335 bytes)"]
+vault.key exists: false
+cli quarantine list: {"vault":"<USER_HOME>\\AppData\\Local\\Temp\\bt-repro-f1-f4-B5Vlwc\\vault-daemon","records":[{"id":"4aa81530e4a0dfc12c7b88acc3b74621","original_path":"<USER_HOME>\\AppData\\Local\\Temp\\bt-repro-f1-f4-B5Vlwc\\watch/user_script_note.txt","threat":"Ransom.Behavior.ShadowCopyDelete","status":"quarantined","size":68}]}
+cli quarantine restore 4aa81530e4a0dfc12c7b88acc3b74621: exit=2 stdout=error: restore failed for '4aa81530e4a0dfc12c7b88acc3b74621' stderr=
+restored exists=false (CONFIRMED F1: file encrypted with discarded ephemeral key -> PERMANENT DATA LOSS)
+
+=== [F3] CLI PLAIN-TEXT KEY REPRODUCTION ===
+cli scan --quarantine exit=1
+vault.key exists=true len=64 is_64_plain_hex=true (CONFIRMED F3)
+
+=== [F4] HOST/ORIGIN/TOKEN BYPASS REPRODUCTION ===
+Sent: GET /api/vulns with Host: evil-rebind.attacker.example, Origin: https://evil.example, no token
+Response status: HTTP/1.1 200 OK body_snippet={"items_scanned":9,"vulnerabilities":[{"cve":"CVE-2025-0411","item":"7-Zip","installed":"2 (CONFIRMED F4)

@@ -138,14 +138,31 @@ priv fn split_csv_fields(line: str) -> Vec<str> {
     out
 }
 
-/// Parses `schtasks.exe /query /fo csv /nh /v` output into ScheduledTask entries.
-/// Skips built-in `\Microsoft\Windows\*` tasks, empty actions, and disabled/header rows.
-pub fn parse_schtasks_csv(text: str) -> Vec<AutostartEntry> {
+priv fn is_localized_disabled_status(s: str) -> bool {
+    let l = std.text.ascii_lower_str(s.trim())
+    l == "disabled" || l == "deaktiviert" || l == "désactivé" || l == "desactivado" || l == "deshabilitado"
+}
+
+priv fn is_localized_na(s: str) -> bool {
+    let l = std.text.ascii_lower_str(s.trim())
+    l == "n/a" || l == "nicht zutreffend" || l == "non applicable" || l == "n/d" || l == "no disponible"
+}
+
+/// Parses `schtasks.exe /query /fo csv /nh /v` output into ScheduledTask entries across
+/// English, German, French, and Spanish Windows locales. Returns `Result.Err` if non-empty
+/// output contains zero understandable CSV task rows.
+pub fn parse_schtasks_csv_checked(text: str) -> Result<Vec<AutostartEntry>, str> {
     let out = Vec.new<AutostartEntry>()
     let seen = Vec.new<str>()
+    let saw_any_text = false
+    let valid_rows: u64 = 0u64
     for line in text.lines() {
         let trimmed = line.trim()
-        if trimmed.is_empty() || !trimmed.starts_with("\"") {
+        if trimmed.is_empty() {
+            continue
+        }
+        saw_any_text = true
+        if !trimmed.starts_with("\"") {
             continue
         }
         let cols = split_csv_fields(trimmed)
@@ -154,12 +171,16 @@ pub fn parse_schtasks_csv(text: str) -> Vec<AutostartEntry> {
             continue
         }
         let task_name = cols[1u64].trim().clone()
-        let status_lower = std.text.ascii_lower_str(cols[3u64].trim())
-        let task_cmd = cols[8u64].trim().clone()
-        if task_name.is_empty() || task_name == "TaskName" || task_cmd.is_empty() || task_cmd == "N/A" {
+        // Real task names always start with `\` in every Windows language (skips translated headers).
+        if !task_name.starts_with("\\") {
             continue
         }
-        if status_lower == "disabled" {
+        valid_rows = valid_rows + 1u64
+        let task_cmd = cols[8u64].trim().clone()
+        if task_cmd.is_empty() || is_localized_na(task_cmd) {
+            continue
+        }
+        if is_localized_disabled_status(cols[3u64]) {
             continue
         }
         let name_lower = std.text.ascii_lower_str(task_name)
@@ -181,7 +202,19 @@ pub fn parse_schtasks_csv(text: str) -> Vec<AutostartEntry> {
             signed_publisher: Option.None,
         })
     }
-    out
+    if saw_any_text && valid_rows == 0u64 {
+        return Result.Err("Could not parse schtasks.exe CSV output")
+    }
+    Result.Ok(out)
+}
+
+/// Parses `schtasks.exe /query /fo csv /nh /v` output into ScheduledTask entries.
+/// Skips built-in `\Microsoft\Windows\*` tasks, empty actions, and disabled/header rows.
+pub fn parse_schtasks_csv(text: str) -> Vec<AutostartEntry> {
+    match parse_schtasks_csv_checked(text) {
+        Result.Ok(v) => v,
+        Result.Err(_) => Vec.new<AutostartEntry>(),
+    }
 }
 
 priv fn matches_exact_exe_name(cmd_lower: str, exe_name: str) -> bool {

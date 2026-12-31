@@ -85,8 +85,43 @@ test "parse_http_request rejects oversized and malformed lines and handles LF-on
     for _i in 0u64..16390u64 {
         big.push_byte(97u8)
     }
-    big.push_str(" HTTP/1.1")
-    assert parse_http_request(big.to_str() ?? "").is_none()
+    big.push_str(" HTTP/1.1\r\n\r\n")
+    let big_res = parse_http_request(big.to_str() ?? "")
+    assert big_res is .Some(_)
+    let Option.Some(big_req) = big_res else { return }
+    assert big_req.header_too_large
+}
+
+test "R2 host, origin, cookie, token, and JSON body helpers enforce strict local access" {
+    assert is_valid_local_host("127.0.0.1:4991", 4991u16)
+    assert is_valid_local_host("localhost:4991", 4991u16)
+    assert is_valid_local_host("LOCALHOST:4991", 4991u16)
+    assert !is_valid_local_host("evil-rebind.example", 4991u16)
+    assert !is_valid_local_host("127.0.0.1.evil.example:4991", 4991u16)
+    assert !is_valid_local_host("127.0.0.1:9999", 4991u16)
+    assert !is_valid_local_host("", 4991u16)
+
+    assert is_valid_local_origin("http://127.0.0.1:4991", 4991u16)
+    assert is_valid_local_origin("http://localhost:4991", 4991u16)
+    assert !is_valid_local_origin("https://evil.example", 4991u16)
+    assert !is_valid_local_origin("http://127.0.0.1:9999", 4991u16)
+
+    assert constant_time_eq("abc123", "abc123")
+    assert !constant_time_eq("abc123", "abc124")
+    assert !constant_time_eq("abc", "abcd")
+
+    assert extract_cookie("foo=bar; bt_session=deadbeef; x=y", "bt_session") == Option.Some("deadbeef")
+    assert extract_cookie("foo=bar", "bt_session").is_none()
+
+    assert extract_json_string("{\"path\":\"README.md\"}", "path") == Option.Some("README.md")
+    assert extract_json_string("{\"path\":\"C:\\\\temp\\\\a.txt\"}", "path") == Option.Some("C:\\temp\\a.txt")
+    assert extract_json_string("{}", "path").is_none()
+
+    let html = dashboard_html_with_csrf("tok123")
+    assert html.contains("<meta name=\"bt-csrf\" content=\"tok123\">")
+    assert html.contains("X-BloodTest-Token")
+    assert html.contains("method:'POST'")
+    assert html.contains("replaceState")
 }
 
 test "url_decode and query_param handle plus, percent-encoding, and malformed escapes" {

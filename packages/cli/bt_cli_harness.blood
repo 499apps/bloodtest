@@ -1,0 +1,377 @@
+/// Test-only BloodTest fixture harness (`blood build bt_cli.harness.main`).
+/// NEVER packaged, shipped, or called by `bt_cli.main`.
+/// Feeds realistic raw collector output through the real BloodTest parsers,
+/// evaluators, formatters, and dashboard HTML for deterministic cross-OS tests.
+namespace bt_cli.harness
+
+priv const HARNESS_MAX_REQ: u64 = 16384u64
+
+priv fn env_fault_value(raw: str, area: str) -> Option<str> {
+    if raw.is_empty() {
+        return Option.None
+    }
+    let target = std.text.ascii_lower_str(area)
+    for p in raw.split(",") {
+        let pair = p.trim()
+        let eq_opt: Option<u64> = try {
+            Option.Some(pair.find("=")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(idx) = eq_opt else { continue }
+        let k = std.text.ascii_lower_str(pair[0u64..idx].trim())
+        let v = std.text.ascii_lower_str(pair[idx + 1u64..pair.len()].trim())
+        if k == target || (k == "all" && !target.starts_with("setting:")) {
+            return Option.Some(v)
+        }
+    }
+    Option.None
+}
+
+priv fn raw_posture_defaults(uac_val: str) -> str {
+    "FOUND|WIN-FW-PRIV|1\nFOUND|WIN-FW-PUB|1\nFOUND|WIN-UAC|${uac_val}\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|4\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
+}
+
+priv fn harness_posture(fault_spec: str, profile: bt_hardening.HardeningProfile) -> bt_cli.PostureCollection {
+    match env_fault_value(fault_spec, "settings") {
+        Option.Some(v) if v == "defaults_home" => {
+            return bt_cli.parse_posture_ps_output(raw_posture_defaults("1"), fault_spec, profile)
+        }
+        Option.Some(v) if v == "defaults_home_uac_off" => {
+            return bt_cli.parse_posture_ps_output(raw_posture_defaults("0"), fault_spec, profile)
+        }
+        Option.Some(v) if v == "timeout" || v == "timed_out" => {
+            return bt_cli.PostureCollection { status: bt_cli.CollectStatus.TimedOut, reason: "Injected test timeout", snapshot: bt_hardening.unknown_snapshot() }
+        }
+        Option.Some(v) if v == "not_supported" || v == "unsupported" => {
+            return bt_cli.PostureCollection { status: bt_cli.CollectStatus.NotSupported, reason: "Not supported on this operating system", snapshot: bt_hardening.unknown_snapshot() }
+        }
+        Option.Some(v) if v == "failed" || v == "fail" => {
+            return bt_cli.PostureCollection { status: bt_cli.CollectStatus.Failed, reason: "Injected test collector failure", snapshot: bt_hardening.unknown_snapshot() }
+        }
+        _ => bt_cli.PostureCollection { status: bt_cli.CollectStatus.NotSupported, reason: "Harness posture preset not set", snapshot: bt_hardening.unknown_snapshot() },
+    }
+}
+
+priv fn harness_ports(fault_spec: str) -> bt_cli.PortsCollection {
+    match env_fault_value(fault_spec, "ports") {
+        Option.Some(v) if v == "clean_empty" => {
+            let raw_netstat = "Active Connections\n  Proto  Local Address          Foreign Address        State           PID\n  TCP    127.0.0.1:4991         0.0.0.0:0              LISTENING       4000\n"
+            match bt_exposure.parse_netstat_windows_checked(raw_netstat) {
+                Result.Ok(ports) => bt_cli.PortsCollection { status: bt_cli.CollectStatus.Checked, reason: "", ports },
+                Result.Err(msg) => bt_cli.PortsCollection { status: bt_cli.CollectStatus.Failed, reason: msg, ports: Vec.new<bt_exposure.ListeningPort>() },
+            }
+        }
+        Option.Some(v) if v == "timeout" || v == "timed_out" => {
+            bt_cli.PortsCollection { status: bt_cli.CollectStatus.TimedOut, reason: "Injected test timeout", ports: Vec.new<bt_exposure.ListeningPort>() }
+        }
+        Option.Some(v) if v == "not_supported" || v == "unsupported" => {
+            bt_cli.PortsCollection { status: bt_cli.CollectStatus.NotSupported, reason: "Not supported on this operating system", ports: Vec.new<bt_exposure.ListeningPort>() }
+        }
+        Option.Some(v) if v == "failed" || v == "fail" => {
+            bt_cli.PortsCollection { status: bt_cli.CollectStatus.Failed, reason: "Injected test collector failure", ports: Vec.new<bt_exposure.ListeningPort>() }
+        }
+        _ => bt_cli.PortsCollection { status: bt_cli.CollectStatus.NotSupported, reason: "Harness ports preset not set", ports: Vec.new<bt_exposure.ListeningPort>() },
+    }
+}
+
+priv fn harness_autoruns(fault_spec: str) -> bt_cli.AutorunsCollection {
+    match env_fault_value(fault_spec, "autoruns") {
+        Option.Some(v) if v == "clean_empty" => {
+            bt_cli.parse_autoruns_ps_output("KEY_OK|HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\nSCHED_OK\n")
+        }
+        Option.Some(v) if v == "partial_threat" => {
+            let raw = "KEY_OK|HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\nVAL|run|HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run|TempUpdater|powershell.exe -EncodedCommand SQBFAFgA -File C:\\Users\\demo\\AppData\\Local\\Temp\\updater.ps1\nKEY_DENIED|HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\nSCHED_OK\n"
+            bt_cli.parse_autoruns_ps_output(raw)
+        }
+        Option.Some(v) if v == "timeout" || v == "timed_out" => {
+            bt_cli.AutorunsCollection { status: bt_cli.CollectStatus.TimedOut, reason: "Injected test timeout", entries: Vec.new<bt_autoruns.AutostartEntry>() }
+        }
+        Option.Some(v) if v == "not_supported" || v == "unsupported" => {
+            bt_cli.AutorunsCollection { status: bt_cli.CollectStatus.NotSupported, reason: "Not supported on this operating system", entries: Vec.new<bt_autoruns.AutostartEntry>() }
+        }
+        Option.Some(v) if v == "failed" || v == "fail" => {
+            bt_cli.AutorunsCollection { status: bt_cli.CollectStatus.Failed, reason: "Injected test collector failure", entries: Vec.new<bt_autoruns.AutostartEntry>() }
+        }
+        _ => bt_cli.AutorunsCollection { status: bt_cli.CollectStatus.NotSupported, reason: "Harness autoruns preset not set", entries: Vec.new<bt_autoruns.AutostartEntry>() },
+    }
+}
+
+priv fn harness_apps(fault_spec: str) -> bt_cli.AppsCollection {
+    match env_fault_value(fault_spec, "apps") {
+        Option.Some(v) if v == "clean_empty" => {
+            bt_cli.parse_apps_ps_output("ROOT_OK|HKLM\nROOT_OK|HKLM32\nROOT_OK|HKCU\n")
+        }
+        Option.Some(v) if v == "partial_vuln" => {
+            bt_cli.parse_apps_ps_output("ROOT_OK|HKLM\nAPP|7-Zip|23.01\nROOT_DENIED|HKCU\n")
+        }
+        Option.Some(v) if v == "timeout" || v == "timed_out" => {
+            bt_cli.AppsCollection { status: bt_cli.CollectStatus.TimedOut, reason: "Injected test timeout", items: Vec.new<bt_vuln.InstalledItem>() }
+        }
+        Option.Some(v) if v == "not_supported" || v == "unsupported" => {
+            bt_cli.AppsCollection { status: bt_cli.CollectStatus.NotSupported, reason: "Not supported on this operating system", items: Vec.new<bt_vuln.InstalledItem>() }
+        }
+        Option.Some(v) if v == "failed" || v == "fail" => {
+            bt_cli.AppsCollection { status: bt_cli.CollectStatus.Failed, reason: "Injected test collector failure", items: Vec.new<bt_vuln.InstalledItem>() }
+        }
+        _ => bt_cli.AppsCollection { status: bt_cli.CollectStatus.NotSupported, reason: "Harness apps preset not set", items: Vec.new<bt_vuln.InstalledItem>() },
+    }
+}
+
+priv fn write_out(s: str) -> bool needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(s)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn has_flag(args: [str], flag: str) -> bool {
+    for a in args {
+        if a == flag { return true }
+    }
+    false
+}
+
+priv fn named_flag(args: [str], name: str) -> Option<str> {
+    let i: u64 = 0u64
+    while i + 1u64 < args.len() {
+        if args[i] == name {
+            return Option.Some(args[i + 1u64].clone())
+        }
+        i = i + 1u64
+    }
+    Option.None
+}
+
+priv fn parse_profile(args: [str]) -> bt_hardening.HardeningProfile {
+    match named_flag(args, "--profile") {
+        Option.Some(p) if std.text.ascii_lower_str(p) == "strict" => bt_hardening.HardeningProfile.Strict,
+        _ => bt_hardening.HardeningProfile.HomeSafe,
+    }
+}
+
+priv fn sip_key() -> std.crypto.SipKey needs { std.sys.Random } {
+    let rnd_opt: Option<Vec<u8>> = try {
+        Option.Some(std.sys.Random.bytes(16u64)?)
+    } catch {
+        std.os.Errno { .. } => Option.None
+    }
+    match rnd_opt {
+        Option.Some(b) if b.len() >= 16u64 => {
+            let k = [0u8; 16]
+            for i in 0u64..16u64 { k[i] = b[i] }
+            std.crypto.SipKey.from_bytes(k)
+        }
+        _ => std.crypto.SipKey.from_bytes([1u8; 16]),
+    }
+}
+
+priv fn send_all_bytes(fd: std.os.Fd, move data: Vec<u8>) -> bool needs { std.sys.Net } {
+    let b = std.bytes.Bytes.from_vec(move data)
+    let off: u64 = 0u64
+    while off < b.len() {
+        let sent_opt: Option<u64> = try {
+            Option.Some(std.sys.Net.send_from(fd, b, off)?)
+        } catch {
+            std.sys.IoError { .. } => Option.None
+        }
+        let Option.Some(n) = sent_opt else { return false }
+        if n == 0u64 { return false }
+        off = off + n
+    }
+    true
+}
+
+priv fn read_http_req(fd: std.os.Fd) -> Option<str> needs { std.sys.Net, std.sys.Clock } {
+    let _nb = try { std.sys.Net.set_nonblocking(fd, true)?; true } catch { std.sys.IoError { .. } => false }
+    let buf = std.bytes.Bytes.with_capacity(4096u64)
+    let deadline = std.sys.Clock.now() + 2000000000u64
+    while buf.len() < HARNESS_MAX_REQ {
+        let got: i64 = try {
+            let n = std.sys.Net.recv_upto(fd, mut buf, 4096u64)?
+            n.to_i64()
+        } catch {
+            std.sys.IoError { kind: std.sys.IoKind.WouldBlock, .. } => -1i64
+            std.sys.IoError { .. } => -2i64
+        }
+        if got == -2i64 || got == 0i64 { break }
+        if got == -1i64 {
+            if std.sys.Clock.now() >= deadline { return Option.None }
+            std.sys.Clock.sleep(std.time.Duration { ns: 10000000i64 })
+            continue
+        }
+        let s = std.text.from_utf8_lossy(buf.view_of())
+        if s.contains("\r\n\r\n") || s.contains("\n\n") {
+            return Option.Some(s)
+        }
+    }
+    if buf.is_empty() { Option.None } else { Option.Some(std.text.from_utf8_lossy(buf.view_of())) }
+}
+
+priv fn route_harness(
+    req: bt_webui.HttpRequest,
+    port: u16,
+    token: str,
+    fault_spec: str,
+) -> Vec<u8> needs { std.sys.Random } {
+    if !bt_webui.is_valid_local_host(req.host, port) {
+        return bt_webui.http_response("403 Forbidden", "application/json", "{\"error\":\"forbidden_host\"}")
+    }
+    if req.method == "GET" && (req.path == "/" || req.path == "/index.html") {
+        match bt_webui.query_param(req.query, "token") {
+            Option.Some(qtok) => {
+                if bt_webui.constant_time_eq(qtok, token) {
+                    let hdr = "Location: /\r\nSet-Cookie: bt_session=${token}; HttpOnly; SameSite=Strict; Path=/\r\n"
+                    return bt_webui.http_response_with_headers("302 Found", "text/plain; charset=utf-8", hdr, "")
+                }
+                return bt_webui.http_response("401 Unauthorized", "application/json", "{\"error\":\"invalid_token\"}")
+            }
+            Option.None => {}
+        }
+    }
+    let cookie_tok = bt_webui.extract_cookie(req.cookie, "bt_session") ?? ""
+    let ok = (!cookie_tok.is_empty() && bt_webui.constant_time_eq(cookie_tok, token))
+        || (!req.csrf_token.is_empty() && bt_webui.constant_time_eq(req.csrf_token, token))
+    if !ok {
+        return bt_webui.http_response("401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}")
+    }
+    if req.path == "/" || req.path == "/index.html" {
+        return bt_webui.http_response("200 OK", "text/html; charset=utf-8", bt_webui.dashboard_html_with_csrf(token))
+    }
+    let prof_s = bt_webui.query_param(req.query, "profile") ?? "home"
+    let profile = if std.text.ascii_lower_str(prof_s) == "strict" {
+        bt_hardening.HardeningProfile.Strict
+    } else {
+        bt_hardening.HardeningProfile.HomeSafe
+    }
+    if req.path == "/api/health" {
+        let (_code, text) = bt_cli.evaluate_health_collections(
+            harness_posture(fault_spec, profile),
+            harness_ports(fault_spec),
+            harness_autoruns(fault_spec),
+            harness_apps(fault_spec),
+            profile,
+            Option.None,
+            true,
+        )
+        return bt_webui.http_response("200 OK", "application/json", text)
+    }
+    if req.path == "/api/hardening" {
+        let pc = harness_posture(fault_spec, profile)
+        let rep = bt_hardening.evaluate_posture(pc.snapshot, profile)
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_hardening_output(pc.status, pc.reason, rep, true))
+    }
+    if req.path == "/api/ports" {
+        let pc = harness_ports(fault_spec)
+        let findings = bt_exposure.audit_listening_ports(pc.ports.view_of())
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_ports_output(pc.status, pc.reason, pc.ports.view_of(), findings.view_of(), true))
+    }
+    if req.path == "/api/autoruns" {
+        let ac = harness_autoruns(fault_spec)
+        let findings = bt_autoruns.audit_autostarts(ac.entries.view_of())
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_autoruns_output(ac.status, ac.reason, ac.entries.view_of(), findings.view_of(), true))
+    }
+    if req.path == "/api/vulns" {
+        let appsc = harness_apps(fault_spec)
+        let db = bt_vuln.default_db(sip_key())
+        let findings = bt_vuln.audit_items(appsc.items.view_of(), db)
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_vulns_output(appsc.status, appsc.reason, appsc.items.view_of(), findings.view_of(), true))
+    }
+    if req.path == "/api/adw" {
+        return bt_webui.http_response("200 OK", "application/json", "{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"findings\":[]}\n")
+    }
+    if req.path == "/api/rootkit" {
+        return bt_webui.http_response("200 OK", "application/json", "{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"drivers_checked\":0,\"findings\":[],\"drivers\":[]}\n")
+    }
+    if req.path == "/api/quarantine" {
+        return bt_webui.http_response("200 OK", "application/json", "{\"vault\":\"test\",\"readable\":true,\"partial\":false,\"error\":\"\",\"records\":[],\"needs_attention\":[]}\n")
+    }
+    bt_webui.http_response("404 Not Found", "application/json", "{\"error\":\"not_found\"}")
+}
+
+priv fn run_harness_ui(port: u16, fault_spec: str) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let rnd_opt: Option<Vec<u8>> = try {
+        Option.Some(std.sys.Random.bytes(32u64)?)
+    } catch {
+        std.os.Errno { .. } => Option.None
+    }
+    let Option.Some(rnd) = rnd_opt else { return 2u8 }
+    let token = std.enc.hex_str(rnd[0u64..32u64])
+    let addr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f000001u32 }, port }
+    let listener_opt: Option<std.os.Fd> = try {
+        Option.Some(std.sys.Net.listen(addr, std.sys.ListenOptions { reuse_addr: true })?)
+    } catch {
+        std.sys.IoError { .. } => Option.None
+    }
+    let Option.Some(listener) = listener_opt else { return 2u8 }
+    defer std.sys.Net.close_quiet(move listener)
+    let _ok = write_out("BloodTest test harness listening at http://127.0.0.1:${port}/?token=${token}\n")
+    while true {
+        let client_opt: Option<std.os.Fd> = try {
+            Option.Some(std.sys.Net.accept(listener)?)
+        } catch {
+            std.sys.IoError { .. } => Option.None
+        }
+        let Option.Some(client) = client_opt else { break }
+        let req_opt = read_http_req(client)
+        match req_opt {
+            Option.Some(raw) => {
+                let resp = match bt_webui.parse_http_request(raw) {
+                    Option.Some(req) => route_harness(req, port, token, fault_spec),
+                    Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
+                }
+                let _s = send_all_bytes(client, move resp)
+            }
+            Option.None => {}
+        }
+        std.sys.Net.close_quiet(move client)
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            let _ok = write_out("usage: bloodtest-test-harness <health|audit-hardening|ui> ...\n")
+            return 2u8
+        }
+        let cmd = args[0u64]
+        let as_json = has_flag(args.view_of(), "--json")
+        let profile = parse_profile(args.view_of())
+        let fault_spec = std.sys.Env.var("BLOODTEST_COLLECTOR_FAULT") ?? ""
+        if cmd == "health" {
+            let (code, text) = bt_cli.evaluate_health_collections(
+                harness_posture(fault_spec, profile),
+                harness_ports(fault_spec),
+                harness_autoruns(fault_spec),
+                harness_apps(fault_spec),
+                profile,
+                Option.None,
+                as_json,
+            )
+            if !write_out(text) { return 2u8 }
+            return code
+        }
+        if cmd == "audit-hardening" {
+            let pc = harness_posture(fault_spec, profile)
+            let rep = bt_hardening.evaluate_posture(pc.snapshot, profile)
+            if !write_out(bt_cli.format_hardening_output(pc.status, pc.reason, rep, as_json)) { return 2u8 }
+            if rep.failed > 0u32 { return 1u8 }
+            return if pc.status == bt_cli.CollectStatus.Checked && rep.complete { 0u8 } else { 3u8 }
+        }
+        if cmd == "ui" {
+            let port_s = named_flag(args.view_of(), "--port") ?? "4991"
+            let port_u = try {
+                std.num.parse_u64(port_s)?
+            } catch {
+                std.Malformed { .. } => 4991u64
+                std.Overflow => 4991u64
+            }
+            return run_harness_ui(port_u.to_u16(), fault_spec)
+        }
+        2u8
+    }
+}

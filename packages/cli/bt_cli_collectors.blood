@@ -1,0 +1,1050 @@
+namespace bt_cli
+
+priv const MAX_LOCKFILE_BYTES: u64 = 8388608u64
+priv const MAX_LOCKFILE_WALK_DEPTH: u32 = 8u32
+priv const CMD_TIMEOUT_NS: u64 = 10000000000u64
+
+/// Honest collection outcome for every host audit area (N1).
+@derive(Copy, Eq, Show)
+pub enum CollectStatus {
+    Checked,
+    NotSupported,
+    TimedOut,
+    Failed,
+}
+
+/// Stable lowercase status label for CLI/JSON/UI.
+pub fn collect_status_name(s: CollectStatus) -> str {
+    match s {
+        CollectStatus.Checked => "checked",
+        CollectStatus.NotSupported => "not_supported",
+        CollectStatus.TimedOut => "timed_out",
+        CollectStatus.Failed => "failed",
+    }
+}
+
+priv enum CmdOutcome {
+    Ok(str),
+    TimedOut,
+    Nonzero { stderr: str, stdout: str },
+    Failed(str),
+}
+
+priv enum RegEntryState {
+    Found(str),
+    Missing,
+    Denied,
+    TimedOut,
+    Failed,
+}
+
+/// Collection wrapper carrying status and short human-readable reason.
+pub struct PostureCollection {
+    pub status: CollectStatus,
+    pub reason: str,
+    pub snapshot: bt_hardening.OsPostureSnapshot,
+}
+
+pub struct PortsCollection {
+    pub status: CollectStatus,
+    pub reason: str,
+    pub ports: Vec<bt_exposure.ListeningPort>,
+}
+
+pub struct AutorunsCollection {
+    pub status: CollectStatus,
+    pub reason: str,
+    pub entries: Vec<bt_autoruns.AutostartEntry>,
+}
+
+pub struct AppsCollection {
+    pub status: CollectStatus,
+    pub reason: str,
+    pub items: Vec<bt_vuln.InstalledItem>,
+}
+
+/// Reads optional test-only failure injection from `BLOODTEST_COLLECTOR_FAULT`
+/// (failure-only values: `timeout`, `not_supported`, `failed`, including `setting:<id>=...`).
+/// Fake-result presets are strictly disallowed in the shipped program.
+priv fn check_collector_fault_spec(raw: str, area: str) -> Option<(CollectStatus, str)> {
+    if raw.is_empty() {
+        return Option.None
+    }
+    let target = std.text.ascii_lower_str(area)
+    let parts = raw.split(",")
+    for p in parts {
+        let pair = p.trim()
+        let eq_opt: Option<u64> = try {
+            Option.Some(pair.find("=")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(idx) = eq_opt else { continue }
+        let k = std.text.ascii_lower_str(pair[0u64..idx].trim())
+        let v = std.text.ascii_lower_str(pair[idx + 1u64..pair.len()].trim())
+        if k == target || (k == "all" && !target.starts_with("setting:")) {
+            if v == "timeout" || v == "timed_out" {
+                return Option.Some((CollectStatus.TimedOut, "Injected test timeout"))
+            }
+            if v == "not_supported" || v == "unsupported" {
+                return Option.Some((CollectStatus.NotSupported, "Not supported on this operating system"))
+            }
+            if v == "failed" || v == "fail" {
+                return Option.Some((CollectStatus.Failed, "Injected test collector failure"))
+            }
+        }
+    }
+    Option.None
+}
+
+priv fn collector_fault_env() -> str needs { std.sys.Env } {
+    std.sys.Env.var("BLOODTEST_COLLECTOR_FAULT") ?? ""
+}
+
+/// Runs a bounded, read-only child command and preserves exact timeout vs nonzero vs I/O failure.
+priv fn run_readonly_cmd_status(program: str, move args: Vec<str>) -> CmdOutcome needs { std.sys.Process } {
+    let base = std.sys.command(program)
+    let cmd = std.sys.Command {
+        program: base.program,
+        args: move args,
+        cwd: base.cwd,
+        env: base.env,
+        stdout: base.stdout,
+        stderr: base.stderr,
+        timeout_ns: CMD_TIMEOUT_NS,
+        raw_win_args: base.raw_win_args,
+    }
+    try {
+        let out = std.sys.Process.run(cmd)?
+        CmdOutcome.Ok(out.stdout)
+    } catch {
+        std.sys.IoError { kind: std.sys.IoKind.TimedOut, .. } => CmdOutcome.TimedOut,
+        std.sys.IoError { .. } => CmdOutcome.Failed("Command failed to run"),
+        std.sys.Nonzero { output } => CmdOutcome.Nonzero { stderr: output.stderr, stdout: output.stdout },
+    }
+}
+
+priv fn run_readonly_cmd(program: str, move args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    match run_readonly_cmd_status(program, move args) {
+        CmdOutcome.Ok(s) => Option.Some(s),
+        _ => Option.None,
+    }
+}
+
+priv fn run_ps_dotnet(script: str) -> CmdOutcome needs { std.sys.Process } {
+    let args = Vec.new<str>()
+    args.push("-NoProfile")
+    args.push("-NonInteractive")
+    args.push("-Command")
+    args.push(script.clone())
+    run_readonly_cmd_status("powershell.exe", move args)
+}
+
+/// Locale-independent parser for `sc.exe query <svc>` output using the numeric Win32 state code:
+/// `4` = RUNNING, `1..=3 | 5..=7` = not running, anything else = `Option.None`.
+pub fn parse_sc_query_running(text: str) -> Option<bool> {
+    for line in text.lines() {
+        let t = line.trim()
+        let colon_opt: Option<u64> = try {
+            Option.Some(t.find(":")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(cidx) = colon_opt else { continue }
+        let rhs = t[cidx + 1u64..t.len()].trim()
+        if rhs.is_empty() {
+            continue
+        }
+        let b0 = rhs.byte(0u64)
+        if b0 < 48u8 || b0 > 57u8 {
+            continue
+        }
+        let sp_opt: Option<u64> = try {
+            Option.Some(rhs.find(" ")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let code_s = match sp_opt {
+            Option.Some(sp) => rhs[0u64..sp].trim(),
+            Option.None => rhs,
+        }
+        let v_opt: Option<u64> = try {
+            Option.Some(std.num.parse_u64(code_s)?)
+        } catch {
+            std.Malformed { .. } => Option.None
+            std.Overflow => Option.None
+        }
+        let Option.Some(v) = v_opt else { continue }
+        // Win32 SERVICE_STATUS state line always has `: <1..7>  <STATE_TEXT>` (single digit + double space),
+        // independent of display language (EN STATE, DE ZUSTAND, FR ÉTAT, ES ESTADO, JA 状態, etc.).
+        if v >= 1u64 && v <= 7u64 && rhs.len() >= 3u64 && rhs.byte(1u64) == 32u8 && rhs.byte(2u64) == 32u8 {
+            return Option.Some(v == 4u64)
+        }
+    }
+    Option.None
+}
+
+priv fn parse_u64_strict(s: str) -> Option<u64> {
+    let t = s.trim()
+    if t.is_empty() {
+        return Option.None
+    }
+    try {
+        Option.Some(std.num.parse_u64(t)?)
+    } catch {
+        std.Malformed { .. } => Option.None
+        std.Overflow => Option.None
+    }
+}
+
+priv fn split_pipe(line: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for part in line.split("|") {
+        out.push(part.clone())
+    }
+    out
+}
+
+priv fn set_entry_state(mut out_map_ids: Vec<str>, mut out_states: Vec<RegEntryState>, id: str, move st: RegEntryState) {
+    for i in 0u64..out_map_ids.len() {
+        if out_map_ids[i] == id {
+            out_states[i] = move st
+            return
+        }
+    }
+    out_map_ids.push(id.clone())
+    out_states.push(move st)
+}
+
+priv fn lookup_entry_state(ids: [str], states: [RegEntryState], id: str) -> RegEntryState {
+    for i in 0u64..ids.len() {
+        if ids[i] == id {
+            return states[i].clone()
+        }
+    }
+    RegEntryState.Failed
+}
+
+/// Evaluates a single registry setting against its D10 missing-value rule and optional fault hook.
+priv fn eval_setting(
+    fault_spec: str,
+    id_lower: str,
+    raw_state: RegEntryState,
+    expected: u64,
+    invert: bool,
+    missing_status: bt_hardening.CheckStatus,
+) -> (bt_hardening.CheckStatus, CollectStatus) {
+    match check_collector_fault_spec(fault_spec, "setting:${id_lower}") {
+        Option.Some((CollectStatus.TimedOut, _)) => {
+            return (bt_hardening.CheckStatus.Unknown, CollectStatus.TimedOut)
+        }
+        Option.Some((CollectStatus.Failed | CollectStatus.NotSupported, _)) => {
+            return (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed)
+        }
+        Option.Some((CollectStatus.Checked, _)) | Option.None => {}
+    }
+    match raw_state {
+        RegEntryState.Found(val_s) => {
+            match parse_u64_strict(val_s) {
+                Option.Some(v) => {
+                    let ok = if invert { v != expected } else { v == expected }
+                    (if ok { bt_hardening.CheckStatus.Pass } else { bt_hardening.CheckStatus.Fail }, CollectStatus.Checked)
+                }
+                Option.None => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
+            }
+        }
+        RegEntryState.Missing => (missing_status, CollectStatus.Checked),
+        RegEntryState.TimedOut => (bt_hardening.CheckStatus.Unknown, CollectStatus.TimedOut),
+        RegEntryState.Denied | RegEntryState.Failed => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
+    }
+}
+
+priv fn note_scored_status(
+    count_in_score: bool,
+    st: CollectStatus,
+    mut scored_to: u32,
+    mut scored_fl: u32,
+) {
+    if !count_in_score {
+        return
+    }
+    match st {
+        CollectStatus.TimedOut => { scored_to = scored_to + 1u32 }
+        CollectStatus.Failed | CollectStatus.NotSupported => { scored_fl = scored_fl + 1u32 }
+        CollectStatus.Checked => {}
+    }
+}
+
+/// Parses fixed ASCII output emitted by the grouped pure-.NET posture script.
+/// Never treats `DENIED` or `ERROR` as `MISSING` in any Windows display language.
+pub fn parse_posture_ps_output(text: str, fault_spec: str, profile: bt_hardening.HardeningProfile) -> PostureCollection {
+    let ids = Vec.new<str>()
+    let states = Vec.new<RegEntryState>()
+    let saw_record = false
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() {
+            continue
+        }
+        let cols = split_pipe(t)
+        if cols.len() < 2u64 {
+            continue
+        }
+        let tag = cols[0u64]
+        let id = cols[1u64]
+        if tag == "FOUND" && cols.len() >= 3u64 {
+            saw_record = true
+            set_entry_state(mut ids, mut states, id, RegEntryState.Found(cols[2u64].clone()))
+        } else if tag == "MISSING" {
+            saw_record = true
+            set_entry_state(mut ids, mut states, id, RegEntryState.Missing)
+        } else if tag == "DENIED" {
+            saw_record = true
+            set_entry_state(mut ids, mut states, id, RegEntryState.Denied)
+        } else if tag == "ERROR" {
+            saw_record = true
+            set_entry_state(mut ids, mut states, id, RegEntryState.Failed)
+        }
+    }
+    if !saw_record {
+        return PostureCollection {
+            status: CollectStatus.Failed,
+            reason: "Could not parse Windows security settings output",
+            snapshot: bt_hardening.unknown_snapshot(),
+        }
+    }
+
+    let strict = profile == bt_hardening.HardeningProfile.Strict
+    let scored_to: u32 = 0u32
+    let scored_fl: u32 = 0u32
+
+    // D10 confirmed-missing table (see docs/DECISIONS.md for Microsoft sources).
+    let (fw_priv, s_fwp) = eval_setting(fault_spec, "win-fw-priv", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-FW-PRIV"), 1u64, false, bt_hardening.CheckStatus.Pass)
+    note_scored_status(true, s_fwp, mut scored_to, mut scored_fl)
+    let (fw_pub, s_fwb) = eval_setting(fault_spec, "win-fw-pub", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-FW-PUB"), 1u64, false, bt_hardening.CheckStatus.Pass)
+    note_scored_status(true, s_fwb, mut scored_to, mut scored_fl)
+    let (uac, s_uac) = eval_setting(fault_spec, "win-uac", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-UAC"), 1u64, false, bt_hardening.CheckStatus.Fail)
+    note_scored_status(true, s_uac, mut scored_to, mut scored_fl)
+
+    // WIN-AV-RT: Policy -> Local -> WinDefend numeric ServiceControllerStatus (4 = Running).
+    let (av_rt, s_av) = match check_collector_fault_spec(fault_spec, "setting:win-av-rt") {
+        Option.Some((CollectStatus.TimedOut, _)) => (bt_hardening.CheckStatus.Unknown, CollectStatus.TimedOut),
+        Option.Some((CollectStatus.Failed | CollectStatus.NotSupported, _)) => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
+        _ => {
+            let av_pol = lookup_entry_state(ids.view_of(), states.view_of(), "WIN-AV-POL")
+            let av_loc = lookup_entry_state(ids.view_of(), states.view_of(), "WIN-AV-LOC")
+            let av_svc = lookup_entry_state(ids.view_of(), states.view_of(), "WIN-AV-SVC")
+            match av_pol {
+                RegEntryState.Found(v) => eval_setting("", "win-av-rt", RegEntryState.Found(v), 0u64, false, bt_hardening.CheckStatus.NotApplicable),
+                RegEntryState.Missing => match av_loc {
+                    RegEntryState.Found(v) => eval_setting("", "win-av-rt", RegEntryState.Found(v), 0u64, false, bt_hardening.CheckStatus.NotApplicable),
+                    RegEntryState.Missing => eval_setting("", "win-av-rt", av_svc, 4u64, false, bt_hardening.CheckStatus.NotApplicable),
+                    RegEntryState.TimedOut => (bt_hardening.CheckStatus.Unknown, CollectStatus.TimedOut),
+                    RegEntryState.Denied | RegEntryState.Failed => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
+                },
+                RegEntryState.TimedOut => (bt_hardening.CheckStatus.Unknown, CollectStatus.TimedOut),
+                RegEntryState.Denied | RegEntryState.Failed => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
+            }
+        }
+    }
+    note_scored_status(true, s_av, mut scored_to, mut scored_fl)
+
+    let (smbv1, s_smb) = eval_setting(fault_spec, "win-smbv1", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-SMBV1"), 0u64, false, bt_hardening.CheckStatus.Pass)
+    note_scored_status(true, s_smb, mut scored_to, mut scored_fl)
+    let (rdp_off, s_rdp) = eval_setting(fault_spec, "win-rdp-off", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-RDP-OFF"), 1u64, false, bt_hardening.CheckStatus.Pass)
+    note_scored_status(true, s_rdp, mut scored_to, mut scored_fl)
+    let (rdp_nla, s_nla) = eval_setting(fault_spec, "win-rdp-nla", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-RDP-NLA"), 1u64, false, bt_hardening.CheckStatus.NotApplicable)
+    note_scored_status(true, s_nla, mut scored_to, mut scored_fl)
+    let (wdigest, s_wdg) = eval_setting(fault_spec, "win-wdigest", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-WDIGEST"), 0u64, false, bt_hardening.CheckStatus.Pass)
+    note_scored_status(true, s_wdg, mut scored_to, mut scored_fl)
+    let (autorun, s_ar) = eval_setting(fault_spec, "win-autorun", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-AUTORUN"), 0u64, true, bt_hardening.CheckStatus.Pass)
+    note_scored_status(true, s_ar, mut scored_to, mut scored_fl)
+    let (secboot, s_sb) = eval_setting(fault_spec, "win-secboot", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-SECBOOT"), 1u64, false, bt_hardening.CheckStatus.NotApplicable)
+    note_scored_status(true, s_sb, mut scored_to, mut scored_fl)
+    // Strict-only checks: count in score only under HardeningProfile.Strict.
+    let (llmnr, s_ll) = eval_setting(fault_spec, "win-llmnr", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-LLMNR"), 0u64, false, bt_hardening.CheckStatus.Fail)
+    note_scored_status(strict, s_ll, mut scored_to, mut scored_fl)
+    let (ps_log, s_ps) = eval_setting(fault_spec, "win-ps-log", lookup_entry_state(ids.view_of(), states.view_of(), "WIN-PS-LOG"), 1u64, false, bt_hardening.CheckStatus.Fail)
+    note_scored_status(strict, s_ps, mut scored_to, mut scored_fl)
+
+    let snap = bt_hardening.OsPostureSnapshot {
+        firewall_private_on: fw_priv,
+        firewall_public_on: fw_pub,
+        uac_enabled: uac,
+        realtime_av_on: av_rt,
+        smbv1_disabled: smbv1,
+        rdp_disabled: rdp_off,
+        rdp_nla_required: rdp_nla,
+        wdigest_disabled: wdigest,
+        autorun_disabled: autorun,
+        llmnr_disabled: llmnr,
+        powershell_scriptblock_log: ps_log,
+        secure_boot_on: secboot,
+    }
+    if scored_to > 0u32 {
+        return PostureCollection {
+            status: CollectStatus.TimedOut,
+            reason: "${scored_to} scored setting(s) timed out",
+            snapshot: snap,
+        }
+    }
+    if scored_fl > 0u32 {
+        return PostureCollection {
+            status: CollectStatus.Failed,
+            reason: "${scored_fl} scored setting(s) could not be read",
+            snapshot: snap,
+        }
+    }
+    PostureCollection { status: CollectStatus.Checked, reason: "", snapshot: snap }
+}
+
+/// Collects all 12 Windows security posture settings via a single locale-independent .NET Registry
+/// + `ServiceController` call (no `reg.exe` English message matching, no `PSModulePath` dependency).
+priv fn collect_windows_posture_status_with(
+    on_windows: bool,
+    fault_spec: str,
+    profile: bt_hardening.HardeningProfile,
+) -> PostureCollection needs { std.sys.Process } {
+    match check_collector_fault_spec(fault_spec, "settings") {
+        Option.Some((st, reason)) => {
+            return PostureCollection { status: st, reason, snapshot: bt_hardening.unknown_snapshot() }
+        }
+        Option.None => {}
+    }
+    if !on_windows {
+        return PostureCollection {
+            status: CollectStatus.NotSupported,
+            reason: "Windows security settings are not supported on this OS",
+            snapshot: bt_hardening.unknown_snapshot(),
+        }
+    }
+    let ps = "function Read-Val($$id,$$sub,$$name){ try { $$k=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($$sub,$$false); if($$null -eq $$k){ [Console]::Out.WriteLine('MISSING|'+$$id); return }; try { $$v=$$k.GetValue($$name,$$null); if($$null -eq $$v){ [Console]::Out.WriteLine('MISSING|'+$$id) } else { [Console]::Out.WriteLine('FOUND|'+$$id+'|'+[string]$$v) } } finally { $$k.Dispose() } } catch [System.Security.SecurityException] { [Console]::Out.WriteLine('DENIED|'+$$id) } catch [System.UnauthorizedAccessException] { [Console]::Out.WriteLine('DENIED|'+$$id) } catch { [Console]::Out.WriteLine('ERROR|'+$$id) } }; Read-Val 'WIN-FW-PRIV' 'SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile' 'EnableFirewall'; Read-Val 'WIN-FW-PUB' 'SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\PublicProfile' 'EnableFirewall'; Read-Val 'WIN-UAC' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' 'EnableLUA'; Read-Val 'WIN-AV-POL' 'SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection' 'DisableRealtimeMonitoring'; Read-Val 'WIN-AV-LOC' 'SOFTWARE\\Microsoft\\Windows Defender\\Real-Time Protection' 'DisableRealtimeMonitoring'; Read-Val 'WIN-SMBV1' 'SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters' 'SMB1'; Read-Val 'WIN-RDP-OFF' 'SYSTEM\\CurrentControlSet\\Control\\Terminal Server' 'fDenyTSConnections'; Read-Val 'WIN-RDP-NLA' 'SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' 'UserAuthentication'; Read-Val 'WIN-WDIGEST' 'SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\WDigest' 'UseLogonCredential'; Read-Val 'WIN-AUTORUN' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer' 'NoDriveTypeAutoRun'; Read-Val 'WIN-LLMNR' 'SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient' 'EnableMulticast'; Read-Val 'WIN-PS-LOG' 'SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging' 'EnableScriptBlockLogging'; Read-Val 'WIN-SECBOOT' 'SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State' 'UEFISecureBootEnabled'; try { Add-Type -AssemblyName System.ServiceProcess -ErrorAction Stop; $$s=New-Object System.ServiceProcess.ServiceController 'WinDefend'; try { [Console]::Out.WriteLine('FOUND|WIN-AV-SVC|'+[string][int]$$s.Status) } finally { $$s.Dispose() } } catch [System.InvalidOperationException] { [Console]::Out.WriteLine('MISSING|WIN-AV-SVC') } catch [System.ComponentModel.Win32Exception] { if($$_.Exception.NativeErrorCode -eq 5){ [Console]::Out.WriteLine('DENIED|WIN-AV-SVC') } elseif($$_.Exception.NativeErrorCode -eq 1060){ [Console]::Out.WriteLine('MISSING|WIN-AV-SVC') } else { [Console]::Out.WriteLine('ERROR|WIN-AV-SVC') } } catch { [Console]::Out.WriteLine('ERROR|WIN-AV-SVC') }"
+    match run_ps_dotnet(ps) {
+        CmdOutcome.Ok(txt) => {
+            let pc = parse_posture_ps_output(txt, fault_spec, profile)
+            if pc.snapshot.realtime_av_on == bt_hardening.CheckStatus.Unknown
+                && txt.contains("ERROR|WIN-AV-SVC")
+                && txt.contains("MISSING|WIN-AV-POL")
+                && txt.contains("MISSING|WIN-AV-LOC")
+                && check_collector_fault_spec(fault_spec, "setting:win-av-rt").is_none() {
+                let sc_args = Vec.new<str>()
+                sc_args.push("query")
+                sc_args.push("WinDefend")
+                match run_readonly_cmd_status("sc.exe", move sc_args) {
+                    CmdOutcome.Ok(sc_txt) => match parse_sc_query_running(sc_txt) {
+                        Option.Some(running) => {
+                            let fixed_txt = "${txt}\nFOUND|WIN-AV-SVC|${if running { "4" } else { "1" }}\n"
+                            return parse_posture_ps_output(fixed_txt, fault_spec, profile)
+                        }
+                        Option.None => {}
+                    },
+                    _ => {}
+                }
+            }
+            pc
+        }
+        CmdOutcome.TimedOut => PostureCollection {
+            status: CollectStatus.TimedOut,
+            reason: "Windows security settings check timed out after 10 seconds",
+            snapshot: bt_hardening.unknown_snapshot(),
+        },
+        _ => PostureCollection {
+            status: CollectStatus.Failed,
+            reason: "Could not read Windows security settings",
+            snapshot: bt_hardening.unknown_snapshot(),
+        },
+    }
+}
+
+priv fn collect_windows_posture_status(profile: bt_hardening.HardeningProfile) -> PostureCollection needs { std.sys.Env, std.sys.Process } {
+    collect_windows_posture_status_with(bt_keys.is_windows(), collector_fault_env(), profile)
+}
+
+/// Collects local listening ports via read-only `netstat.exe -ano` using locale-independent parsing.
+priv fn collect_listening_ports_status_with(on_windows: bool, fault_spec: str) -> PortsCollection needs { std.sys.Process } {
+    match check_collector_fault_spec(fault_spec, "ports") {
+        Option.Some((st, reason)) => {
+            return PortsCollection { status: st, reason, ports: Vec.new<bt_exposure.ListeningPort>() }
+        }
+        Option.None => {}
+    }
+    if !on_windows {
+        return PortsCollection {
+            status: CollectStatus.NotSupported,
+            reason: "Windows port check (netstat.exe) is not supported on this OS",
+            ports: Vec.new<bt_exposure.ListeningPort>(),
+        }
+    }
+    let args = Vec.new<str>()
+    args.push("-ano")
+    match run_readonly_cmd_status("netstat.exe", move args) {
+        CmdOutcome.Ok(txt) => {
+            match bt_exposure.parse_netstat_windows_checked(txt) {
+                Result.Ok(ports) => PortsCollection {
+                    status: CollectStatus.Checked,
+                    reason: "",
+                    ports,
+                },
+                Result.Err(msg) => PortsCollection {
+                    status: CollectStatus.Failed,
+                    reason: msg,
+                    ports: Vec.new<bt_exposure.ListeningPort>(),
+                },
+            }
+        }
+        CmdOutcome.TimedOut => PortsCollection {
+            status: CollectStatus.TimedOut,
+            reason: "netstat.exe timed out after 10 seconds",
+            ports: Vec.new<bt_exposure.ListeningPort>(),
+        },
+        _ => PortsCollection {
+            status: CollectStatus.Failed,
+            reason: "Could not read listening ports via netstat.exe",
+            ports: Vec.new<bt_exposure.ListeningPort>(),
+        },
+    }
+}
+
+priv fn collect_listening_ports_status() -> PortsCollection needs { std.sys.Env, std.sys.Process } {
+    collect_listening_ports_status_with(bt_keys.is_windows(), collector_fault_env())
+}
+
+/// Parses fixed ASCII records emitted by the locale-independent autoruns .NET + Schedule.Service script.
+pub fn parse_autoruns_ps_output(text: str) -> AutorunsCollection {
+    let entries = Vec.new<bt_autoruns.AutostartEntry>()
+    let ok_c: u32 = 0u32
+    let fl_c: u32 = 0u32
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() {
+            continue
+        }
+        let cols = split_pipe(t)
+        let tag = cols[0u64]
+        if tag == "KEY_OK" || tag == "KEY_MISSING" || tag == "SCHED_OK" {
+            ok_c = ok_c + 1u32
+        } else if tag == "KEY_DENIED" || tag == "KEY_ERROR" || tag == "SCHED_DENIED" || tag == "SCHED_ERROR" {
+            fl_c = fl_c + 1u32
+        } else if tag == "VAL" && cols.len() >= 5u64 {
+            let kind = if cols[1u64] == "winlogon" {
+                bt_autoruns.PersistenceKind.Winlogon
+            } else if cols[1u64] == "appinit" {
+                bt_autoruns.PersistenceKind.AppInit
+            } else {
+                bt_autoruns.PersistenceKind.RegistryRun
+            }
+            let cmd = cols[4u64].replace("&#124;", "|")
+            entries.push(bt_autoruns.AutostartEntry {
+                kind,
+                location: cols[2u64].clone(),
+                name: cols[3u64].replace("&#124;", "|"),
+                command: cmd,
+                signed_publisher: Option.None,
+            })
+        } else if tag == "TASK" && cols.len() >= 3u64 {
+            let cmd = cols[2u64].replace("&#124;", "|")
+            entries.push(bt_autoruns.AutostartEntry {
+                kind: bt_autoruns.PersistenceKind.ScheduledTask,
+                location: "TaskScheduler",
+                name: cols[1u64].replace("&#124;", "|"),
+                command: cmd,
+                signed_publisher: Option.None,
+            })
+        }
+    }
+    if ok_c == 0u32 {
+        return AutorunsCollection { status: CollectStatus.Failed, reason: "Could not read startup entries", entries }
+    }
+    if fl_c > 0u32 {
+        return AutorunsCollection { status: CollectStatus.Failed, reason: "One or more startup checks could not be read", entries }
+    }
+    AutorunsCollection { status: CollectStatus.Checked, reason: "", entries }
+}
+
+/// Collects Windows Run/RunOnce/Winlogon/AppInit/ScheduledTasks entries without relying on
+/// English `reg.exe` or `schtasks.exe` messages.
+priv fn collect_windows_autoruns_status_with(on_windows: bool, fault_spec: str) -> AutorunsCollection needs { std.sys.Process } {
+    match check_collector_fault_spec(fault_spec, "autoruns") {
+        Option.Some((st, reason)) => {
+            return AutorunsCollection { status: st, reason, entries: Vec.new<bt_autoruns.AutostartEntry>() }
+        }
+        Option.None => {}
+    }
+    if !on_windows {
+        return AutorunsCollection {
+            status: CollectStatus.NotSupported,
+            reason: "Windows startup checks are not supported on this OS",
+            entries: Vec.new<bt_autoruns.AutostartEntry>(),
+        }
+    }
+    let ps = "function Esc($$s){ return ([string]$$s).Replace('|','&#124;').Replace(\"`r\",' ').Replace(\"`n\",' ') }; function Dump-Key($$hive,$$root,$$sub,$$kind,$$onlyNames){ $$loc=$$root+'\\'+$$sub; try { $$k=$$hive.OpenSubKey($$sub,$$false); if($$null -eq $$k){ [Console]::Out.WriteLine('KEY_MISSING|'+$$loc); return }; try { [Console]::Out.WriteLine('KEY_OK|'+$$loc); foreach($$n in $$k.GetValueNames()){ if($$onlyNames -and ($$onlyNames -notcontains $$n)){ continue }; $$v=$$k.GetValue($$n,$$null); if($$null -eq $$v){ continue }; $$sv=[string]$$v; if([string]::IsNullOrWhiteSpace($$sv)){ continue }; [Console]::Out.WriteLine('VAL|'+$$kind+'|'+$$loc+'|'+(Esc $$n)+'|'+(Esc $$sv)) } } finally { $$k.Dispose() } } catch [System.Security.SecurityException] { [Console]::Out.WriteLine('KEY_DENIED|'+$$loc) } catch [System.UnauthorizedAccessException] { [Console]::Out.WriteLine('KEY_DENIED|'+$$loc) } catch { [Console]::Out.WriteLine('KEY_ERROR|'+$$loc) } }; Dump-Key ([Microsoft.Win32.Registry]::CurrentUser) 'HKCU' 'Software\\Microsoft\\Windows\\CurrentVersion\\Run' 'run' $$null; Dump-Key ([Microsoft.Win32.Registry]::LocalMachine) 'HKLM' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run' 'run' $$null; Dump-Key ([Microsoft.Win32.Registry]::CurrentUser) 'HKCU' 'Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce' 'run' $$null; Dump-Key ([Microsoft.Win32.Registry]::LocalMachine) 'HKLM' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\RunOnce' 'run' $$null; Dump-Key ([Microsoft.Win32.Registry]::LocalMachine) 'HKLM' 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon' 'winlogon' @('Shell','Userinit'); Dump-Key ([Microsoft.Win32.Registry]::LocalMachine) 'HKLM' 'SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Windows' 'appinit' @('AppInit_DLLs'); try { $$sc=New-Object -ComObject Schedule.Service; $$sc.Connect(); function Walk-Folder($$f){ foreach($$t in $$f.GetTasks(0)){ if($$t.State -eq 1){ continue }; $$p=[string]$$t.Path; if($$p.ToLowerInvariant().StartsWith('\\microsoft\\windows\\')){ continue }; foreach($$a in $$t.Definition.Actions){ if($$a.Type -eq 0){ $$cmd=([string]$$a.Path+' '+[string]$$a.Arguments).Trim(); if($$cmd){ [Console]::Out.WriteLine('TASK|'+(Esc $$p)+'|'+(Esc $$cmd)) } } } }; foreach($$sf in $$f.GetFolders(0)){ Walk-Folder $$sf } }; Walk-Folder ($$sc.GetFolder('\\')); [Console]::Out.WriteLine('SCHED_OK') } catch [System.UnauthorizedAccessException] { [Console]::Out.WriteLine('SCHED_DENIED') } catch { [Console]::Out.WriteLine('SCHED_ERROR') }"
+    match run_ps_dotnet(ps) {
+        CmdOutcome.Ok(txt) => parse_autoruns_ps_output(txt),
+        CmdOutcome.TimedOut => AutorunsCollection {
+            status: CollectStatus.TimedOut,
+            reason: "Startup entry checks timed out after 10 seconds",
+            entries: Vec.new<bt_autoruns.AutostartEntry>(),
+        },
+        _ => AutorunsCollection {
+            status: CollectStatus.Failed,
+            reason: "Could not read startup entries",
+            entries: Vec.new<bt_autoruns.AutostartEntry>(),
+        },
+    }
+}
+
+priv fn collect_windows_autoruns_status() -> AutorunsCollection needs { std.sys.Env, std.sys.Process } {
+    collect_windows_autoruns_status_with(bt_keys.is_windows(), collector_fault_env())
+}
+
+/// Parses fixed ASCII records emitted by the locale-independent installed-apps .NET Registry script.
+pub fn parse_apps_ps_output(text: str) -> AppsCollection {
+    let out = Vec.new<bt_vuln.InstalledItem>()
+    let ok_c: u32 = 0u32
+    let fl_c: u32 = 0u32
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() {
+            continue
+        }
+        let cols = split_pipe(t)
+        let tag = cols[0u64]
+        if tag == "ROOT_OK" || tag == "ROOT_MISSING" {
+            ok_c = ok_c + 1u32
+        } else if tag == "ROOT_DENIED" || tag == "ROOT_ERROR" {
+            fl_c = fl_c + 1u32
+        } else if tag == "APP" && cols.len() >= 3u64 {
+            out.push(bt_vuln.InstalledItem {
+                name: cols[1u64].replace("&#124;", "|"),
+                version: cols[2u64].replace("&#124;", "|"),
+                ecosystem: bt_vuln.Ecosystem.WindowsApp,
+                source: "windows_registry",
+            })
+        }
+    }
+    if ok_c == 0u32 {
+        return AppsCollection { status: CollectStatus.Failed, reason: "Could not read installed apps from registry", items: out }
+    }
+    if fl_c > 0u32 {
+        return AppsCollection { status: CollectStatus.Failed, reason: "One or more app registry roots could not be read", items: out }
+    }
+    AppsCollection { status: CollectStatus.Checked, reason: "", items: out }
+}
+
+/// Collects installed Windows desktop applications from HKLM/WOW6432Node/HKCU Uninstall keys
+/// via pure `.NET Registry` (locale-independent; distinguishes missing vs access denied).
+priv fn collect_windows_installed_apps_status_with(on_windows: bool, fault_spec: str) -> AppsCollection needs { std.sys.Process } {
+    match check_collector_fault_spec(fault_spec, "apps") {
+        Option.Some((st, reason)) => {
+            return AppsCollection { status: st, reason, items: Vec.new<bt_vuln.InstalledItem>() }
+        }
+        Option.None => {}
+    }
+    if !on_windows {
+        return AppsCollection {
+            status: CollectStatus.NotSupported,
+            reason: "Windows installed-app checks are not supported on this OS",
+            items: Vec.new<bt_vuln.InstalledItem>(),
+        }
+    }
+    let ps = "function Esc($$s){ return ([string]$$s).Replace('|','&#124;').Replace(\"`r\",' ').Replace(\"`n\",' ') }; function Dump-Apps($$hive,$$label,$$sub){ try { $$root=$$hive.OpenSubKey($$sub,$$false); if($$null -eq $$root){ [Console]::Out.WriteLine('ROOT_MISSING|'+$$label); return }; try { [Console]::Out.WriteLine('ROOT_OK|'+$$label); foreach($$sn in $$root.GetSubKeyNames()){ try { $$sk=$$root.OpenSubKey($$sn,$$false); if($$null -eq $$sk){ continue }; try { $$n=$$sk.GetValue('DisplayName',$$null); $$v=$$sk.GetValue('DisplayVersion',$$null); if($$n -and $$v){ $$ns=([string]$$n).Trim(); $$vs=([string]$$v).Trim(); if($$ns -and $$vs){ [Console]::Out.WriteLine('APP|'+(Esc $$ns)+'|'+(Esc $$vs)) } } } finally { $$sk.Dispose() } } catch {} } } finally { $$root.Dispose() } } catch [System.Security.SecurityException] { [Console]::Out.WriteLine('ROOT_DENIED|'+$$label) } catch [System.UnauthorizedAccessException] { [Console]::Out.WriteLine('ROOT_DENIED|'+$$label) } catch { [Console]::Out.WriteLine('ROOT_ERROR|'+$$label) } }; Dump-Apps ([Microsoft.Win32.Registry]::LocalMachine) 'HKLM' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall'; Dump-Apps ([Microsoft.Win32.Registry]::LocalMachine) 'HKLM32' 'SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall'; Dump-Apps ([Microsoft.Win32.Registry]::CurrentUser) 'HKCU' 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall'"
+    match run_ps_dotnet(ps) {
+        CmdOutcome.Ok(txt) => parse_apps_ps_output(txt),
+        CmdOutcome.TimedOut => AppsCollection {
+            status: CollectStatus.TimedOut,
+            reason: "Installed-app registry query timed out after 10 seconds",
+            items: Vec.new<bt_vuln.InstalledItem>(),
+        },
+        _ => AppsCollection {
+            status: CollectStatus.Failed,
+            reason: "Could not read installed apps from registry",
+            items: Vec.new<bt_vuln.InstalledItem>(),
+        },
+    }
+}
+
+priv fn collect_windows_installed_apps_status() -> AppsCollection needs { std.sys.Env, std.sys.Process } {
+    collect_windows_installed_apps_status_with(bt_keys.is_windows(), collector_fault_env())
+}
+
+/// Recursively collects dependency lockfiles (`requirements.txt`, `go.mod`, `Cargo.lock`, `package-lock.json`).
+pub fn collect_lockfile_items(dir: str, depth: u32, mut out: Vec<bt_vuln.InstalledItem>) needs { std.sys.Fs } {
+    if depth > MAX_LOCKFILE_WALK_DEPTH {
+        return
+    }
+    let st_opt: Option<std.sys.Stat> = try {
+        Option.Some(std.sys.Fs.lstat(dir)?)
+    } catch {
+        std.sys.IoError { .. } => { Option.None }
+    }
+    let Option.Some(st) = st_opt else { return }
+    match st.kind {
+        std.sys.FileKind.File => {
+            let lower = std.text.ascii_lower_str(dir)
+            let is_req = lower.ends_with("requirements.txt")
+            let is_go = lower.ends_with("go.mod")
+            let is_cargo = lower.ends_with("cargo.lock")
+            let is_npm = lower.ends_with("package-lock.json")
+            if !is_req && !is_go && !is_cargo && !is_npm {
+                return
+            }
+            let data_opt: Option<std.bytes.Bytes> = try {
+                Option.Some(std.sys.Fs.read_regular_bounded_nofollow(dir, MAX_LOCKFILE_BYTES)?)
+            } catch {
+                std.sys.IoError { .. } => { Option.None }
+            }
+            let Option.Some(bytes) = data_opt else { return }
+            let text = std.text.from_utf8_lossy(bytes.view_of())
+            let parsed = if is_req {
+                bt_vuln.parse_requirements_txt(text)
+            } else if is_go {
+                bt_vuln.parse_go_mod(text)
+            } else if is_cargo {
+                bt_vuln.parse_cargo_lock(text)
+            } else {
+                bt_vuln.parse_package_lock_json(text)
+            }
+            for item in move parsed {
+                out.push(move item)
+            }
+        }
+        std.sys.FileKind.Dir => {
+            let entries_opt: Option<Vec<std.sys.DirEntry>> = try {
+                Option.Some(std.sys.Fs.list(dir)?)
+            } catch {
+                std.sys.IoError { .. } => { Option.None }
+            }
+            let Option.Some(entries) = entries_opt else { return }
+            for e in entries {
+                if e.name == "node_modules" || e.name == ".git" || e.name == "target" {
+                    continue
+                }
+                let child = std.path.join(dir, e.name)
+                match e.kind {
+                    std.sys.FileKind.File | std.sys.FileKind.Dir => {
+                        collect_lockfile_items(child, depth + 1u32, mut out)
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Evaluates already-collected checkup snapshots and formats `(exit_code, output_text)` without fake scores (N1).
+pub fn evaluate_health_collections(
+    pc: PostureCollection,
+    portc: PortsCollection,
+    autoc: AutorunsCollection,
+    appsc: AppsCollection,
+    profile: bt_hardening.HardeningProfile,
+    feed_opt: Option<bt_intel.VerifiedBundle>,
+    as_json: bool,
+) -> (u8, str) needs { std.sys.Random } {
+    let hard = bt_hardening.evaluate_posture(pc.snapshot, profile)
+    let settings_ok = pc.status == CollectStatus.Checked && hard.complete
+    let eff_set_st = if settings_ok {
+        CollectStatus.Checked
+    } else if pc.status != CollectStatus.Checked {
+        pc.status
+    } else {
+        CollectStatus.Failed
+    }
+    let eff_set_reason = if settings_ok {
+        ""
+    } else if !pc.reason.is_empty() {
+        pc.reason
+    } else {
+        "One or more scored settings could not be read"
+    }
+
+    let port_findings = bt_exposure.audit_listening_ports(portc.ports.view_of())
+    let auto_findings = bt_autoruns.audit_autostarts(autoc.entries.view_of())
+    let key = random_or_fallback_key()
+    let vdb = bt_vuln.default_db(key)
+    match feed_opt {
+        Option.Some(vb) => {
+            let dummy_sig = bt_sigs.new_db(key)
+            let dummy_web = bt_web.new_db(key)
+            let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut dummy_web, mut vdb)
+        }
+        Option.None => {}
+    }
+    let vuln_findings = bt_vuln.audit_items(appsc.items.view_of(), vdb)
+
+    let areas_checked: u32 = 0u32
+    if settings_ok { areas_checked = areas_checked + 1u32 }
+    if portc.status == CollectStatus.Checked { areas_checked = areas_checked + 1u32 }
+    if autoc.status == CollectStatus.Checked { areas_checked = areas_checked + 1u32 }
+    if appsc.status == CollectStatus.Checked { areas_checked = areas_checked + 1u32 }
+    let complete = areas_checked == 4u32
+
+    let any_settings_read = hard.passed > 0u32 || hard.failed > 0u32 || hard.not_applicable > 0u32
+    let any_ports_read = !portc.ports.is_empty() || !port_findings.is_empty()
+    let any_auto_read = !autoc.entries.is_empty() || !auto_findings.is_empty()
+    let any_apps_read = !appsc.items.is_empty() || !vuln_findings.is_empty()
+
+    let partial_settings = !settings_ok && any_settings_read
+    let partial_ports = portc.status != CollectStatus.Checked && any_ports_read
+    let partial_auto = autoc.status != CollectStatus.Checked && any_auto_read
+    let partial_apps = appsc.status != CollectStatus.Checked && any_apps_read
+
+    let has_findings = !port_findings.is_empty() || !auto_findings.is_empty() || !vuln_findings.is_empty() || hard.failed > 0u32
+    let exit_code: u8 = if has_findings {
+        1u8
+    } else if !complete {
+        3u8
+    } else {
+        0u8
+    }
+
+    if as_json {
+        let score_json = if complete {
+            "${compute_health_score(hard.score, port_findings.len(), auto_findings.len(), vuln_findings.len())}"
+        } else {
+            "null"
+        }
+        let hs_json = if settings_ok { "${hard.score}" } else { "null" }
+        let hg_json = if settings_ok { "\"${hard.grade}\"" } else { "null" }
+        let hf_json = if settings_ok { "${hard.failed}" } else { "null" }
+        let hf_sf = if partial_settings { "${hard.failed}" } else { "null" }
+        let p_cnt = if portc.status == CollectStatus.Checked { "${portc.ports.len()}" } else { "null" }
+        let pr_cnt = if portc.status == CollectStatus.Checked { "${port_findings.len()}" } else { "null" }
+        let pr_sf = if partial_ports { "${port_findings.len()}" } else { "null" }
+        let a_cnt = if autoc.status == CollectStatus.Checked { "${autoc.entries.len()}" } else { "null" }
+        let ar_cnt = if autoc.status == CollectStatus.Checked { "${auto_findings.len()}" } else { "null" }
+        let ar_sf = if partial_auto { "${auto_findings.len()}" } else { "null" }
+        let v_cnt = if appsc.status == CollectStatus.Checked { "${appsc.items.len()}" } else { "null" }
+        let vr_cnt = if appsc.status == CollectStatus.Checked { "${vuln_findings.len()}" } else { "null" }
+        let vr_sf = if partial_apps { "${vuln_findings.len()}" } else { "null" }
+
+        let sf_json = std.bytes.Bytes.with_capacity(128u64)
+        let sf_n = 0u64
+        for c in hard.checks {
+            if c.scored && c.status == bt_hardening.CheckStatus.Fail {
+                if sf_n > 0u64 { sf_json.push_str(",") }
+                sf_json.push_str("{\"id\":\"${json_escape(c.id)}\",\"ref\":\"${json_escape(c.benchmark_ref)}\",\"title\":\"${json_escape(c.title)}\",\"severity\":\"${bt_core.severity_name(c.severity)}\"}")
+                sf_n = sf_n + 1u64
+            }
+        }
+        let pf_json = std.bytes.Bytes.with_capacity(128u64)
+        for i in 0u64..port_findings.len() {
+            if i > 0u64 { pf_json.push_str(",") }
+            let f = port_findings[i]
+            pf_json.push_str("{\"port\":${f.port},\"proto\":\"${json_escape(f.proto)}\",\"bind\":\"${json_escape(f.bind_addr)}\",\"service\":\"${json_escape(f.service_name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\"}")
+        }
+        let af_json = std.bytes.Bytes.with_capacity(128u64)
+        for i in 0u64..auto_findings.len() {
+            if i > 0u64 { af_json.push_str(",") }
+            let f = auto_findings[i]
+            af_json.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"name\":\"${json_escape(f.name)}\",\"location\":\"${json_escape(f.location)}\",\"command\":\"${json_escape(f.command)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\"}")
+        }
+        let vf_json = std.bytes.Bytes.with_capacity(128u64)
+        for i in 0u64..vuln_findings.len() {
+            if i > 0u64 { vf_json.push_str(",") }
+            let f = vuln_findings[i]
+            vf_json.push_str("{\"cve\":\"${json_escape(f.cve_id)}\",\"item\":\"${json_escape(f.item_name)}\",\"installed\":\"${json_escape(f.installed_version)}\",\"fixed\":\"${json_escape(f.fixed_version)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\"}")
+        }
+
+        let text = "{\"health_score\":${score_json},\"complete\":${if complete { "true" } else { "false" }},\"areas_checked\":${areas_checked},\"areas_total\":4,\"profile\":\"${bt_hardening.profile_name(profile)}\",\"hardening_score\":${hs_json},\"hardening_grade\":${hg_json},\"hardening_failed\":${hf_json},\"hardening_failed_so_far\":${hf_sf},\"hardening_not_applicable\":${hard.not_applicable},\"listening_ports\":${p_cnt},\"port_risks\":${pr_cnt},\"port_risks_so_far\":${pr_sf},\"autorun_entries\":${a_cnt},\"autorun_risks\":${ar_cnt},\"autorun_risks_so_far\":${ar_sf},\"installed_apps\":${v_cnt},\"vulnerabilities\":${vr_cnt},\"vulnerabilities_so_far\":${vr_sf},\"areas\":{\"settings\":{\"status\":\"${collect_status_name(eff_set_st)}\",\"reason\":\"${json_escape(eff_set_reason)}\",\"partial_data\":${if partial_settings { "true" } else { "false" }},\"findings_so_far\":${hf_sf},\"findings\":[${sf_json.to_str() ?? ""}]},\"ports\":{\"status\":\"${collect_status_name(portc.status)}\",\"reason\":\"${json_escape(portc.reason)}\",\"partial_data\":${if partial_ports { "true" } else { "false" }},\"findings_so_far\":${pr_sf},\"findings\":[${pf_json.to_str() ?? ""}]},\"autoruns\":{\"status\":\"${collect_status_name(autoc.status)}\",\"reason\":\"${json_escape(autoc.reason)}\",\"partial_data\":${if partial_auto { "true" } else { "false" }},\"findings_so_far\":${ar_sf},\"findings\":[${af_json.to_str() ?? ""}]},\"apps\":{\"status\":\"${collect_status_name(appsc.status)}\",\"reason\":\"${json_escape(appsc.reason)}\",\"partial_data\":${if partial_apps { "true" } else { "false" }},\"findings_so_far\":${vr_sf},\"findings\":[${vf_json.to_str() ?? ""}]}}}\n"
+        return (exit_code, text)
+    }
+
+    let out = std.bytes.Bytes.with_capacity(768u64)
+    if complete {
+        let score = compute_health_score(hard.score, port_findings.len(), auto_findings.len(), vuln_findings.len())
+        out.push_str("=== BloodTest Home PC Health Score: ${score}/100 (profile=${bt_hardening.profile_name(profile)}) ===\n")
+    } else {
+        out.push_str("=== BloodTest Checkup incomplete: ${areas_checked} of 4 areas checked (profile=${bt_hardening.profile_name(profile)}) ===\n")
+    }
+    if settings_ok {
+        out.push_str("  Hardening:      ${hard.score}/100 (Grade ${hard.grade}, ${hard.failed} failed, ${hard.not_applicable} n/a, ${hard.unknown} skipped)\n")
+    } else if partial_settings {
+        out.push_str("  Hardening:      Not fully checked (${collect_status_name(eff_set_st)}: ${eff_set_reason}) — ${hard.failed} failed found so far\n")
+        for c in hard.checks {
+            if c.scored && c.status == bt_hardening.CheckStatus.Fail {
+                out.push_str("    - [${bt_core.severity_name(c.severity)}] ${c.title} (${c.benchmark_ref})\n")
+            }
+        }
+    } else {
+        out.push_str("  Hardening:      Not checked (${collect_status_name(eff_set_st)}: ${eff_set_reason})\n")
+    }
+    if portc.status == CollectStatus.Checked {
+        out.push_str("  Open Ports:     ${portc.ports.len()} listening, ${port_findings.len()} LAN-exposed risks\n")
+    } else if partial_ports {
+        out.push_str("  Open Ports:     Not fully checked (${collect_status_name(portc.status)}: ${portc.reason}) — ${port_findings.len()} risk(s) found so far\n")
+        for f in port_findings {
+            out.push_str("    - [${bt_core.severity_name(f.severity)}] ${f.proto}:${f.port} (${f.service_name} on ${f.bind_addr})\n")
+        }
+    } else {
+        out.push_str("  Open Ports:     Not checked (${collect_status_name(portc.status)}: ${portc.reason})\n")
+    }
+    if autoc.status == CollectStatus.Checked {
+        out.push_str("  Autoruns:       ${autoc.entries.len()} startup entries, ${auto_findings.len()} suspicious\n")
+    } else if partial_auto {
+        out.push_str("  Autoruns:       Not fully checked (${collect_status_name(autoc.status)}: ${autoc.reason}) — ${auto_findings.len()} suspicious found so far\n")
+        for f in auto_findings {
+            out.push_str("    - [${bt_core.severity_name(f.severity)}] ${f.rule_id} ${f.name} -> ${f.command}\n")
+        }
+    } else {
+        out.push_str("  Autoruns:       Not checked (${collect_status_name(autoc.status)}: ${autoc.reason})\n")
+    }
+    if appsc.status == CollectStatus.Checked {
+        out.push_str("  Installed Apps: ${appsc.items.len()} checked, ${vuln_findings.len()} known CVEs flagged\n")
+    } else if partial_apps {
+        out.push_str("  Installed Apps: Not fully checked (${collect_status_name(appsc.status)}: ${appsc.reason}) — ${vuln_findings.len()} known CVE(s) found so far\n")
+        for f in vuln_findings {
+            out.push_str("    - [${bt_core.severity_name(f.severity)}] ${f.cve_id} ${f.item_name} ${f.installed_version} (fix >= ${f.fixed_version})\n")
+        }
+    } else {
+        out.push_str("  Installed Apps: Not checked (${collect_status_name(appsc.status)}: ${appsc.reason})\n")
+    }
+    (exit_code, out.to_str() ?? "")
+}
+
+priv fn run_health_checkup_with(on_windows: bool, fault_spec: str, profile: bt_hardening.HardeningProfile, feed_opt: Option<bt_intel.VerifiedBundle>, as_json: bool) -> (u8, str) needs { std.sys.Process, std.sys.Random } {
+    let pc = collect_windows_posture_status_with(on_windows, fault_spec, profile)
+    let portc = collect_listening_ports_status_with(on_windows, fault_spec)
+    let autoc = collect_windows_autoruns_status_with(on_windows, fault_spec)
+    let appsc = collect_windows_installed_apps_status_with(on_windows, fault_spec)
+    evaluate_health_collections(pc, portc, autoc, appsc, profile, feed_opt, as_json)
+}
+
+priv fn run_health_checkup(profile: bt_hardening.HardeningProfile, feed_opt: Option<bt_intel.VerifiedBundle>, as_json: bool) -> (u8, str) needs { std.sys.Env, std.sys.Process, std.sys.Random } {
+    run_health_checkup_with(bt_keys.is_windows(), collector_fault_env(), profile, feed_opt, as_json)
+}
+
+priv fn build_health_json_with(on_windows: bool, fault_spec: str, profile: bt_hardening.HardeningProfile, feed_opt: Option<bt_intel.VerifiedBundle>) -> str needs { std.sys.Process, std.sys.Random } {
+    let (_code, text) = run_health_checkup_with(on_windows, fault_spec, profile, feed_opt, true)
+    text
+}
+
+priv fn build_adw_json_with(on_windows: bool, fault_spec: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let st = CollectStatus.Checked
+    let reason = ""
+    let findings = Vec.new<bt_adw.AdwFinding>()
+    if !on_windows {
+        st = CollectStatus.NotSupported
+        reason = "Windows adware checks are not supported on this OS"
+    } else {
+        let hosts_opt: Option<str> = try {
+            Option.Some(std.sys.Fs.read_text("C:\\Windows\\System32\\drivers\\etc\\hosts")?)
+        } catch {
+            std.sys.IoError { .. } => Option.None
+            std.Malformed { .. } => Option.None
+        }
+        match hosts_opt {
+            Option.Some(hosts_txt) => {
+                for f in move bt_adw.audit_hosts_file(hosts_txt) { findings.push(move f) }
+            }
+            Option.None => {}
+        }
+        let proxy_ps = "try { $$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',$$false); if($$null -eq $$k){ [Console]::Out.WriteLine('MISSING'); return }; try { $$en=$$k.GetValue('ProxyEnable',0); $$sv=$$k.GetValue('ProxyServer',''); [Console]::Out.WriteLine('FOUND|'+[string]$$en+'|'+[string]$$sv) } finally { $$k.Dispose() } } catch [System.Security.SecurityException] { [Console]::Out.WriteLine('DENIED') } catch [System.UnauthorizedAccessException] { [Console]::Out.WriteLine('DENIED') } catch { [Console]::Out.WriteLine('ERROR') }"
+        match run_ps_dotnet(proxy_ps) {
+            CmdOutcome.Ok(ptxt) => {
+                let first = ptxt.trim()
+                if first.starts_with("FOUND|") {
+                    let cols = split_pipe(first)
+                    if cols.len() >= 3u64 && cols[1u64] == "1" {
+                        for pf in move bt_adw.audit_proxy_config(true, cols[2u64]) {
+                            findings.push(move pf)
+                        }
+                    }
+                } else if first.starts_with("DENIED") || first.starts_with("ERROR") {
+                    st = CollectStatus.Failed
+                    reason = "Could not read proxy settings from registry"
+                }
+            }
+            CmdOutcome.TimedOut => {
+                st = CollectStatus.TimedOut
+                reason = "Proxy settings check timed out"
+            }
+            _ => {
+                st = CollectStatus.Failed
+                reason = "Could not read proxy settings from registry"
+            }
+        }
+        let appsc = collect_windows_installed_apps_status_with(on_windows, fault_spec)
+        if appsc.status != CollectStatus.Checked {
+            st = appsc.status
+            reason = appsc.reason
+        } else {
+            let app_names = Vec.with_capacity<str>(appsc.items.len())
+            for a in appsc.items { app_names.push(a.name.clone()) }
+            for pup in move bt_adw.audit_pup_names(app_names.view_of()) {
+                findings.push(move pup)
+            }
+        }
+    }
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"collector_status\":\"${collect_status_name(st)}\",\"collector_reason\":\"${json_escape(reason)}\",\"findings\":[")
+    for i in 0u64..findings.len() {
+        if i > 0u64 { out.push_str(",") }
+        let f = findings[i]
+        out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"category\":\"${bt_core.category_name(f.category)}\",\"location\":\"${json_escape(f.location)}\",\"name\":\"${json_escape(f.name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\",\"fix\":\"${json_escape(f.fix_hint)}\"}")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? "{}"
+}
+
+priv fn build_adw_json() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    build_adw_json_with(bt_keys.is_windows(), collector_fault_env())
+}
+
+priv fn build_rootkit_json_with(on_windows: bool) -> str needs { std.sys.Process } {
+    if !on_windows {
+        return "{\"collector_status\":\"not_supported\",\"collector_reason\":\"Windows kernel driver audit is not supported on this OS\",\"drivers_checked\":0,\"findings\":[],\"drivers\":[]}\n"
+    }
+    let args_r = Vec.new<str>()
+    args_r.push("query")
+    args_r.push("HKLM\\SYSTEM\\CurrentControlSet\\Services")
+    args_r.push("/s")
+    args_r.push("/v")
+    args_r.push("ImagePath")
+    let (st, reason, raw_txt) = match run_readonly_cmd_status("reg.exe", move args_r) {
+        CmdOutcome.Ok(txt) => (CollectStatus.Checked, "", txt),
+        CmdOutcome.TimedOut => (CollectStatus.TimedOut, "Driver registry query timed out", ""),
+        _ => (CollectStatus.Failed, "Could not query Windows Services registry key", ""),
+    }
+    let driver_paths = Vec.new<str>()
+    for line in raw_txt.lines() {
+        let l = line.trim()
+        if l.contains(".sys") {
+            let pos_opt: Option<u64> = try {
+                Option.Some(l.find("REG_EXPAND_SZ")?)
+            } catch {
+                std.NotFound => try {
+                    Option.Some(l.find("REG_SZ")?)
+                } catch {
+                    std.NotFound => Option.None
+                }
+            }
+            match pos_opt {
+                Option.Some(idx) => driver_paths.push(l[idx..l.len()].trim().clone()),
+                Option.None => {}
+            }
+        }
+    }
+    let findings = bt_rootkit.audit_driver_paths(driver_paths.view_of())
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"collector_status\":\"${collect_status_name(st)}\",\"collector_reason\":\"${json_escape(reason)}\",\"drivers_checked\":${driver_paths.len()},\"findings\":[")
+    for i in 0u64..findings.len() {
+        if i > 0u64 { out.push_str(",") }
+        let f = findings[i]
+        out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"target\":\"${json_escape(f.target)}\",\"reason\":\"${json_escape(f.reason)}\"}")
+    }
+    out.push_str("],\"drivers\":[")
+    for i in 0u64..driver_paths.len() {
+        if i > 0u64 { out.push_str(",") }
+        out.push_str("\"")
+        out.push_str(json_escape(driver_paths[i]))
+        out.push_str("\"")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? "{}"
+}
+
+priv fn build_rootkit_json() -> str needs { std.sys.Env, std.sys.Process } {
+    build_rootkit_json_with(bt_keys.is_windows())
+}

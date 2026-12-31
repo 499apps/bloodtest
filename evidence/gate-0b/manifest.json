@@ -1,0 +1,118 @@
+{
+  "gate": "0b",
+  "branch": "phase0/truth-and-safety",
+  "base_commit": "56578c4dc6094a2c654628be63e217d700f50673",
+  "verified_code_commit": "2919d8591d049ef0f79dcc3ecc8f43a3d302635f",
+  "fix1a_commit": "00369428e6d19cf2344b82ae194b56b46c284307",
+  "fix1a_red_ci_run": "https://github.com/499apps/bloodtest/actions/runs/52897094513",
+  "timestamp_utc": "2026-12-31T05:33:00Z",
+  "not_ok_counts": {
+    "ubuntu": 0,
+    "macos": 0,
+    "windows": 0
+  },
+  "not_ok_audit_file": "evidence/gate-0b/r2-ci-not-ok-audit.txt",
+  "items": {
+    "N1": {
+      "title": "Never give a score for checks that did not run",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "N2": {
+      "title": "Two scans must never create two vault keys",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "N3": {
+      "title": "Make quarantine and restore safe",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/n3-overwrite-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "N4": {
+      "title": "Finish the scan, and report what was skipped",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/n4-skip-and-missing-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "N5": {
+      "title": "Protect Microsoft and Windows files in every program",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt",
+      "windows_unit_test": "evidence/gate-0b/blood-check-lint-test.txt"
+    },
+    "Fix1": {
+      "title": "Partial settings failure blocks score/grade; D10 confirmed-missing table",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/fix1-partial-settings-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "Fix2": {
+      "title": "Unreadable vault never looks empty across list, restore --all, and dashboard",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/fix2-unreadable-vault-repro.txt",
+      "after_proof": "evidence/gate-0b/fix2-unreadable-vault-after.txt"
+    },
+    "Fix3": {
+      "title": "Locale-independent Windows collectors (.NET Registry, ServiceController, Schedule.Service, netstat remote addr)",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/fix3-locale-repro.txt",
+      "after_proof": "evidence/gate-0b/blood-check-lint-test.txt"
+    },
+    "Fix4": {
+      "title": "Shared single-check formatters say Not checked with null counts/score",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/fix4-single-checks-repro.txt",
+      "after_proof": "evidence/gate-0b/fix4-single-checks-after.txt"
+    },
+    "R2_Fix1a": {
+      "title": "Windows CI fails on any non-zero load/check/lint/test/build/Node suite exit code",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/r2-fix1a-red-ci.txt",
+      "after_proof": "evidence/gate-0b/r2-ci-not-ok-audit.txt"
+    },
+    "R2_Fix1b": {
+      "title": "Safe per-scan Windows 8.3 dir cache + canonical protected root resolution with fail-closed lstat",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/r2-fix1b-timing-before.txt",
+      "after_proof": "evidence/gate-0b/r2-fix1b-timing-after.txt"
+    },
+    "R2_Fix2": {
+      "title": "Home profile counts only scored checks; Strict-only checks marked Optional, not scored",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/r2-fix2-home-defaults-before.txt",
+      "after_proof": "evidence/gate-0b/r2-fix2-after.txt"
+    },
+    "R2_Fix3": {
+      "title": "Incomplete areas keep findings visible as Not fully checked with null total counts and separate *_so_far fields",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/r2-fix3-partial-hidden-before.txt",
+      "after_proof": "evidence/gate-0b/r2-fix3-after.txt"
+    },
+    "R2_Fix4": {
+      "title": "Unreadable/damaged vault records exit 3 reported once (could not read), restore valid records, failed/unreadable vault exit 2",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/r2-fix4-unreadable-record-before.txt",
+      "after_proof": "evidence/gate-0b/r2-fix4-after.txt"
+    },
+    "R2_Fix5": {
+      "title": "Shipped binary rejects all fake-result BLOODTEST_COLLECTOR_FAULT values; moved into separate never-packaged test harness; D8 and N5 static guard checks updated",
+      "status": "passed_3os_ci",
+      "before_proof": "evidence/gate-0b/before/r2-fix5-no-fake-results-before.txt",
+      "after_proof": "evidence/gate-0b/r2-fix5-no-fake-results-after.txt"
+    }
+  },
+  "suites": {
+    "blood_unit_tests": "95/95 passed (0 errors, 0 warnings, 1 pre-existing advice)",
+    "gate0b_reliability": "13/13 passed (3-OS CI verified, 0 not ok)",
+    "safety_r1": "4/4 passed (3-OS CI verified, 0 not ok)",
+    "security_r2": "1/1 passed (3-OS CI verified, 0 not ok)",
+    "cve_feed": "2/2 passed (3-OS CI verified, 0 not ok)",
+    "backend": "4/4 passed (3-OS CI verified, 0 not ok)",
+    "ui_ux": "2/2 passed (3-OS CI verified, 0 not ok)"
+  },
+  "ci_run": "https://github.com/499apps/bloodtest/actions/runs/52908467634"
+}

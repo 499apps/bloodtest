@@ -3,7 +3,7 @@ Package {
     name: "bt_cli"
     src: "."
     entry: "bt_cli.main"
-    caps: [.Fs, .Stdio, .Env, .Random, .Process, .Net]
+    caps: [.Fs, .Stdio, .Env, .Random, .Process, .Net, .Clock, .Scheduler]
     deps: [
         Dep { name: "bt_core" }
         Dep { name: "bt_platform" }
@@ -23,6 +23,7 @@ Package {
         Dep { name: "bt_scam" }
         Dep { name: "bt_vpn" }
         Dep { name: "bt_intel" }
+        Dep { name: "bt_keys", caps: [.Fs, .Env, .Random, .Process, .Clock] }
         Dep { name: "bt_quarantine" }
         Dep { name: "bt_webui" }
     ]

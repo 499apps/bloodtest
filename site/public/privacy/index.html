@@ -65,7 +65,7 @@
     <p class="crumb"><a href="/">bloodtest.499apps.com</a> / Privacy</p>
     <h1>BloodTest Privacy Policy</h1>
     <p class="date">Effective: December 30, 2026</p>
-    <p class="lead">BloodTest is a free and open-source (MIT) malware and security tool by 499apps. It runs entirely on your device with zero telemetry, zero accounts, and no cloud uploads.</p>
+    <p class="lead">BloodTest is a free and open-source (MIT) PC security checkup tool by 499apps. It works beside Microsoft Defender, has zero telemetry, zero accounts, and uploads nothing about your PC.</p>
 
     <section>
       <h2>01 · What we collect</h2>
@@ -74,7 +74,7 @@
 
     <section>
       <h2>02 · Localhost dashboard</h2>
-      <p>When you run <code>bloodtest ui</code>, the dashboard binds exclusively to the local loopback address (<code>127.0.0.1</code>) and sends a strict zero-CDN Content Security Policy (<code>default-src 'self' 'unsafe-inline'</code>). No external scripts, fonts, or images are ever loaded.</p>
+      <p>When you run <code>bloodtest ui</code>, the dashboard binds exclusively to the local loopback address (<code>127.0.0.1</code>), validates the <code>Host</code> and <code>Origin</code> headers, requires a random per-launch session cookie (<code>HttpOnly; SameSite=Strict</code>), and sends a strict zero-CDN Content Security Policy (<code>default-src 'self' 'unsafe-inline'</code>). No external scripts, fonts, or images are ever loaded.</p>
     </section>
 
     <section>
@@ -82,7 +82,7 @@
       <ul>
         <li><strong>Quarantine vault:</strong> Files you quarantine are encrypted locally with ChaCha20-Poly1305 AEAD inside your vault directory (defaulting to <code>%LOCALAPPDATA%\BloodTest\vault</code>).</li>
         <li><strong>Audit results:</strong> Posture scores, port lists, autoruns, and CVE matches are generated on demand in memory and never transmitted anywhere.</li>
-        <li><strong>Threat-intel feeds:</strong> Optional offline <code>.btfeed</code> bundles are verified locally with Ed25519 signatures before loading.</li>
+        <li><strong>Threat-intel feeds:</strong> Optional signed <code>.btfeed</code> bundles are verified locally with Ed25519 signatures before loading. Downloading a feed is a plain static HTTPS request that reveals your <strong>IP address</strong> (and standard HTTP metadata) to the feed host (GitHub Releases or Cloudflare), and sends nothing about your installed apps, files, or settings.</li>
       </ul>
     </section>
 

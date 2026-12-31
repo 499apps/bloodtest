@@ -1,20 +1,20 @@
 # BloodTest v1.0 Roadmap
 
-All phases are now implemented across the **26-package Blood workspace**, `browser-guard/`, `drivers/`, `installers/`, and `.github/workflows/`.
+**Promise:** *"A 5-minute security checkup for your family's PC. Private and free."*
+BloodTest works **beside Microsoft Defender**. It does not replace it.
 
-| Phase | Scope | Status |
-|---|---|---|
-| **Phase 0** | Toolchain (Blood `0.0.28` + LLVM `23.1.7`), public repo `499apps/bloodtest`, MIT license, docs, 3-OS CI | Done |
-| **Phase 1** | Core engines: `bt_core`, `bt_platform`, `bt_sigs` (+ ClamAV `.hsb`/`.ndb`), `bt_inspect`, `bt_web`, `bt_vuln` (+ lockfiles), `bt_exposure`, `bt_hardening`, `bt_autoruns` (+ `schtasks` CSV), `bt_intel` (Ed25519 `.btfeed`), `bt_feedbuild` (Zero-FP Gate) | Done |
-| **Phase 2** | `bt_quarantine` (ChaCha20-Poly1305 AEAD vault), `bt_adw` (HOSTS/proxy/PUP), `bt_rootkit` (cross-view/drivers/ADS), Windows context-menu installer | Done |
-| **Phase 3** | `bt_ransom` (canary + entropy + CoW), `bt_exploit` (shielded apps/LOLBins/LSASS), `bt_bruteforce`, `bt_policy` (Argon2id PIN, Scheduler, Play Mode), `bt_ipc`, `bt_daemon` | Done |
-| **Phase 4** | Interactive zero-CDN dark-mode dashboard UI (`bt_webui` + `bloodtest ui` on `127.0.0.1:4991`) | Done |
-| **Phase 5** | Browser Guard (`bt_wasm_guard` compiled to `wasm32` + Chromium/Firefox MV3 extension + ad/tracker/miner rules) | Done |
-| **Phase 6** | Tier-2 Kernel Driver ABI generator (`drivers/abi-gen` → `bt_driver_abi.h`) + Windows WDK (`fs_minifilter`, `net_wfp`, `proc_guard`, `elam`), Linux CO-RE eBPF LSM, macOS EndpointSecurity scaffolds | Done |
-| **Phase 7** | `bt_scam` (offline scam guard + HIBP k-anon), `bt_vpn` (BYO-WireGuard auditor + kill-switch), installers (`installers/`), automated feed CI (`.github/workflows/intel-feed.yml`) | Done |
+Status legend: **Works** · **Experimental** · **Planned**
 
-## Post-v1.0 Hardening Backlog
-- Independent security audit & replacing unaudited pre-alpha `std.crypto` with audited OS/native backends (Windows CNG/DPAPI, AWS-LC).
-- WDK compilation + EV/WHQL attestation signing for public Tier-2 Windows `.sys` drivers.
-- Live upstream feed sync (YARA-Forge, Abuse.ch URLhaus/ThreatFox, NVD/OSV, CISA KEV) into `.github/workflows/intel-feed.yml`.
-- Native GPU desktop shell (`pkg/ui`) wrapping the same `bt_daemon` IPC protocol.
+| Phase | Scope | Status | Gate / Proof |
+|---|---|---|---|
+| **Phase 0: Truth & Safety** | Reproduce F1–F13, split `bt_cli.blood`, unified DPAPI key service (`bt_keys`), crash-safe verified quarantine (R1), locked localhost dashboard (R2), honest docs/README/installers, prepared site correction, fail-closed `intel-feed.yml` | **Works (awaiting Gate 0 review / Actions enablement)** | `evidence/gate-0/` |
+| **Phase 1: The Checkup** | Windows installer + portable ZIP (R3), `docs/SIGNING.md`, unsubmitted `winget` manifest, bundled signed feed + opt-out updater + license audit (`licenses/FEEDS.csv`) + version-matching tests (R4), first 3 plain-language fixes with undo (R5), "Check my PC" first-run UX | **Planned** | Stop — user tries on clean Win11 |
+| **Phase 2: Fix & Share** | All 8 R5 fixes (apply → verify → undo → verify in disposable Win VM) + private HTML/PDF report with PII stripping & Dana Helper view (R8) | **Planned** | `evidence/gate-2/` |
+| **Phase 3: Scam Guard** | CI-built `bloodtest_guard.wasm`, "Not protected" when missing, full-page stop screen, multi-signal fake-support detector, "Is this a scam?", minimal permissions, remove auto cookie click, unsubmitted store kits (R6) | **Planned** | Held-out ≥ 200 scam / ≥ 1,000 benign (< 0.5% FP) |
+| **Phase 4: Watch** | Long-running per-user Download watch & Startup watch with Windows change notifications, On/Paused/Off/Broken state within 60s, max 1 non-urgent notification/day (R7) | **Planned** | EICAR < 5s; 8h < 1% CPU & < 150 MB RAM |
+| **Phase 5: Release Candidate** | `docs/PROOF.md`, CI-enforced `CLAIMS.md`, checksums/SBOM/provenance, external audit scope (R9), 5 name options + launch drafts (R10) | **Planned** | Stop — user decides on release |
+
+## Paused / Experimental (Not Part of v1.0)
+- `packages/vpn-wireguard`, `packages/engine-exploit`, `packages/engine-bruteforce`, `packages/policy` (**Experimental / Paused**)
+- `drivers/` Windows WDK / Linux eBPF LSM / macOS EndpointSecurity scaffolds (**Experimental / Paused**)
+- Independent security audit & replacing pre-alpha `std.crypto` with audited native crypto backends.

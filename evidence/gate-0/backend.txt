@@ -1,0 +1,12 @@
+✔ version parity across CLI source, daemon source, Web UI badge, and CLI output (23.3176ms)
+✔ live demo HTTP server: auth, headers, JS syntax, cross-endpoint consistency, zero-PII, and CVE integrity (516.2826ms)
+✔ CLI E2E: help, scan, URL/scam checks, encrypted quarantine round-trip, and Ed25519 feed verification (1933.4318ms)
+✔ repository assets, README screenshot links, worker allowlist, and trademark hygiene (5.3015ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2587.6037

@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- EXPERIMENTAL PLACEHOLDER: Background watch daemon is Planned for Phase 4 (R7). Disabled by default. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
   <string>com.499apps.bloodtestd</string>
+  <key>Disabled</key>
+  <true/>
   <key>ProgramArguments</key>
   <array>
     <string>/usr/local/bin/bloodtest-daemon</string>
-    <string>version</string>
+    <string>--once</string>
+    <string>--watch</string>
+    <string>/tmp/bloodtest-watch</string>
   </array>
   <key>RunAtLoad</key>
-  <true/>
+  <false/>
   <key>KeepAlive</key>
   <false/>
 </dict>

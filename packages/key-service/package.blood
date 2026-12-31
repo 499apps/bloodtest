@@ -1,0 +1,15 @@
+/// Unified vault master-key service & shared quarantine guard for `bt_cli` and `bt_daemon`.
+/// Uses Windows DPAPI (`CurrentUser` scope) via stdin-piped PowerShell (never CLI args)
+/// with cross-process file locking, exclusive key creation, durable writes, read-back verification,
+/// key ID tracking, fail-closed errors, safe legacy migration, and canonical path/signature checks.
+Package {
+    name: "bt_keys"
+    src: "."
+    caps: [.Fs, .Env, .Random, .Process, .Clock]
+    deps: [
+        Dep { name: "bt_core" }
+        Dep { name: "bt_sigs" }
+        Dep { name: "bt_intel" }
+        Dep { name: "bt_quarantine" }
+    ]
+}

@@ -1,0 +1,19 @@
+Fix 4 Before Proof (commit 6bdfe59)
+===================================
+Issue: One unreadable vault meta record still exits 0 and is double-reported.
+
+Source evidence:
+- packages/quarantine/bt_quarantine.blood:648-655:
+  When `std.sys.Fs.read_text(mp)` throws `IoError` (access denied), `inspect_vault`
+  emits `kind: "damaged_record", reason: "unreadable_metadata"` instead of
+  `"unreadable_record"` ("could not read").
+- packages/quarantine/bt_quarantine.blood:672-682:
+  The `blobs` loop only checks `valid_ids` (not all `.btqm` stems seen in `meta/`),
+  so the matching `.btq` blob for an unreadable/damaged `.btqm` is ALSO reported as
+  `kind: "orphan_blob"` ("2 need(s) attention" for a single unreadable file).
+- packages/cli/bt_cli_quarantine.blood:76:
+  `quarantine list` returns `if inv.readable { 0u8 } else { 2u8 }` — exits 0 even
+  when `inv.issues` is non-empty!
+- packages/cli/bt_cli_quarantine.blood:145:
+  `quarantine restore --all` returns `if failed_count == 0u64 { 0u8 } else { 2u8 }` —
+  exits 0 even when `inv.issues` is non-empty!
