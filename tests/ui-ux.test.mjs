@@ -157,8 +157,9 @@ class CdpBrowser {
   }
 
   async goto(url) {
+    let handler;
     const loaded = new Promise((resolve) => {
-      const handler = (ev) => {
+      handler = (ev) => {
         const msg = JSON.parse(String(ev.data));
         if (msg.method === "Page.loadEventFired") {
           this.ws.removeEventListener("message", handler);
@@ -168,10 +169,20 @@ class CdpBrowser {
       this.ws.addEventListener("message", handler);
     });
     await this.send("Page.navigate", { url });
-    await Promise.race([
-      loaded,
-      new Promise((_, reject) => setTimeout(() => reject(new Error(`Navigation timeout: ${url}`)), 12000)),
-    ]);
+    let navTimer;
+    try {
+      await Promise.race([
+        loaded,
+        new Promise((_, reject) => {
+          navTimer = setTimeout(() => {
+            this.ws.removeEventListener("message", handler);
+            reject(new Error(`Navigation timeout: ${url}`));
+          }, 12000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(navTimer);
+    }
   }
 
   async eval(expression) {

@@ -10,16 +10,22 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  BLOOD_VERSION: "0.0.28"
+
 jobs:
-  build-and-test:
+  linux-macos:
     name: Blood (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'ubuntu-latest' && 6 || 10 }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
-    env:
-      BLOOD_VERSION: "0.0.28"
+        os: [ubuntu-latest, macos-15]
     steps:
       - name: Checkout (LF endings, no symlinks)
         uses: actions/checkout@v4
@@ -28,23 +34,83 @@ jobs:
           persist-credentials: false
 
       - name: Install Blood (Linux / macOS)
-        if: runner.os != 'Windows'
         shell: bash
         run: |
+          set -euo pipefail
           curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/blood-install.sh
           sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify toolchain
+        run: |
+          blood --version
+          node --version
+
+      - name: Load, check, lint, test, and build (Linux / macOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p target
+          step_t() {
+            local lbl="$1"; shift
+            local s=$(date +%s)
+            echo "=== $lbl ==="
+            "$@"
+            local e=$(date +%s)
+            echo "  [timing] $lbl: $((e - s))s"
+          }
+          step_t "blood load" blood load .
+          step_t "blood check" blood check
+          step_t "blood lint" blood lint
+          step_t "blood test --all-reaching" blood test --all-reaching
+          step_t "build bt_cli.main" blood build bt_cli.main -o target/bloodtest
+          step_t "build bt_daemon.main" blood build bt_daemon.main -o target/bloodtest-daemon
+          step_t "build bt_feedbuild.main" blood build bt_feedbuild.main -o target/bloodtest-feedbuild
+          step_t "build bt_cli.harness.main" blood build bt_cli.harness.main -o target/bloodtest-test-harness
+
+      - name: Run all Node test suites in parallel (Linux / macOS)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BLOODTEST_BIN="$PWD/target/bloodtest"
+          export BLOODTEST_DAEMON_BIN="$PWD/target/bloodtest-daemon"
+          export BLOODTEST_FEEDBUILD_BIN="$PWD/target/bloodtest-feedbuild"
+          export BLOODTEST_HARNESS_BIN="$PWD/target/bloodtest-test-harness"
+          export BLOODTEST_N2_ROUNDS=50
+          node scripts/run-node-tests-parallel.mjs \
+            tests/safety-r1.test.mjs \
+            tests/gate0b-reliability.test.mjs \
+            tests/gate0b-n2-race.test.mjs \
+            tests/security-r2.test.mjs \
+            tests/cve-feed.test.mjs \
+            tests/backend.test.mjs \
+            tests/ui-ux.test.mjs
+
+  windows-main:
+    name: Blood (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (LF endings, no symlinks)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
       - name: Configure MSVC x64 (Windows)
-        if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
       - name: Install LLVM & Blood (Windows)
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
             if (Test-Path "C:\Program Files\LLVM\bin\clang.exe") {
               "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -68,77 +134,148 @@ jobs:
           blood --version
           node --version
 
-      - name: Load, check, lint, test, and build (Linux / macOS)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p target
-          blood load .
-          blood check
-          blood lint
-          blood test --all-reaching
-          blood build bt_cli.main -o target/bloodtest
-          blood build bt_daemon.main -o target/bloodtest-daemon
-          blood build bt_feedbuild.main -o target/bloodtest-feedbuild
-          blood build bt_cli.harness.main -o target/bloodtest-test-harness
-          BLOODTEST_BIN="$PWD/target/bloodtest" BLOODTEST_DAEMON_BIN="$PWD/target/bloodtest-daemon" node --test tests/safety-r1.test.mjs
-          BLOODTEST_BIN="$PWD/target/bloodtest" BLOODTEST_DAEMON_BIN="$PWD/target/bloodtest-daemon" BLOODTEST_HARNESS_BIN="$PWD/target/bloodtest-test-harness" node --test tests/gate0b-reliability.test.mjs
-          BLOODTEST_BIN=target/bloodtest node --test tests/security-r2.test.mjs
-          BLOODTEST_BIN=target/bloodtest BLOODTEST_FEEDBUILD_BIN=target/bloodtest-feedbuild node --test tests/cve-feed.test.mjs
-          BLOODTEST_BIN=target/bloodtest node --test tests/backend.test.mjs
-          BLOODTEST_BIN=target/bloodtest node --test tests/ui-ux.test.mjs
-
       - name: Load, check, lint, test, and build (Windows)
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path target | Out-Null
-          blood load .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          blood check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          blood lint
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          blood test --all-reaching
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          function Step-Time($lbl, [scriptblock]$act) {
+            Write-Host "=== $lbl ==="
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            & $act
+            $sw.Stop()
+            Write-Host ("  [timing] {0}: {1:N2}s" -f $lbl, $sw.Elapsed.TotalSeconds)
+          }
+          Step-Time "blood load" { blood load .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "blood check" { blood check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "blood lint" { blood lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "blood test --all-reaching" { blood test --all-reaching; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           $c = Join-Path $env:TEMP "bloodtest.exe"
           $d = Join-Path $env:TEMP "bloodtest-daemon.exe"
           $f = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
           $h = Join-Path $env:TEMP "bloodtest-test-harness.exe"
-          blood build bt_cli.main -o $c
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          blood build bt_daemon.main -o $d
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          blood build bt_feedbuild.main -o $f
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          blood build bt_cli.harness.main -o $h
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Step-Time "build bt_cli.main" { blood build bt_cli.main -o $c; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "build bt_daemon.main" { blood build bt_daemon.main -o $d; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "build bt_feedbuild.main" { blood build bt_feedbuild.main -o $f; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          Step-Time "build bt_cli.harness.main" { blood build bt_cli.harness.main -o $h; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           Copy-Item -Force $c target\bloodtest.exe
           Copy-Item -Force $d target\bloodtest-daemon.exe
           Copy-Item -Force $f target\bloodtest-feedbuild.exe
           Copy-Item -Force $h target\bloodtest-test-harness.exe
+
+      - name: Run non-N2 Node test suites in parallel (Windows)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
           $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
           $env:BLOODTEST_DAEMON_BIN = (Resolve-Path target\bloodtest-daemon.exe).Path
           $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
           $env:BLOODTEST_HARNESS_BIN = (Resolve-Path target\bloodtest-test-harness.exe).Path
-          $failed = 0
-          foreach ($suite in @(
-            "tests/safety-r1.test.mjs",
-            "tests/gate0b-reliability.test.mjs",
-            "tests/security-r2.test.mjs",
-            "tests/cve-feed.test.mjs",
-            "tests/backend.test.mjs",
-            "tests/ui-ux.test.mjs"
-          )) {
-            node --test $suite
-            if ($LASTEXITCODE -ne 0) {
-              Write-Host "::error::Node test suite failed: $suite (exit $LASTEXITCODE)"
-              $failed++
+          node scripts/run-node-tests-parallel.mjs `
+            tests/safety-r1.test.mjs `
+            tests/gate0b-reliability.test.mjs `
+            tests/security-r2.test.mjs `
+            tests/cve-feed.test.mjs `
+            tests/backend.test.mjs `
+            tests/ui-ux.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  windows-n2:
+    name: Blood (windows-latest N2 ${{ matrix.shard }}/3)
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: 1, rounds: 17 }
+          - { shard: 2, rounds: 17 }
+          - { shard: 3, rounds: 16 }
+    steps:
+      - name: Checkout (LF endings, no symlinks)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+          persist-credentials: false
+
+      - name: Configure MSVC x64 (Windows)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install LLVM & Blood (Windows)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            if (Test-Path "C:\Program Files\LLVM\bin\clang.exe") {
+              "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            } else {
+              choco install llvm -y --no-progress
+              "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
             }
           }
-          if ($failed -ne 0) {
-            Write-Error "$failed Node test suite(s) failed"
+          $tmp = Join-Path $env:TEMP "blood-install.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1" -OutFile $tmp
+          pwsh -NoProfile -ExecutionPolicy Bypass -File $tmp -Version $env:BLOOD_VERSION -NoPathUpdate -SkipDoctor
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build CLI only (Windows N2 shard)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path target | Out-Null
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          blood load .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $c = Join-Path $env:TEMP "bloodtest.exe"
+          blood build bt_cli.main -o $c
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -Force $c target\bloodtest.exe
+          $sw.Stop()
+          Write-Host ("  [timing] load + build bt_cli.main: {0:N2}s" -f $sw.Elapsed.TotalSeconds)
+
+      - name: Run N2 shard ${{ matrix.shard }}/3 (${{ matrix.rounds }} rounds)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
+          $env:BLOODTEST_N2_ROUNDS = "${{ matrix.rounds }}"
+          $env:BLOODTEST_N2_SHARD = "${{ matrix.shard }}/3"
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          node --test tests/gate0b-n2-race.test.mjs
+          $ec = $LASTEXITCODE
+          $sw.Stop()
+          Write-Host ("  [timing] N2 shard {0}/3 ({1} rounds): {2:N2}s" -f "${{ matrix.shard }}", "${{ matrix.rounds }}", $sw.Elapsed.TotalSeconds)
+          if ($ec -ne 0) { exit $ec }
+
+  ci-gate:
+    name: CI Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs: [linux-macos, windows-main, windows-n2]
+    steps:
+      - name: Require all jobs to succeed (fail on failure, cancelled, or skipped)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "linux-macos:  ${{ needs.linux-macos.result }}"
+          echo "windows-main: ${{ needs.windows-main.result }}"
+          echo "windows-n2:   ${{ needs.windows-n2.result }}"
+          failed=0
+          for r in "${{ needs.linux-macos.result }}" "${{ needs.windows-main.result }}" "${{ needs.windows-n2.result }}"; do
+            if [ "$r" != "success" ]; then
+              echo "::error::Required job group did not succeed (result=$r)"
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
             exit 1
-          }
+          fi
+          echo "All required CI jobs succeeded."
