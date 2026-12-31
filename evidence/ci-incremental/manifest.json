@@ -1,0 +1,28 @@
+{
+  "branch": "ci/incremental-and-split",
+  "base_commit": "8451e4aae43ff82c6fa8165a1d4199eccb25f866",
+  "pr_url": "https://github.com/499apps/bloodtest/pull/7",
+  "utc_date": "2026-12-31",
+  "app_code_changed": false,
+  "manual_ci_reruns": 0,
+  "runs": {
+    "baseline_pr5": "https://github.com/499apps/bloodtest/actions/runs/53041407986",
+    "baseline_main": "https://github.com/499apps/bloodtest/actions/runs/53037508156",
+    "push1_diag_and_typo": "https://github.com/499apps/bloodtest/actions/runs/53044755546",
+    "push2_first_green": "https://github.com/499apps/bloodtest/actions/runs/53045366795",
+    "proof1_full_rebalanced": "https://github.com/499apps/bloodtest/actions/runs/53046043356",
+    "proof2_docs_only_skip": "https://github.com/499apps/bloodtest/actions/runs/53046591982",
+    "proof3a_windows_fail": "https://github.com/499apps/bloodtest/actions/runs/53046903922",
+    "proof3b_docs_push_still_fails": "https://github.com/499apps/bloodtest/actions/runs/53047304318",
+    "proof4_unknown_root_file": "https://github.com/499apps/bloodtest/actions/runs/53047799075",
+    "cached_revert_after_proof4": "https://github.com/499apps/bloodtest/actions/runs/53048214866",
+    "proof5_full_ci_label": "https://github.com/499apps/bloodtest/actions/runs/53048418552"
+  },
+  "files": [
+    "evidence/ci-incremental/macos-ui-ux-before.txt",
+    "evidence/ci-incremental/macos-ui-ux-after.txt",
+    "evidence/ci-incremental/summary.md",
+    "evidence/ci-incremental/manifest.json",
+    "evidence/ci-incremental/NOT-VERIFIED.md"
+  ]
+}
