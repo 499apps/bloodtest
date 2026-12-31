@@ -179,16 +179,20 @@ test("R1: crash/stop at every quarantine stage keeps original intact or restorab
     }
     const proc = spawn(cli, ["scan", killDir, "--quarantine", "--yes", "--vault", killVault, "--json"], { stdio: "ignore" });
     let procExited = false;
+    let killedMidBatch = false;
     const exited = new Promise((r) => proc.once("exit", () => { procExited = true; r(); }));
-    const deadline = Date.now() + 2000;
+    const blobsDir = path.join(killVault, "blobs");
+    const deadline = Date.now() + 5000;
     while (!procExited && Date.now() < deadline) {
-      if (fs.readdirSync(killVault).some((f) => f.endsWith(".btq"))) break;
-      await new Promise((r) => setTimeout(r, 10));
+      if (fs.existsSync(blobsDir) && fs.readdirSync(blobsDir).some((f) => f.endsWith(".btq"))) break;
+      await new Promise((r) => setTimeout(r, 5));
     }
     if (!procExited) {
+      killedMidBatch = true;
       proc.kill("SIGKILL");
     }
     await exited;
+    assert.equal(killedMidBatch, true, "Scan finished before SIGKILL could fire; increase killDir file count");
 
     // Check vault restore for whatever made it into the vault before SIGKILL.
     const restHashes = new Set();

@@ -1,0 +1,17 @@
+# Gate 0b Before-Fix Evidence — N1, N2, N5 (commit 56578c4)
+
+## N1: Fake scores on unchecked/failed/timed-out collectors
+- `packages/cli/bt_cli_collectors.blood:22-25`: `run_readonly_cmd` swallows `IoError` and `Nonzero` (including timeouts) and returns `Option.None`, which callers turn into empty lists (`ports=[]`, `entries=[]`, `apps=[]`).
+- `packages/cli/bt_cli_collectors.blood:116-119`: `smbv1` maps ANY `Option.None` to `Option.Some(true)` (passing).
+- `packages/cli/bt_cli_collectors.blood:122-125`: `wdigest` maps ANY `Option.None` to `Option.Some(true)` (passing).
+- `packages/cli/bt_cli.blood:149-165`: `cmd_health` always prints `Health Score: <score>/100`, `Grade <grade>`, even when `installed_apps=0`, `listening_ports=0`, `autorun_entries=0`, and all hardening checks are skipped/unknown (on non-Windows, `100/100 Grade A`, exit `0`).
+
+## N2: Unlocked vault key creation race & silent IoError fallback
+- `packages/key-service/bt_keys.blood:286-324`: `load_or_create_vault_key` checks `Fs.exists(prot_path)` without any cross-process lock, then generates and writes a new key, allowing concurrent processes to overwrite each other's keys.
+- `packages/key-service/bt_keys.blood:289-293` and `:258-262`: `Fs.exists` `IoError` is swallowed as `false`, which can treat an existing key as missing and overwrite it.
+- No `key_id` is stored with the key or with quarantine records to detect mismatch.
+
+## N5: Incomplete & inconsistent protected-file / Microsoft-signature guard
+- `packages/daemon/bt_daemon.blood:84-99`: daemon quarantines without calling any Authenticode/Microsoft-signature check.
+- `packages/cli/bt_cli_scan.blood:104-155`: `is_signed_microsoft_binary` returns `false` ("not signed") on spawn failure, I/O error, or timeout, permitting quarantine when the check could not tell.
+- `packages/quarantine/bt_quarantine.blood:62-83`: `is_protected_system_path` checks the raw un-resolved path string and misses `C:\Windows\explorer.exe`, relative paths from inside `System32`, symlinks, and 8.3 short names.

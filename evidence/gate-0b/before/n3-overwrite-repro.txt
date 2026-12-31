@@ -1,0 +1,10 @@
+quarantine_exit=1
+record_id=c43aa658efa3e71349ca4e53cdd0ded8
+before_restore=IMPORTANT NEWER USER WORK
+restore_exit=0
+restore_stdout=restored: c43aa658efa3e71349ca4e53cdd0ded8 -> <USER_HOME>\AppData\Local\Temp\bt-n3-before-mO1mff\note.ps1
+after_restore=vssadmin delete shadows # ORIGINAL
+NEWER_WORK_LOST=true
+damaged_record_list_exit=0
+damaged_record_list_stdout=Quarantine Vault (<USER_HOME>\AppData\Local\Temp\bt-n3-before-mO1mff\vault): 0 record(s)
+orphan_blob_still_on_disk=true

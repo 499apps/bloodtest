@@ -6,7 +6,7 @@ priv const UI_MAX_HEADER_BYTES: u64 = 16384u64
 
 priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     if path == "/api/health" {
-        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"health_score\":74,\"profile\":\"home\",\"hardening_score\":92,\"hardening_grade\":\"A\",\"hardening_failed\":1,\"listening_ports\":14,\"port_risks\":1,\"autorun_entries\":6,\"autorun_risks\":1,\"installed_apps\":9,\"vulnerabilities\":1}\n"))
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"health_score\":74,\"complete\":true,\"areas_checked\":4,\"areas_total\":4,\"profile\":\"home\",\"hardening_score\":92,\"hardening_grade\":\"A\",\"hardening_failed\":1,\"listening_ports\":14,\"port_risks\":1,\"autorun_entries\":6,\"autorun_risks\":1,\"installed_apps\":9,\"vulnerabilities\":1,\"areas\":{\"settings\":{\"status\":\"checked\",\"reason\":\"\"},\"ports\":{\"status\":\"checked\",\"reason\":\"\"},\"autoruns\":{\"status\":\"checked\",\"reason\":\"\"},\"apps\":{\"status\":\"checked\",\"reason\":\"\"}}}\n"))
     }
     if path == "/api/hardening" {
         let out = std.bytes.Bytes.with_capacity(2048u64)
@@ -82,7 +82,7 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
         return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"drivers_checked\":6,\"findings\":[],\"drivers\":[\"SystemRoot\\\\System32\\\\drivers\\\\ntfs.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\tcpip.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\fltmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\ndis.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\volmgr.sys\",\"SystemRoot\\\\System32\\\\drivers\\\\http.sys\"]}\n"))
     }
     if path == "/api/quarantine" {
-        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"vault\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\BloodTest\\\\vault\",\"records\":[{\"id\":\"bt-demo-0001\",\"original_path\":\"C:\\\\Users\\\\demo\\\\Downloads\\\\eicar.com\",\"sha256\":\"275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f\",\"rule_id\":\"SIG-EICAR-001\",\"threat\":\"EICAR-Test-File\",\"category\":\"malware\",\"severity\":\"critical\",\"status\":\"quarantined\",\"size\":68}]}\n"))
+        return Option.Some(bt_webui.http_response("200 OK", "application/json", "{\"vault\":\"C:\\\\Users\\\\demo\\\\AppData\\\\Local\\\\BloodTest\\\\vault\",\"records\":[{\"id\":\"bt-demo-0001\",\"original_path\":\"C:\\\\Users\\\\demo\\\\Downloads\\\\eicar.com\",\"sha256\":\"275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f\",\"rule_id\":\"SIG-EICAR-001\",\"threat\":\"EICAR-Test-File\",\"category\":\"malware\",\"severity\":\"critical\",\"status\":\"quarantined\",\"key_id\":\"demo000000000000\",\"size\":68}],\"needs_attention\":[]}\n"))
     }
     Option.None
 }
@@ -93,6 +93,8 @@ priv fn route_ui_request(
     session_token: str,
     vault_dir: str,
     demo_mode: bool,
+    on_windows: bool,
+    fault_spec: str,
     feed_opt: Option<bt_intel.VerifiedBundle>,
 ) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
     // 1. Oversized headers rejected immediately.
@@ -143,24 +145,40 @@ priv fn route_ui_request(
         bt_hardening.HardeningProfile.HomeSafe
     }
     if req.path == "/api/health" {
-        return bt_webui.http_response("200 OK", "application/json", build_health_json(profile, feed_opt))
+        return bt_webui.http_response("200 OK", "application/json", build_health_json_with(on_windows, fault_spec, profile, feed_opt))
     }
     if req.path == "/api/hardening" {
-        let rep = bt_hardening.evaluate_posture(collect_windows_posture(), profile)
-        return bt_webui.http_response("200 OK", "application/json", format_hardening_output(rep, true))
+        let pc = collect_windows_posture_status_with(on_windows, fault_spec)
+        let rep = bt_hardening.evaluate_posture(pc.snapshot, profile)
+        let body = format_hardening_output(rep, true)
+        let injected = if body.starts_with("{") {
+            let tail = body[1u64..body.len()]
+            "{\"collector_status\":\"${collect_status_name(pc.status)}\",\"collector_reason\":\"${json_escape(pc.reason)}\",${tail}"
+        } else { body }
+        return bt_webui.http_response("200 OK", "application/json", injected)
     }
     if req.path == "/api/ports" {
-        let ports = collect_listening_ports()
-        let findings = bt_exposure.audit_listening_ports(ports.view_of())
-        return bt_webui.http_response("200 OK", "application/json", format_ports_output(ports.view_of(), findings.view_of(), true))
+        let pc = collect_listening_ports_status_with(on_windows, fault_spec)
+        let findings = bt_exposure.audit_listening_ports(pc.ports.view_of())
+        let body = format_ports_output(pc.ports.view_of(), findings.view_of(), true)
+        let injected = if body.starts_with("{") {
+            let tail = body[1u64..body.len()]
+            "{\"collector_status\":\"${collect_status_name(pc.status)}\",\"collector_reason\":\"${json_escape(pc.reason)}\",${tail}"
+        } else { body }
+        return bt_webui.http_response("200 OK", "application/json", injected)
     }
     if req.path == "/api/autoruns" {
-        let entries = collect_windows_autoruns()
-        let findings = bt_autoruns.audit_autostarts(entries.view_of())
-        return bt_webui.http_response("200 OK", "application/json", format_autoruns_output(entries.view_of(), findings.view_of(), true))
+        let ac = collect_windows_autoruns_status_with(on_windows, fault_spec)
+        let findings = bt_autoruns.audit_autostarts(ac.entries.view_of())
+        let body = format_autoruns_output(ac.entries.view_of(), findings.view_of(), true)
+        let injected = if body.starts_with("{") {
+            let tail = body[1u64..body.len()]
+            "{\"collector_status\":\"${collect_status_name(ac.status)}\",\"collector_reason\":\"${json_escape(ac.reason)}\",${tail}"
+        } else { body }
+        return bt_webui.http_response("200 OK", "application/json", injected)
     }
     if req.path == "/api/vulns" {
-        let apps = collect_windows_installed_apps()
+        let appsc = collect_windows_installed_apps_status_with(on_windows, fault_spec)
         let key = random_or_fallback_key()
         let db = bt_vuln.default_db(key)
         match feed_opt {
@@ -171,14 +189,19 @@ priv fn route_ui_request(
             }
             Option.None => {}
         }
-        let findings = bt_vuln.audit_items(apps.view_of(), db)
-        return bt_webui.http_response("200 OK", "application/json", format_vulns_output(apps.view_of(), findings.view_of(), true))
+        let findings = bt_vuln.audit_items(appsc.items.view_of(), db)
+        let body = format_vulns_output(appsc.items.view_of(), findings.view_of(), true)
+        let injected = if body.starts_with("{") {
+            let tail = body[1u64..body.len()]
+            "{\"collector_status\":\"${collect_status_name(appsc.status)}\",\"collector_reason\":\"${json_escape(appsc.reason)}\",${tail}"
+        } else { body }
+        return bt_webui.http_response("200 OK", "application/json", injected)
     }
     if req.path == "/api/adw" {
-        return bt_webui.http_response("200 OK", "application/json", build_adw_json())
+        return bt_webui.http_response("200 OK", "application/json", build_adw_json_with(on_windows, fault_spec))
     }
     if req.path == "/api/rootkit" {
-        return bt_webui.http_response("200 OK", "application/json", build_rootkit_json())
+        return bt_webui.http_response("200 OK", "application/json", build_rootkit_json_with(on_windows))
     }
     if req.path == "/api/quarantine" {
         return bt_webui.http_response("200 OK", "application/json", build_quarantine_json(vault_dir))
@@ -350,6 +373,8 @@ priv fn handle_ui_client(
     session_token: str,
     vault_dir: str,
     demo_mode: bool,
+    on_windows: bool,
+    fault_spec: str,
     feed_opt: Option<bt_intel.VerifiedBundle>,
 ) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } {
     defer std.sys.Net.close_quiet(move client)
@@ -360,7 +385,7 @@ priv fn handle_ui_client(
         bt_webui.http_response("431 Request Header Fields Too Large", "application/json", "{\"error\":\"header_too_large\"}")
     } else {
         match bt_webui.parse_http_request(raw) {
-            Option.Some(req) => route_ui_request(req, port, session_token, vault_dir, demo_mode, feed_opt),
+            Option.Some(req) => route_ui_request(req, port, session_token, vault_dir, demo_mode, on_windows, fault_spec, feed_opt),
             Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
         }
     }
@@ -384,7 +409,7 @@ priv fn clone_opt_bundle(opt: Option<bt_intel.VerifiedBundle>) -> Option<bt_inte
     }
 }
 
-priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: bool, feed_opt: Option<bt_intel.VerifiedBundle>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
+priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: bool, feed_opt: Option<bt_intel.VerifiedBundle>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
     // Generate a cryptographic 32-byte (64-hex) session token; fail closed if RNG fails.
     let rnd_opt: Option<Vec<u8>> = try {
         Option.Some(std.sys.Random.bytes(32u64)?)
@@ -417,6 +442,8 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
     defer std.sys.Net.close_quiet(move listener)
     let _ok = write_out_quiet("BloodTest UI listening at http://127.0.0.1:${port}/?token=${session_token} (loopback-only, authenticated session, zero telemetry, Ctrl+C to stop)\n")
 
+    let on_windows = bt_keys.is_windows()
+    let fault_spec = collector_fault_env()
     let served = std.sync.Atomic.new(0u64)
     let client_ch = std.sync.Channel.new<std.os.Fd>(32u64)
     scope {
@@ -432,8 +459,9 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
                     let Option.Some(client) = fd_opt else { break }
                     let tok_c = session_token.clone()
                     let vd_c = vault_dir.clone()
+                    let fs_c = fault_spec.clone()
                     let fb_c = clone_opt_bundle(feed_opt)
-                    if handle_ui_client(move client, port, tok_c, vd_c, demo_mode, fb_c) {
+                    if handle_ui_client(move client, port, tok_c, vd_c, demo_mode, on_windows, fs_c, fb_c) {
                         let _prev = served.fetch_add(1u64, std.sync.Ordering.AcqRel)
                     }
                 }

@@ -49,15 +49,15 @@ test "scan virtual suspicious script via MemFs detects heuristic" {
     }
 }
 
-test "scan with quarantine isolates malicious virtual file" {
-    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+test "run_scan_path_with_db refuses unguarded quarantine and preserves virtual file" {
+    provide { std.sys.MemFs } {
         std.sys.write_text("dropper.ps1", "vssadmin delete shadows /all")?
         let db = bt_sigs.default_db(test_key())
         let opts = ScanOptions { as_json: true, quarantine_enabled: true, vault_dir: "vault", vault_key: [0x42u8; 32] }
         let (code, text) = run_scan_path_with_db("dropper.ps1", opts, db)
-        assert code == 1u8
-        assert text.contains("quarantined:")
-        assert !std.sys.Fs.exists("dropper.ps1")?
+        assert code == 2u8
+        assert text.contains("bt_keys.safe_quarantine_file_stop_at")
+        assert std.sys.Fs.exists("dropper.ps1")?
     }
 }
 
@@ -204,63 +204,63 @@ test "route_ui_request enforces R2 host, origin, session cookie, CSRF POST /api/
         let tok = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 
         // 1. Oversized header -> 431
-        let r431 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "", "127.0.0.1:4991", "", "", "", "", true), 4991u16, tok, "vault", true, Option.None).view_of())
+        let r431 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "", "127.0.0.1:4991", "", "", "", "", true), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert r431.starts_with("HTTP/1.1 431 ")
 
         // 2. Wrong Host / DNS rebinding -> 403
-        let r_host = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "evil-rebind.example", "", "bt_session=${tok}", "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let r_host = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "evil-rebind.example", "", "bt_session=${tok}", "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert r_host.starts_with("HTTP/1.1 403 Forbidden\r\n")
 
         // 3. Bad Origin -> 403
-        let r_orig = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "127.0.0.1:4991", "https://evil.example", "bt_session=${tok}", "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let r_orig = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "127.0.0.1:4991", "https://evil.example", "bt_session=${tok}", "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert r_orig.starts_with("HTTP/1.1 403 Forbidden\r\n")
 
         // 4. Missing session token -> 401
-        let r401 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "127.0.0.1:4991", "", "", "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let r401 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "127.0.0.1:4991", "", "", "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert r401.starts_with("HTTP/1.1 401 Unauthorized\r\n")
 
         // 5. One-time URL token bootstrap -> 302 with HttpOnly SameSite=Strict cookie
-        let r302 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "token=${tok}", "127.0.0.1:4991", "", "", "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let r302 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "token=${tok}", "127.0.0.1:4991", "", "", "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert r302.starts_with("HTTP/1.1 302 Found\r\n")
         assert r302.contains("Set-Cookie: bt_session=${tok}; HttpOnly; SameSite=Strict; Path=/")
 
         // 6. Authenticated HTML + CSRF meta
         let ck = "bt_session=${tok}"
-        let root_resp = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let root_resp = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert root_resp.starts_with("HTTP/1.1 200 OK\r\n")
         assert root_resp.contains("Content-Security-Policy:")
         assert root_resp.contains("<meta name=\"bt-csrf\" content=\"${tok}\">")
 
         // 7. Authenticated URL & scam checks
-        let url_bad = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-url", "u=https%3A%2F%2Fphishing.test.invalid%2Flogin", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let url_bad = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-url", "u=https%3A%2F%2Fphishing.test.invalid%2Flogin", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert url_bad.starts_with("HTTP/1.1 200 OK\r\n")
         assert url_bad.contains("malicious") || url_bad.contains("suspicious")
 
-        let url_ok = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-url", "u=https%3A%2F%2Fexample.com", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let url_ok = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-url", "u=https%3A%2F%2Fexample.com", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert url_ok.contains("\"verdict\":\"clean\"")
 
-        let scam_bad = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-scam", "m=URGENT+Windows+Defender+alert+call+Microsoft+Support+gift+card", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let scam_bad = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-scam", "m=URGENT+Windows+Defender+alert+call+Microsoft+Support+gift+card", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert scam_bad.starts_with("HTTP/1.1 200 OK\r\n")
         assert scam_bad.contains("suspicious") || scam_bad.contains("malicious")
 
         // 8. /api/scan rejects GET (405), missing Origin (403), missing CSRF token (403), empty body (400)
-        let scan_get = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/scan", "p=README.md", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let scan_get = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/scan", "p=README.md", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert scan_get.starts_with("HTTP/1.1 405 Method Not Allowed\r\n")
 
-        let scan_no_orig = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "", ck, tok, "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let scan_no_orig = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "", ck, tok, "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert scan_no_orig.starts_with("HTTP/1.1 403 Forbidden\r\n")
 
-        let scan_no_csrf = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, "", "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let scan_no_csrf = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, "", "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert scan_no_csrf.starts_with("HTTP/1.1 403 Forbidden\r\n")
 
-        let scan_missing = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, tok, "{}", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let scan_missing = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, tok, "{}", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert scan_missing.starts_with("HTTP/1.1 400 Bad Request\r\n")
 
-        let scan_ok = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, tok, "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let scan_ok = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, tok, "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert scan_ok.starts_with("HTTP/1.1 200 OK\r\n")
         assert scan_ok.contains("\"threats\":0")
 
-        let nf = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/does-not-exist", "", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, Option.None).view_of())
+        let nf = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/does-not-exist", "", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
         assert nf.starts_with("HTTP/1.1 404 Not Found\r\n")
     }
 }

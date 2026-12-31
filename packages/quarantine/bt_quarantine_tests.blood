@@ -73,7 +73,7 @@ test "tampered ciphertext and wrong key fail closed" {
             std.sys.IoError { .. } => Option.None
             e => Option.Some(e)
         }
-        assert wrong_err == Option.Some(VaultError.DecryptFailed)
+        assert wrong_err == Option.Some(VaultError.KeyIdMismatch)
 
         // Flip 1 byte in ciphertext.
         let bp = "vault/blobs/${rec.id}.btq"

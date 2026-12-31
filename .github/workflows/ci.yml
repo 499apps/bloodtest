@@ -81,6 +81,7 @@ jobs:
           blood build bt_daemon.main -o target/bloodtest-daemon
           blood build bt_feedbuild.main -o target/bloodtest-feedbuild
           BLOODTEST_BIN=target/bloodtest BLOODTEST_DAEMON_BIN=target/bloodtest-daemon node --test tests/safety-r1.test.mjs
+          BLOODTEST_BIN=target/bloodtest BLOODTEST_DAEMON_BIN=target/bloodtest-daemon node --test tests/gate0b-reliability.test.mjs
           BLOODTEST_BIN=target/bloodtest node --test tests/security-r2.test.mjs
           BLOODTEST_BIN=target/bloodtest BLOODTEST_FEEDBUILD_BIN=target/bloodtest-feedbuild node --test tests/cve-feed.test.mjs
           BLOODTEST_BIN=target/bloodtest node --test tests/backend.test.mjs
@@ -108,6 +109,7 @@ jobs:
           $env:BLOODTEST_DAEMON_BIN = (Resolve-Path target\bloodtest-daemon.exe).Path
           $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
           node --test tests/safety-r1.test.mjs
+          node --test tests/gate0b-reliability.test.mjs
           node --test tests/security-r2.test.mjs
           node --test tests/cve-feed.test.mjs
           node --test tests/backend.test.mjs

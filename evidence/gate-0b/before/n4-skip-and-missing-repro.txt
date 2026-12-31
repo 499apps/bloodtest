@@ -1,0 +1,7 @@
+scan_70mb_exit=0
+scan_70mb_stdout:
+[skipped] (score=0) <USER_HOME>\AppData\Local\Temp\bt-n4-before-ktRz9O/big70mb.bin
+[no known threats found] (score=0) <USER_HOME>\AppData\Local\Temp\bt-n4-before-ktRz9O/ok.txt
+Summary: scanned=2 threats=0
+daemon_missing_dir_exit=0
+daemon_missing_dir_stdout={"scanned":0,"threats":0,"quarantined":0,"canary_intact":true}

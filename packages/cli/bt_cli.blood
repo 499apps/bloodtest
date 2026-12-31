@@ -86,6 +86,7 @@ priv fn help_text() -> str {
     out.push_str("  bloodtest check-url <url> [--feed <file> --pubkey <64-hex>] [--json]\n")
     out.push_str("  bloodtest version\n")
     out.push_str("  bloodtest help\n")
+    out.push_str("Exit codes: 0=clean & complete, 1=threats/risks found, 2=error/missing target, 3=incomplete\n")
     out.to_str() ?? ""
 }
 
@@ -129,71 +130,48 @@ pub fn main() -> u8 {
         let as_json = has_flag(args.view_of(), "--json")
         if cmd == "health" {
             let profile = parse_profile_flag(args.view_of())
-            let snap = collect_windows_posture()
-            let hard = bt_hardening.evaluate_posture(snap, profile)
-            let ports = collect_listening_ports()
-            let port_findings = bt_exposure.audit_listening_ports(ports.view_of())
-            let auto_entries = collect_windows_autoruns()
-            let auto_findings = bt_autoruns.audit_autostarts(auto_entries.view_of())
-            let apps = collect_windows_installed_apps()
-            let key = random_or_fallback_key()
-            let vdb = bt_vuln.default_db(key)
-            match load_verified_feed_from_args(args.view_of(), 0u64) {
-                FeedLoadResult.None => {}
-                FeedLoadResult.Loaded(vb) => {
-                    let dummy_sig = bt_sigs.new_db(key)
-                    let dummy_web = bt_web.new_db(key)
-                    let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut dummy_web, mut vdb)
-                }
+            let feed_opt: Option<bt_intel.VerifiedBundle> = match load_verified_feed_from_args(args.view_of(), 0u64) {
+                FeedLoadResult.None => Option.None,
+                FeedLoadResult.Loaded(vb) => Option.Some(vb),
                 FeedLoadResult.Failed => { return 2u8 }
             }
-            let vuln_findings = bt_vuln.audit_items(apps.view_of(), vdb)
-            let score = compute_health_score(hard.score, port_findings.len(), auto_findings.len(), vuln_findings.len())
-            if as_json {
-                let text = "{\"health_score\":${score},\"profile\":\"${bt_hardening.profile_name(profile)}\",\"hardening_score\":${hard.score},\"hardening_grade\":\"${hard.grade}\",\"hardening_failed\":${hard.failed},\"listening_ports\":${ports.len()},\"port_risks\":${port_findings.len()},\"autorun_entries\":${auto_entries.len()},\"autorun_risks\":${auto_findings.len()},\"installed_apps\":${apps.len()},\"vulnerabilities\":${vuln_findings.len()}}\n"
-                if !write_out_quiet(text) { return 2u8 }
-            } else {
-                let out = std.bytes.Bytes.with_capacity(512u64)
-                out.push_str("=== BloodTest Home PC Health Score: ${score}/100 (profile=${bt_hardening.profile_name(profile)}) ===\n")
-                out.push_str("  Hardening:      ${hard.score}/100 (Grade ${hard.grade}, ${hard.failed} failed, ${hard.unknown} skipped)\n")
-                out.push_str("  Open Ports:     ${ports.len()} listening, ${port_findings.len()} LAN-exposed risks\n")
-                out.push_str("  Autoruns:       ${auto_entries.len()} startup entries, ${auto_findings.len()} suspicious\n")
-                out.push_str("  Installed Apps: ${apps.len()} checked, ${vuln_findings.len()} known CVEs flagged\n")
-                if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
-            }
-            if port_findings.is_empty() && auto_findings.is_empty() && vuln_findings.is_empty() && hard.failed == 0u32 {
-                return 0u8
-            }
-            return 1u8
+            let (code, text) = run_health_checkup(profile, feed_opt, as_json)
+            if !write_out_quiet(text) { return 2u8 }
+            return code
         }
         if cmd == "audit-ports" {
-            let ports = collect_listening_ports()
-            let findings = bt_exposure.audit_listening_ports(ports.view_of())
-            if !write_out_quiet(format_ports_output(ports.view_of(), findings.view_of(), as_json)) { return 2u8 }
-            return if findings.is_empty() { 0u8 } else { 1u8 }
+            let pc = collect_listening_ports_status()
+            let findings = bt_exposure.audit_listening_ports(pc.ports.view_of())
+            if !write_out_quiet(format_ports_output(pc.ports.view_of(), findings.view_of(), as_json)) { return 2u8 }
+            if !findings.is_empty() { return 1u8 }
+            return if pc.status == CollectStatus.Checked { 0u8 } else { 3u8 }
         }
         if cmd == "audit-hardening" {
             let profile = parse_profile_flag(args.view_of())
-            let snap = collect_windows_posture()
-            let rep = bt_hardening.evaluate_posture(snap, profile)
+            let pc = collect_windows_posture_status()
+            let rep = bt_hardening.evaluate_posture(pc.snapshot, profile)
             if !write_out_quiet(format_hardening_output(rep, as_json)) { return 2u8 }
-            return if rep.failed == 0u32 { 0u8 } else { 1u8 }
+            if rep.failed > 0u32 { return 1u8 }
+            return if pc.status == CollectStatus.Checked { 0u8 } else { 3u8 }
         }
         if cmd == "audit-autoruns" {
-            let entries = collect_windows_autoruns()
-            let findings = bt_autoruns.audit_autostarts(entries.view_of())
-            if !write_out_quiet(format_autoruns_output(entries.view_of(), findings.view_of(), as_json)) { return 2u8 }
-            return if findings.is_empty() { 0u8 } else { 1u8 }
+            let ac = collect_windows_autoruns_status()
+            let findings = bt_autoruns.audit_autostarts(ac.entries.view_of())
+            if !write_out_quiet(format_autoruns_output(ac.entries.view_of(), findings.view_of(), as_json)) { return 2u8 }
+            if !findings.is_empty() { return 1u8 }
+            return if ac.status == CollectStatus.Checked { 0u8 } else { 3u8 }
         }
         if cmd == "audit-vulns" {
             let items = Vec.new<bt_vuln.InstalledItem>()
+            let coll_status = CollectStatus.Checked
             match parse_path_flag(args.view_of()) {
                 Option.Some(dir) => {
                     collect_lockfile_items(dir, 0u32, mut items)
                 }
                 Option.None => {
-                    let apps = collect_windows_installed_apps()
-                    for a in move apps {
+                    let appsc = collect_windows_installed_apps_status()
+                    coll_status = appsc.status
+                    for a in move appsc.items {
                         items.push(move a)
                     }
                 }
@@ -211,101 +189,22 @@ pub fn main() -> u8 {
             }
             let findings = bt_vuln.audit_items(items.view_of(), db)
             if !write_out_quiet(format_vulns_output(items.view_of(), findings.view_of(), as_json)) { return 2u8 }
-            return if findings.is_empty() { 0u8 } else { 1u8 }
+            if !findings.is_empty() { return 1u8 }
+            return if coll_status == CollectStatus.Checked { 0u8 } else { 3u8 }
         }
         if cmd == "audit-adw" {
-            let hosts_opt: Option<str> = try {
-                Option.Some(std.sys.Fs.read_text("C:\\Windows\\System32\\drivers\\etc\\hosts")?)
-            } catch {
-                std.sys.IoError { .. } => Option.None
-                std.Malformed { .. } => Option.None
-            }
-            let findings = match hosts_opt {
-                Option.Some(hosts_txt) => bt_adw.audit_hosts_file(hosts_txt),
-                Option.None => Vec.new<bt_adw.AdwFinding>(),
-            }
-            let proxy_on = reg_dword_eq("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "ProxyEnable", 1u64) ?? false
-            if proxy_on {
-                let psrv = reg_query_value_text("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings", "ProxyServer") ?? ""
-                for pf in move bt_adw.audit_proxy_config(true, psrv) {
-                    findings.push(move pf)
-                }
-            }
-            let apps = collect_windows_installed_apps()
-            let app_names = Vec.with_capacity<str>(apps.len())
-            for a in apps {
-                app_names.push(a.name.clone())
-            }
-            for pup in move bt_adw.audit_pup_names(app_names.view_of()) {
-                findings.push(move pup)
-            }
-            let out = std.bytes.Bytes.with_capacity(256u64)
-            if as_json {
-                out.push_str("{\"findings\":[")
-                for i in 0u64..findings.len() {
-                    if i > 0u64 { out.push_str(",") }
-                    let f = findings[i]
-                    out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"category\":\"${bt_core.category_name(f.category)}\",\"location\":\"${json_escape(f.location)}\",\"name\":\"${json_escape(f.name)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"reason\":\"${json_escape(f.reason)}\",\"fix\":\"${json_escape(f.fix_hint)}\"}")
-                }
-                out.push_str("]}\n")
-            } else {
-                out.push_str("Adware & PUP Audit: ${findings.len()} finding(s)\n")
-                for f in findings {
-                    out.push_str("  - [${bt_core.severity_name(f.severity)}] ${f.rule_id} (${f.location}) ${f.name}: ${f.reason}\n")
-                }
-            }
-            if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
-            return if findings.is_empty() { 0u8 } else { 1u8 }
+            let out_txt = build_adw_json()
+            if !write_out_quiet(out_txt) { return 2u8 }
+            if out_txt.contains("\"rule_id\":") { return 1u8 }
+            if !out_txt.contains("\"collector_status\":\"checked\"") { return 3u8 }
+            return 0u8
         }
         if cmd == "audit-rootkit" {
-            let args_r = Vec.new<str>()
-            args_r.push("query")
-            args_r.push("HKLM\\SYSTEM\\CurrentControlSet\\Services")
-            args_r.push("/s")
-            args_r.push("/v")
-            args_r.push("ImagePath")
-            let raw_txt = run_readonly_cmd("reg.exe", move args_r) ?? ""
-            let driver_paths = Vec.new<str>()
-            for line in raw_txt.lines() {
-                let l = line.trim()
-                if l.contains(".sys") {
-                    let marker = "REG_EXPAND_SZ"
-                    let pos_opt: Option<u64> = try {
-                        Option.Some(l.find(marker)?)
-                    } catch {
-                        std.NotFound => try {
-                            Option.Some(l.find("REG_SZ")?)
-                        } catch {
-                            std.NotFound => Option.None
-                        }
-                    }
-                    match pos_opt {
-                        Option.Some(idx) => {
-                            let val = l[idx..l.len()].trim()
-                            driver_paths.push(val.clone())
-                        }
-                        Option.None => {}
-                    }
-                }
-            }
-            let findings = bt_rootkit.audit_driver_paths(driver_paths.view_of())
-            let out = std.bytes.Bytes.with_capacity(256u64)
-            if as_json {
-                out.push_str("{\"drivers_checked\":${driver_paths.len()},\"findings\":[")
-                for i in 0u64..findings.len() {
-                    if i > 0u64 { out.push_str(",") }
-                    let f = findings[i]
-                    out.push_str("{\"rule_id\":\"${json_escape(f.rule_id)}\",\"severity\":\"${bt_core.severity_name(f.severity)}\",\"target\":\"${json_escape(f.target)}\",\"reason\":\"${json_escape(f.reason)}\"}")
-                }
-                out.push_str("]}\n")
-            } else {
-                out.push_str("Rootkit Driver Path Audit (drivers=${driver_paths.len()}, findings=${findings.len()})\n")
-                for f in findings {
-                    out.push_str("  - [${bt_core.severity_name(f.severity)}] ${f.rule_id} ${f.target}: ${f.reason}\n")
-                }
-            }
-            if !write_out_quiet(out.to_str() ?? "") { return 2u8 }
-            return if findings.is_empty() { 0u8 } else { 1u8 }
+            let out_txt = build_rootkit_json()
+            if !write_out_quiet(out_txt) { return 2u8 }
+            if out_txt.contains("\"rule_id\":") { return 1u8 }
+            if !out_txt.contains("\"collector_status\":\"checked\"") { return 3u8 }
+            return 0u8
         }
         if cmd == "check-scam" {
             if args.len() < 2u64 {

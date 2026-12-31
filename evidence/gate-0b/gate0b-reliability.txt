@@ -1,0 +1,13 @@
+✔ N1: health never scores incomplete checks across all 4 areas, failure modes, and UI (87936.1245ms)
+✔ N2: 8 concurrent processes never create two vault keys across 50 rounds; key_id mismatch refused (214096.8588ms)
+✔ N3: no-overwrite restore, crash stages, pre-delete file-changed guard, and needs_attention listing (13948.7566ms)
+✔ N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missing dir exits 2 on CLI and daemon (519.9802ms)
+✔ N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only (732.9469ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 317334.3103

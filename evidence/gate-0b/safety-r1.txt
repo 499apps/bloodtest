@@ -1,0 +1,12 @@
+✔ R1: 1,000 random files survive quarantine and restore byte-for-byte via CLI and daemon (15511.1266ms)
+✔ R1: crash/stop at every quarantine stage keeps original intact or restorable copy (7878.855ms)
+✔ R1: legacy plain-text vault.key migrates safely and existing blob restores (3111.2344ms)
+✔ R1: quarantine is off by default without --yes in both CLI and daemon (160.7343ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26760.8688

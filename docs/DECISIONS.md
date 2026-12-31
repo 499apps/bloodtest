@@ -63,3 +63,25 @@ Baseline commit audited: `4d64dd4` (`main`), audited on `2026-12-30`.
 
 ### D6. GitHub Actions Disabled (`F12`)
 - **Decision:** Repository setting `actions/permissions.enabled` is `false`. Because enabling GitHub Actions is a repository write outside the working branch, we document it in `evidence/gate-0/NOT-VERIFIED.md` and ask the user to enable Actions and configure `BLOODTEST_FEED_SEED_HEX` at Gate 0. `intel-feed.yml` now fails closed if `BLOODTEST_FEED_SEED_HEX` is unset so no ephemeral signing keys are ever published.
+
+---
+
+## 3. Gate 0b Decisions (Brief 2 — N1–N5)
+
+### D7. Exit Code Contract & Existing Callers Audit (N4)
+- **Existing readers audited:**
+  - `tests/backend.test.mjs`: expects `0` (clean scan/help/version/restore/purge), `1` (threat/malicious URL/scam found), `2` (wrong pubkey / error).
+  - `tests/safety-r1.test.mjs`: expects `1` (threat detected in scan/daemon), `0` (restore success), `2` (daemon `--quarantine` without `--yes`).
+  - `tests/cve-feed.test.mjs`: expects `2` (wrong pubkey / insecure URL).
+- **Unified exit codes (all scan/audit/daemon commands):**
+  - `0` — Clean and complete (0 threats, 0 skipped / all areas checked)
+  - `1` — Threats, risks, or failed checks found (**wins over incomplete**)
+  - `2` — Could not start, invalid args, missing root folder, fatal key/vault error, or restore refused
+  - `3` — Incomplete (0 threats, but ≥ 1 item skipped or ≥ 1 main area not checked)
+
+### D8. Single Shared Quarantine Guard (N5)
+- **Decision:** Place the single canonical quarantine gate in `packages/key-service/bt_guard.blood` (`bt_keys.check_may_quarantine` and `bt_keys.safe_quarantine_file_stop_at`). Both `bt_cli` and `bt_daemon` call `bt_keys.safe_quarantine_file_stop_at` exclusively (enforced by static source test in `tests/gate0b-reliability.test.mjs`).
+- **Resolution & Fail-Closed:** Resolve relative paths, `.`/`..`, and symlinks via `std.sys.Fs.resolve`; on Windows normalize 8.3 short paths (`~`) via Win32 `GetLongPathNameW`; refuse the entire Windows folder (`SystemRoot` / `WINDIR` / `:/windows/`). Signature verification has 3 verdicts (`SafeToQuarantine`, `Protected`, `CouldNotTell`); any timeout, spawn error, or missing sentinel returns `CouldNotTell` and refuses quarantine.
+
+### D9. Cross-Process Vault Key Locking & Key ID (N2)
+- **Decision:** Wrap every key load, create, and legacy plain-text migration in an exclusive OS file lock on `<vault_dir>/vault.key.lock` via `std.sys.Fs.lock(fd, std.os.FlockMode.Exclusive)`. Replace silent `Fs.exists` `IoError => false` catches with fail-closed `KeyError.IoError`. Persist new keys via temp file + durable sync + exclusive hard-link (`link_os`) or `CreateNew` fallback so an existing key can never be overwritten. Record a 16-hex `key_id` (`SHA-256("BloodTestKeyIdV1:" || key)[0..16]`) in `vault.key.id` and in new `.btqm` records (empty `key_id` stays readable for pre-Gate-0b vaults).

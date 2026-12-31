@@ -1,0 +1,339 @@
+namespace bt_keys
+
+/// Three-state verdict returned by the single shared quarantine guard (N5).
+@derive(Copy, Eq, Show)
+pub enum GuardVerdict {
+    SafeToQuarantine,
+    Protected,
+    CouldNotTell,
+}
+
+/// Stable verdict label for CLI/JSON/daemon output.
+pub fn guard_verdict_name(v: GuardVerdict) -> str {
+    match v {
+        GuardVerdict.SafeToQuarantine => "safe_to_quarantine",
+        GuardVerdict.Protected => "protected",
+        GuardVerdict.CouldNotTell => "could_not_tell",
+    }
+}
+
+/// Result of checking whether a path is allowed to be quarantined.
+pub struct GuardCheck {
+    pub verdict: GuardVerdict,
+    pub reason: str,
+    pub resolved_path: str,
+}
+
+/// Outcome of the single shared quarantine entry point used by CLI and daemon.
+pub enum SafeQuarantineOutcome {
+    Quarantined(bt_quarantine.QuarantineRecord),
+    Refused { verdict: GuardVerdict, reason: str },
+    Failed(str),
+}
+
+/// Fast pure-Blood pre-check: returns true when a file could carry an embedded Authenticode
+/// signature OR a Windows catalog signature (`CatRoot`).
+/// Core Windows PE binaries (`notepad.exe`, `explorer.exe`, `cmd.exe`, `.dll`, `.sys`) are
+/// catalog-signed with a zero PE Security Directory, so every valid PE/MSI must be verified.
+pub fn may_carry_authenticode(path: str, data: [u8]) -> bool {
+    let lower = std.text.ascii_lower_str(path)
+    if lower.ends_with(".ps1") || lower.ends_with(".psm1") {
+        let marker = std.bytes.of_str("# SIG # Begin signature block")
+        let pos = std.bytes.find(data, 0u64, data.len(), marker.view_of())
+        return pos < data.len()
+    }
+    if lower.ends_with(".msi") {
+        return true
+    }
+    if lower.ends_with(".exe") || lower.ends_with(".dll") || lower.ends_with(".sys") || lower.ends_with(".ocx") || lower.ends_with(".cpl") || lower.ends_with(".scr") {
+        if data.len() >= 0x40u64 && data[0u64] == 0x4du8 && data[1u64] == 0x5au8 {
+            return true
+        }
+        return false
+    }
+    false
+}
+
+priv fn expand_windows_long_path(path: str) -> Option<str> needs { std.sys.Process } {
+    let ps = "Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public class BtLp { [DllImport(\"kernel32.dll\", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int GetLongPathName(string s, StringBuilder l, int c); }'; $$p=[Console]::In.ReadToEnd().Trim(); if([string]::IsNullOrEmpty($$p)){exit 2}; $$full=[System.IO.Path]::GetFullPath($$p); $$sb=New-Object System.Text.StringBuilder 4096; $$n=[BtLp]::GetLongPathName($$full,$$sb,$$sb.Capacity); if($$n -gt 0 -and $$n -lt $$sb.Capacity){ [Console]::Out.Write($$sb.ToString()) } else { [Console]::Out.Write($$full) }"
+    let base = std.sys.command("powershell.exe")
+    let args = Vec.new<str>()
+    args.push("-NoProfile")
+    args.push("-NonInteractive")
+    args.push("-Command")
+    args.push(ps)
+    let cmd = std.sys.Command {
+        program: base.program,
+        args: move args,
+        cwd: base.cwd,
+        env: base.env,
+        stdout: base.stdout,
+        stderr: base.stderr,
+        timeout_ns: 6000000000u64,
+        raw_win_args: base.raw_win_args,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Pipe,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        own_group: false,
+        reset_sigpipe: false,
+        detached: false,
+    }
+    let child = try {
+        std.sys.spawn_io(cmd, opts)?
+    } catch {
+        std.sys.IoError { .. } => { return Option.None }
+    }
+    let wrote = try {
+        child.write_all(std.bytes.of_str(path).view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !wrote {
+        child.abort()
+        return Option.None
+    }
+    child.close_stdin()
+    let out = try {
+        child.close()?
+    } catch {
+        std.sys.IoError { .. } => { return Option.None }
+    }
+    match out.status {
+        std.sys.Exit.Code { code: 0u8 } => {
+            let t = out.stdout.trim()
+            if t.is_empty() { Option.None } else { Option.Some(t.clone()) }
+        }
+        _ => Option.None,
+    }
+}
+
+priv fn strip_windows_device_prefix(s: str) -> str {
+    if s.starts_with("\\\\?\\") || s.starts_with("//?/") || s.starts_with("\\\\.\\") || s.starts_with("//./") {
+        return s[4u64..s.len()].clone()
+    }
+    s.clone()
+}
+
+/// Resolves relative segments, symlinks, and (on Windows) 8.3 short names (`~`).
+/// Fails closed with `Option.None` if resolution fails or times out.
+pub fn resolve_canonical_path(file_path: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let raw_resolved = try {
+        std.sys.Fs.resolve(file_path)?
+    } catch {
+        std.sys.IoError { .. } => { return Option.None }
+    }
+    let resolved = strip_windows_device_prefix(raw_resolved)
+    if is_windows() && resolved.contains("~") {
+        return expand_windows_long_path(resolved)
+    }
+    Option.Some(resolved)
+}
+
+priv fn norm_slash_lower(s: str) -> str {
+    let n0 = std.text.ascii_lower_str(s.replace("\\", "/"))
+    let n = if n0.starts_with("//?/") || n0.starts_with("//./") {
+        n0[4u64..n0.len()].clone()
+    } else {
+        n0
+    }
+    if n.len() > 1u64 && n.ends_with("/") {
+        n[0u64..n.len() - 1u64].clone()
+    } else {
+        n
+    }
+}
+
+/// Checks whether a canonical resolved path lies inside the Windows folder or protected OS dirs.
+pub fn is_protected_windows_or_os_path(resolved_path: str) -> bool needs { std.sys.Env } {
+    if bt_quarantine.is_protected_system_path(resolved_path) {
+        return true
+    }
+    let norm = norm_slash_lower(resolved_path)
+    match std.sys.Env.var("SystemRoot") {
+        Option.Some(sr) if !sr.is_empty() => {
+            let srn = norm_slash_lower(sr)
+            if norm == srn || norm.starts_with("${srn}/") {
+                return true
+            }
+        }
+        _ => {}
+    }
+    match std.sys.Env.var("WINDIR") {
+        Option.Some(wd) if !wd.is_empty() => {
+            let wdn = norm_slash_lower(wd)
+            if norm == wdn || norm.starts_with("${wdn}/") {
+                return true
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
+/// Checks Windows Authenticode signature fail-closed:
+/// returns `Protected` if valid Microsoft signature, `SafeToQuarantine` if cleanly verified non-MS/unsigned,
+/// and `CouldNotTell` on ANY spawn failure, timeout, non-zero exit, or missing sentinel.
+priv fn check_ms_signature(resolved_path: str, data: [u8]) -> GuardVerdict needs { std.sys.Env, std.sys.Process } {
+    if !is_windows() || !may_carry_authenticode(resolved_path, data) {
+        return GuardVerdict.SafeToQuarantine
+    }
+    match std.sys.Env.var("BLOODTEST_TEST_SIG_TIMEOUT") {
+        Option.Some(v) if v == "1" => { return GuardVerdict.CouldNotTell }
+        _ => {}
+    }
+    let ps = "$$env:PSModulePath=Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\\v1.0\\Modules'; $$p=[Console]::In.ReadToEnd().Trim(); if([string]::IsNullOrEmpty($$p)){exit 2}; try { Import-Module (Join-Path $$env:PSModulePath 'Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1') -ErrorAction Stop | Out-Null; $$s=Get-AuthenticodeSignature -LiteralPath $$p -ErrorAction Stop; if($$s.Status -eq 'Valid' -and $$s.SignerCertificate -and $$s.SignerCertificate.Subject -like '*CN=Microsoft*'){ [Console]::Out.Write('BT_MS_SIGNED') } else { [Console]::Out.Write('BT_NOT_MS_SIGNED') } } catch { exit 3 }"
+    let base = std.sys.command("powershell.exe")
+    let args = Vec.new<str>()
+    args.push("-NoProfile")
+    args.push("-NonInteractive")
+    args.push("-Command")
+    args.push(ps)
+    let cmd = std.sys.Command {
+        program: base.program,
+        args: move args,
+        cwd: base.cwd,
+        env: base.env,
+        stdout: base.stdout,
+        stderr: base.stderr,
+        timeout_ns: 15000000000u64,
+        raw_win_args: base.raw_win_args,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Pipe,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        own_group: false,
+        reset_sigpipe: false,
+        detached: false,
+    }
+    let child = try {
+        std.sys.spawn_io(cmd, opts)?
+    } catch {
+        std.sys.IoError { .. } => { return GuardVerdict.CouldNotTell }
+    }
+    let wrote = try {
+        child.write_all(std.bytes.of_str(resolved_path).view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !wrote {
+        child.abort()
+        return GuardVerdict.CouldNotTell
+    }
+    child.close_stdin()
+    let out = try {
+        child.close()?
+    } catch {
+        std.sys.IoError { .. } => { return GuardVerdict.CouldNotTell }
+    }
+    match out.status {
+        std.sys.Exit.Code { code: 0u8 } => {
+            if out.stdout.contains("BT_MS_SIGNED") {
+                GuardVerdict.Protected
+            } else if out.stdout.contains("BT_NOT_MS_SIGNED") {
+                GuardVerdict.SafeToQuarantine
+            } else {
+                GuardVerdict.CouldNotTell
+            }
+        }
+        _ => GuardVerdict.CouldNotTell,
+    }
+}
+
+/// Single shared guard deciding whether a file may be quarantined.
+/// Never returns `SafeToQuarantine` if path resolution or signature verification fails.
+pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    // Reject obvious protected literal paths first even before spawning anything.
+    if is_protected_windows_or_os_path(file_path) {
+        return GuardCheck {
+            verdict: GuardVerdict.Protected,
+            reason: "protected_system_file",
+            resolved_path: file_path.clone(),
+        }
+    }
+    let Option.Some(resolved) = resolve_canonical_path(file_path) else {
+        return GuardCheck {
+            verdict: GuardVerdict.CouldNotTell,
+            reason: "path_resolve_failed",
+            resolved_path: file_path.clone(),
+        }
+    }
+    if is_protected_windows_or_os_path(resolved) {
+        return GuardCheck {
+            verdict: GuardVerdict.Protected,
+            reason: "protected_system_file",
+            resolved_path: resolved,
+        }
+    }
+    let sig_verdict = check_ms_signature(resolved, data)
+    match sig_verdict {
+        GuardVerdict.Protected => GuardCheck {
+            verdict: GuardVerdict.Protected,
+            reason: "signed_microsoft_binary",
+            resolved_path: resolved,
+        },
+        GuardVerdict.CouldNotTell => GuardCheck {
+            verdict: GuardVerdict.CouldNotTell,
+            reason: "signature_check_could_not_tell",
+            resolved_path: resolved,
+        },
+        GuardVerdict.SafeToQuarantine => GuardCheck {
+            verdict: GuardVerdict.SafeToQuarantine,
+            reason: "ok",
+            resolved_path: resolved,
+        },
+    }
+}
+
+/// Single shared quarantine entry point called by BOTH `bt_cli` and `bt_daemon`.
+/// Always runs `check_may_quarantine` before touching the vault or the user's file.
+pub fn safe_quarantine_file_stop_at(
+    vault_dir: str,
+    file_path: str,
+    data: [u8],
+    det: bt_core.Detection,
+    key: [u8; 32],
+    stop_stage: u8,
+) -> SafeQuarantineOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock } {
+    let guard = check_may_quarantine(file_path, data)
+    if guard.verdict != GuardVerdict.SafeToQuarantine {
+        return SafeQuarantineOutcome.Refused {
+            verdict: guard.verdict,
+            reason: guard.reason,
+        }
+    }
+    let pre_del_delay = test_delay_ms_from_env("BLOODTEST_TEST_PRE_DELETE_DELAY_MS")
+    if stop_stage == 0u8 && pre_del_delay > 0u64 {
+        let staged = try {
+            let rec = bt_quarantine.quarantine_file_stop_at(vault_dir, guard.resolved_path, det, key, 4u8)?
+            Option.Some(rec)
+        } catch {
+            std.sys.IoError { .. } => { return SafeQuarantineOutcome.Failed("io_error") }
+            e => { return SafeQuarantineOutcome.Failed(bt_quarantine.vault_error_name(e)) }
+        }
+        let Option.Some(rec) = staged else { return SafeQuarantineOutcome.Failed("verify_failed") }
+        std.sys.Clock.sleep(std.time.millis(pre_del_delay.to_i64()))
+        let fin = try {
+            bt_quarantine.finalize_remove_if_unchanged(guard.resolved_path, rec.sha256, rec.size)?
+            ""
+        } catch {
+            std.sys.IoError { .. } => "io_error"
+            e => bt_quarantine.vault_error_name(e)
+        }
+        if !fin.is_empty() {
+            return SafeQuarantineOutcome.Failed(fin)
+        }
+        return SafeQuarantineOutcome.Quarantined(rec)
+    }
+    try {
+        let rec = bt_quarantine.quarantine_file_stop_at(vault_dir, guard.resolved_path, det, key, stop_stage)?
+        SafeQuarantineOutcome.Quarantined(rec)
+    } catch {
+        std.sys.IoError { .. } => SafeQuarantineOutcome.Failed("io_error")
+        e => SafeQuarantineOutcome.Failed(bt_quarantine.vault_error_name(e))
+    }
+}

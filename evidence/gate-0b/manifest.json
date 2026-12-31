@@ -1,0 +1,49 @@
+{
+  "gate": "0b",
+  "branch": "phase0/truth-and-safety",
+  "base_commit": "56578c4dc6094a2c654628be63e217d700f50673",
+  "timestamp_utc": "2026-12-31T01:57:34Z",
+  "items": {
+    "N1": {
+      "title": "Never give a score for checks that did not run",
+      "status": "passed_local_windows",
+      "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "N2": {
+      "title": "Two scans must never create two vault keys",
+      "status": "passed_local_windows",
+      "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "N3": {
+      "title": "Make quarantine and restore safe",
+      "status": "passed_local_windows",
+      "before_proof": "evidence/gate-0b/before/n3-overwrite-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "N4": {
+      "title": "Finish the scan, and report what was skipped",
+      "status": "passed_local_windows",
+      "before_proof": "evidence/gate-0b/before/n4-skip-and-missing-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt"
+    },
+    "N5": {
+      "title": "Protect Microsoft and Windows files in every program",
+      "status": "passed_local_windows",
+      "before_proof": "evidence/gate-0b/before/n1-n2-n5-code-repro.txt",
+      "after_proof": "evidence/gate-0b/gate0b-reliability.txt",
+      "windows_unit_test": "evidence/gate-0b/blood-check-lint-test.txt"
+    }
+  },
+  "suites": {
+    "blood_unit_tests": "89/89 passed (0 errors, 0 warnings, 2 advice)",
+    "gate0b_reliability": "5/5 passed (317334ms)",
+    "safety_r1": "4/4 passed (26761ms)",
+    "security_r2": "1/1 passed (4983ms)",
+    "cve_feed": "2/2 passed (647ms)",
+    "backend": "4/4 passed (3337ms)",
+    "ui_ux": "2/2 passed (14795ms)"
+  },
+  "ci_run": "pending"
+}

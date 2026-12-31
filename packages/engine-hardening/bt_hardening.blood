@@ -177,10 +177,15 @@ pub fn evaluate_posture(snap: OsPostureSnapshot, profile: HardeningProfile) -> H
     } else {
         (earned * 100u32) / possible
     }
+    let grade: str = if possible == 0u32 {
+        "N/A"
+    } else {
+        grade_for_score(score)
+    }
     HardeningReport {
         profile,
         score,
-        grade: grade_for_score(score),
+        grade,
         passed,
         failed,
         unknown,

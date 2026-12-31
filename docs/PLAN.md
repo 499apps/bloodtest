@@ -60,11 +60,33 @@ Every gate produces `evidence/gate-N/` containing:
 | Phase | Deliverables | Gate Requirement | Approval Checkpoint |
 |---|---|---|---|
 | **Phase 0: Truth & Safety** | R1, R2, `bt_cli.blood` split, F1–F13 diagnosis & honest README/docs/installer cleanup, prepared `site/public/` correction, fail-closed `intel-feed.yml` | F1–F4 before & after proof; 1,000-file & crash-stage R1 tests; R2 hostile-client tests; zero untested claims in README/site; Draft PR opened | **Notify user**; request approval to deploy website fix, enable GitHub Actions, and set `BLOODTEST_FEED_SEED_HEX` |
+| **Gate 0b: Reliability (N1–N5)** | N1 honest collector statuses, N2 locked key service + key ID, N3 safe non-overwriting restore + pre-delete check + vault issue listing, N4 resilient scan + exit codes `0/1/2/3`, N5 shared canonical + fail-closed quarantine guard | Before & after proof in `evidence/gate-0b/`; `tests/gate0b-reliability.test.mjs` + repaired `tests/safety-r1.test.mjs` kill test; all 3 OS CI green on `phase0/truth-and-safety` | **STOP — User reviews & approves PR #1 merge** |
+| **Gate 0c: Server, Feed & Versions (N6–N8)** | N6 resilient HTTP server + `send_from` loop + `503` backpressure, N7 stateful feed memory + anti-downgrade + 7-day stale warning, N8 full-part version comparison + exact app matching | Before & after proof in `evidence/gate-0c/`; 5 MB slow-reader & 1,000 dropped-connection tests; feed retention/withdrawal/rollback tests; ≥ 40 version pairs | Continue to Gate 0d on green CI |
+| **Gate 0d: Speed (N9–N10)** | N9 single-pass Aho-Corasick pattern scan, N10 single-collection cached checkup + grouped registry reads + startup feed load + progressive sections | Before & after median/range (≥ 5 runs) in `evidence/gate-0d/`; 10,000-case parity test; 1,000 patterns on 16 MB < 1s; ≤ 15 processes/refresh; CI perf gate | **STOP — Send results in ≤ 10 lines** |
 | **Phase 1: The Checkup** | R3 installer + portable ZIP, R4 bundled/signed feed + version matching, R5 fixes 1–3, "Check my PC" first-run UX | Clean Win11 install → check → fix 1 → undo (< 3 min); Tester Cycle 1 | **STOP — User tries it** |
 | **Phase 2: Fix & Share** | All 8 R5 fixes + R8 private report & Helper view | All 8 fixes pass apply → verify → undo → verify in disposable Win VM; 0 PII leaks | Continue on passing proof |
 | **Phase 3: Scam Guard** | R6 WASM in CI, full-page stop screen, fake-support detector, "Is this a scam?", store drafts | Held-out ≥ 200 scam / ≥ 1,000 benign test set meets < 0.5% FP target | Continue on passing proof |
 | **Phase 4: Watch** | R7 Download watch & Startup watch agent | EICAR in Downloads subfolder < 5s; 8h run < 1% avg CPU & < 150 MB RAM | Continue on passing proof |
 | **Phase 5: Release Candidate** | R9 (`PROOF.md`, `CLAIMS.md`, SBOM, checksums, provenance), R10 name & launch kit | Fresh clone + fresh install pass everything; Tester cycles all ≥ 7/10 | **STOP — User decides on release** |
+
+---
+
+## Brief 2 — Reliability & Speed Hardening (N1–N10)
+
+Added after independent audit of PR #1 (`56578c4`). Completed **before Phase 1 starts**.
+
+| ID | Title | Gate | Swarm Lane | Owned File Areas | Primary Acceptance Test |
+|---|---|---|---|---|---|
+| **N1** | Never score checks that did not run | **0b** | Checkup | `packages/engine-hardening`, `packages/cli/bt_cli_collectors.blood`, `packages/cli/bt_cli.blood`, `packages/cli/bt_cli_format.blood`, `packages/cli/bt_cli_web.blood`, `packages/webui` | Force each collector to fail and time out one at a time; macOS/Linux `health` gives no score; dashboard shows "Not checked" + "Try again". |
+| **N2** | Two scans must never create two vault keys | **0b** | Vault | `packages/key-service/bt_keys.blood`, `packages/key-service/package.blood` | 8 concurrent processes × 50 rounds on empty vault (with test delay); every file restores byte-for-byte with matching `key_id` (real Windows DPAPI in CI). |
+| **N3** | Make quarantine and restore safe | **0b** | Vault | `packages/quarantine/bt_quarantine.blood`, `packages/cli/bt_cli_quarantine.blood`, `packages/webui`, `tests/safety-r1.test.mjs` | Name-taken refuses overwrite; crash at restore stages 1–3; file changed before delete preserved; damaged `.btqm` & orphan `.btq` listed under `needs_attention`; kill test polls `blobs/`. |
+| **N4** | Finish the scan and report what was skipped | **0b** | Scanner | `packages/cli/bt_cli_scan.blood`, `packages/daemon/bt_daemon.blood`, `packages/cli/bt_cli.blood`, `packages/webui` | Locked subfolder + 70 MB file + harmless threat still finds threat and lists skipped items; missing dir exits `2`; exit codes `0/1/2/3`. |
+| **N5** | Protect Microsoft and Windows files in every program | **0b** | Vault + Scanner | `packages/key-service/bt_guard.blood`, `packages/quarantine`, `packages/cli/bt_cli_scan.blood`, `packages/daemon/bt_daemon.blood` | Single shared guard used by CLI and daemon; relative path, symlink, 8.3 name, mixed case, sig timeout (`CouldNotTell`), copied MS-signed binary on Windows CI. |
+| **N6** | Keep the dashboard server running | **0c** | Checkup | `packages/cli/bt_cli_web.blood` | Slow reader gets ≥ 5 MB intact (hash checked); 1,000 dropped connections leave server healthy; `503` when full. |
+| **N7** | Give the threat feed a memory | **0c** | Feed | `scripts/fetch-cve-feed.mjs`, `packages/cli/bt_cli_feed.blood`, `.github/workflows/intel-feed.yml` | Keeps missing entries, removes withdrawn ones, refuses publish on source failure or >10% drop, refuses older feed version, 7-day stale warning, 30s+ download timeout. |
+| **N8** | Compare full version numbers | **0c** | Feed | `packages/engine-vuln/bt_vuln.blood`, `scripts/fetch-cve-feed.mjs` | ≥ 40 real version pairs (2/3/4/5 parts, pre-release, `<` vs `<=`) match in app & script; exact app-name match; unknown → "Could not compare". |
+| **N9** | Search all threat patterns in one pass | **0d** | Scanner | `packages/engine-signatures/bt_sigs.blood` | 10,000 random parity cases vs old matcher; 1,000 patterns on 16 MB < 1s; built-in only ≤ 10% slower. |
+| **N10** | Run the checkup once and share results | **0d** | Checkup | `packages/cli/bt_cli_collectors.blood`, `packages/cli/bt_cli_web.blood`, `packages/webui` | ≤ 15 processes per refresh on Windows CI, no duplicate command, ≤ 50% wall time, timestamped cache, progressive sections. |
 
 ---
 
