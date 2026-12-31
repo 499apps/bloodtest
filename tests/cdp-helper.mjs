@@ -430,7 +430,7 @@ export class CdpSession {
 
 export async function launchCdpBrowser({
   label = "cdp",
-  startupTimeoutMs = 10000,
+  startupTimeoutMs = 30000,
   chromePath = null,
   extraArgs = [],
   rawArgs = null,

@@ -35,3 +35,26 @@ This note records the exact evidence from both historical Windows CI browser fai
 - No assertions weakened or errors ignored.
 - No automatic retries or reruns added.
 - No changes to `packages/`.
+
+## 4. Measured Cold-Start Times on Commit `99eeb16` (Justifying 30s Timeout)
+Across Runs #1–#4 on commit `99eeb16ad71692eeb74b74e38679f5c104fd1c03` (all browser tests running alone via `--sequential`, zero `Network.loadingFailed`, zero port errors):
+
+- **Run `53014977466`** (attempt 1, 7/7 passed):
+  - Windows `N1-all-failed` (cold): `6464ms` (`dap=4589ms`); warm: `268ms` / `385ms` / `309ms`
+  - Windows `ui-ux-demo` (cold): `4712ms` (`dap=4002ms`); warm `ui-ux-site`: `243ms`
+  - macOS `N1-all-failed` (cold): `4476ms`; warm: `844–2020ms`
+  - Ubuntu `N1-all-failed` (cold): `618ms`; warm: `179–203ms`
+- **Run `53015583318`** (attempt 1, 7/7 passed):
+  - Windows `N1-all-failed` (cold): `4776ms` (`dap=3787ms`); warm: `227ms` / `277ms` / `295ms`
+  - Windows `ui-ux-demo` (cold): `5165ms` (`dap=4221ms`); warm `ui-ux-site`: `333ms`
+  - macOS `N1-all-failed` (cold): `4715ms`
+- **Run `53016156818`** (attempt 1, 7/7 passed):
+  - Windows `N1-all-failed` (cold): `5601ms` (`dap=4190ms`); warm: `299ms` / `312ms` / `398ms`
+  - Windows `ui-ux-demo` (cold): `3792ms` (`dap=2914ms`); warm `ui-ux-site`: `307ms`
+- **Run `53016744257`** (attempt 1, 4/4 Windows passed; Ubuntu failed on 10s cold-start timeout):
+  - Windows `N1-all-failed` (cold): `5640ms` (`dap=4374ms`); warm: `308ms` / `427ms` / `257ms`
+  - Windows `ui-ux-demo` (cold): `4564ms` (`dap=3663ms`); warm `ui-ux-site`: `659ms`
+  - macOS `N1-all-failed` (cold): `4855ms`; warm: `771–872ms`
+  - Ubuntu `N1-all-failed` (cold): **timed out at `10001ms`** waiting for `DevToolsActivePort` with `exitCode=running`, `exitSignal=none`, `tcp=total=50`, and only 6 benign `dbus/bus.cc:405` messages (no crash, no port collision). Subsequent warm launches in the exact same run succeeded immediately (`ui-ux-demo`: `180ms`, `ui-ux-site`: `207ms`).
+
+Because first-launch Chrome cold starts on fresh CI VMs regularly consume 4.5–6.5s on Windows/macOS and exceeded 10.0s on Ubuntu even with no parallel tests, the CDP startup timeout was raised from `10000ms` to `30000ms`. Real crashes still fail fast (`< 5s`, verified by the `fake-early-exit` unit test) because `launchCdpBrowser` monitors `state.exited`.

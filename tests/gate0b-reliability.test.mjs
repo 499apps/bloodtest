@@ -65,7 +65,7 @@ function getFreePort() {
 async function withCdp(labelOrFn, maybeFn) {
   const label = typeof labelOrFn === "string" ? labelOrFn : "gate0b-cdp";
   const fn = typeof labelOrFn === "function" ? labelOrFn : maybeFn;
-  const browser = await launchCdpBrowser({ label, startupTimeoutMs: 10000 });
+  const browser = await launchCdpBrowser({ label, startupTimeoutMs: 30000 });
   try {
     await fn((method, params = {}) => browser.send(method, params), browser);
   } catch (err) {
