@@ -117,19 +117,175 @@ priv fn strip_windows_device_prefix(s: str) -> str {
     s.clone()
 }
 
-/// Resolves relative segments, symlinks, and (on Windows) 8.3 short names (`~`).
+priv struct DirCacheEntry {
+    raw_dir: str,
+    dev: u64,
+    inode: u64,
+    inode_hi: u64,
+    long_dir: str,
+}
+
+priv struct EnvRootEntry {
+    var_name: str,
+    raw_val: str,
+    unresolvable: bool,
+    resolved_norm: str,
+}
+
+/// Per-scan cache for Windows 8.3 directory expansions and canonical protected roots.
+/// Always re-verifies live `std.sys.Fs.resolve` and `(dev, inode, inode_hi)` on both raw and
+/// remembered long paths so a changed symlink or swapped folder can never reuse a stale entry.
+pub struct GuardCache {
+    priv dirs: Vec<DirCacheEntry>,
+    priv env_roots: Vec<EnvRootEntry>,
+}
+
+/// Creates an empty per-scan guard cache.
+pub fn new_guard_cache() -> GuardCache {
+    GuardCache {
+        dirs: Vec.new<DirCacheEntry>(),
+        env_roots: Vec.new<EnvRootEntry>(),
+    }
+}
+
+priv fn split_parent_and_name(path: str) -> (str, str) {
+    let bytes = std.bytes.of_str(path)
+    let len = bytes.len()
+    if len == 0u64 {
+        return ("", "")
+    }
+    let last_sep: u64 = len
+    let i: u64 = len
+    while i > 0u64 {
+        i = i - 1u64
+        let b = bytes[i]
+        if b == 47u8 || b == 92u8 {
+            last_sep = i
+            break
+        }
+    }
+    if last_sep >= len || last_sep == 0u64 || last_sep + 1u64 >= len {
+        return ("", path.clone())
+    }
+    let parent = path[0u64..last_sep].clone()
+    if parent.ends_with(":") {
+        return ("", path.clone())
+    }
+    let name = path[last_sep + 1u64..len].clone()
+    (parent, name)
+}
+
+priv fn join_win_path(parent: str, name: str) -> str {
+    if parent.ends_with("\\") || parent.ends_with("/") {
+        "${parent}${name}"
+    } else {
+        "${parent}\\${name}"
+    }
+}
+
+priv fn has_valid_file_id(st: std.sys.Stat) -> bool {
+    st.dev != 0u64 || st.inode != 0u64 || st.inode_hi != 0u64
+}
+
+priv fn same_dir_id(a: std.sys.Stat, b: std.sys.Stat) -> bool {
+    a.dev == b.dev && a.inode == b.inode && a.inode_hi == b.inode_hi
+}
+
+priv fn lookup_cached_long_dir(cache: GuardCache, parent_dir: str, st_raw: std.sys.Stat) -> Option<str> needs { std.sys.Fs } {
+    if st_raw.kind != std.sys.FileKind.Dir || !has_valid_file_id(st_raw) {
+        return Option.None
+    }
+    for entry in cache.dirs.view_of() {
+        if entry.raw_dir == parent_dir
+            && entry.dev == st_raw.dev
+            && entry.inode == st_raw.inode
+            && entry.inode_hi == st_raw.inode_hi {
+            // Re-stat the remembered long path too so a renamed/swapped ancestor misses.
+            let st_long_opt: Option<std.sys.Stat> = try {
+                Option.Some(std.sys.Fs.lstat(entry.long_dir)?)
+            } catch {
+                std.sys.IoError { .. } => Option.None
+            }
+            match st_long_opt {
+                Option.Some(st_long) if st_long.kind == std.sys.FileKind.Dir && same_dir_id(st_raw, st_long) => {
+                    return Option.Some(entry.long_dir.clone())
+                }
+                _ => { return Option.None }
+            }
+        }
+    }
+    Option.None
+}
+
+priv fn remember_long_dir(mut cache: GuardCache, parent_dir: str, st_raw: std.sys.Stat, long_dir: str) needs { std.sys.Fs } {
+    if st_raw.kind != std.sys.FileKind.Dir || !has_valid_file_id(st_raw) {
+        return
+    }
+    let st_long_ok = try {
+        let st_long = std.sys.Fs.lstat(long_dir)?
+        st_long.kind == std.sys.FileKind.Dir && same_dir_id(st_raw, st_long)
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !st_long_ok {
+        return
+    }
+    cache.dirs.push(DirCacheEntry {
+        raw_dir: parent_dir.clone(),
+        dev: st_raw.dev,
+        inode: st_raw.inode,
+        inode_hi: st_raw.inode_hi,
+        long_dir: long_dir.clone(),
+    })
+}
+
+/// Resolves relative segments, symlinks, and (on Windows) 8.3 short names (`~`),
+/// caching directory-only short-name expansions while re-checking live `Fs.resolve` and dir IDs.
 /// Fails closed with `Option.None` if resolution fails or times out.
-pub fn resolve_canonical_path(file_path: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+pub fn resolve_canonical_path_cached(file_path: str, mut cache: GuardCache) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let raw_resolved = try {
         std.sys.Fs.resolve(file_path)?
     } catch {
         std.sys.IoError { .. } => { return Option.None }
     }
     let resolved = strip_windows_device_prefix(raw_resolved)
-    if is_windows() && resolved.contains("~") {
+    if !is_windows() || !resolved.contains("~") {
+        return Option.Some(resolved)
+    }
+    let (parent_dir, base_name) = split_parent_and_name(resolved)
+    // Never use the directory cache if the leaf name itself contains `~` or has no safe parent.
+    if parent_dir.is_empty() || base_name.is_empty() || base_name.contains("~") {
         return expand_windows_long_path(resolved)
     }
-    Option.Some(resolved)
+    if !parent_dir.contains("~") {
+        return Option.Some(resolved)
+    }
+    let st_raw_opt: Option<std.sys.Stat> = try {
+        Option.Some(std.sys.Fs.lstat(parent_dir)?)
+    } catch {
+        std.sys.IoError { .. } => Option.None
+    }
+    let Option.Some(st_raw) = st_raw_opt else {
+        return Option.None
+    }
+    match lookup_cached_long_dir(cache, parent_dir, st_raw) {
+        Option.Some(long_parent) => {
+            return Option.Some(join_win_path(long_parent, base_name))
+        }
+        Option.None => {}
+    }
+    let Option.Some(long_parent) = expand_windows_long_path(parent_dir) else {
+        return Option.None
+    }
+    remember_long_dir(mut cache, parent_dir, st_raw, long_parent)
+    Option.Some(join_win_path(long_parent, base_name))
+}
+
+/// Resolves relative segments, symlinks, and (on Windows) 8.3 short names (`~`).
+/// Fails closed with `Option.None` if resolution fails or times out.
+pub fn resolve_canonical_path(file_path: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let cache = new_guard_cache()
+    resolve_canonical_path_cached(file_path, mut cache)
 }
 
 priv fn norm_slash_lower(s: str) -> str {
@@ -173,18 +329,69 @@ pub fn is_protected_windows_or_os_path(resolved_path: str) -> bool needs { std.s
     false
 }
 
-priv fn is_under_resolved_env_root(norm: str, var_name: str) -> bool needs { std.sys.Fs, std.sys.Env } {
-    match std.sys.Env.var(var_name) {
-        Option.Some(val) if !val.is_empty() => {
-            let resolved_root = try {
-                strip_windows_device_prefix(std.sys.Fs.resolve(val)?)
+priv fn check_env_root_cached(norm: str, var_name: str, mut cache: GuardCache) -> GuardVerdict needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let raw_val = match std.sys.Env.var(var_name) {
+        Option.Some(val) if !val.is_empty() => val,
+        _ => { return GuardVerdict.SafeToQuarantine }
+    }
+    let lit_norm = norm_slash_lower(raw_val)
+    if norm == lit_norm || norm.starts_with("${lit_norm}/") {
+        return GuardVerdict.Protected
+    }
+    for entry in cache.env_roots.view_of() {
+        if entry.var_name == var_name && entry.raw_val == raw_val {
+            if entry.unresolvable {
+                return GuardVerdict.CouldNotTell
+            }
+            if norm == entry.resolved_norm || norm.starts_with("${entry.resolved_norm}/") {
+                return GuardVerdict.Protected
+            }
+            return GuardVerdict.SafeToQuarantine
+        }
+    }
+    // Use the exact same canonical resolver as the target file (including Windows 8.3 expansion).
+    // Fail closed if a set, non-empty protected root cannot be resolved.
+    match resolve_canonical_path_cached(raw_val, mut cache) {
+        Option.Some(resolved_root) => {
+            // Treat a set env root that does not resolve to an accessible entry as unresolvable
+            // (std.sys.Fs.resolve folds missing trailing path components without failing).
+            let root_accessible = try {
+                let _st = std.sys.Fs.lstat(resolved_root)?
+                true
             } catch {
-                std.sys.IoError { .. } => { return false }
+                std.sys.IoError { .. } => false
+            }
+            if !root_accessible {
+                cache.env_roots.push(EnvRootEntry {
+                    var_name: var_name.clone(),
+                    raw_val: raw_val.clone(),
+                    unresolvable: true,
+                    resolved_norm: "",
+                })
+                return GuardVerdict.CouldNotTell
             }
             let rn = norm_slash_lower(resolved_root)
-            norm == rn || norm.starts_with("${rn}/")
+            cache.env_roots.push(EnvRootEntry {
+                var_name: var_name.clone(),
+                raw_val: raw_val.clone(),
+                unresolvable: false,
+                resolved_norm: rn.clone(),
+            })
+            if norm == rn || norm.starts_with("${rn}/") {
+                GuardVerdict.Protected
+            } else {
+                GuardVerdict.SafeToQuarantine
+            }
         }
-        _ => false,
+        Option.None => {
+            cache.env_roots.push(EnvRootEntry {
+                var_name: var_name.clone(),
+                raw_val: raw_val.clone(),
+                unresolvable: true,
+                resolved_norm: "",
+            })
+            GuardVerdict.CouldNotTell
+        }
     }
 }
 
@@ -262,9 +469,10 @@ priv fn check_ms_signature(resolved_path: str, data: [u8]) -> GuardVerdict needs
     }
 }
 
-/// Single shared guard deciding whether a file may be quarantined.
-/// Never returns `SafeToQuarantine` if path resolution or signature verification fails.
-pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+/// Single shared guard deciding whether a file may be quarantined, using a per-scan `GuardCache`.
+/// Never returns `SafeToQuarantine` if path resolution, protected root resolution, or signature
+/// verification fails.
+pub fn check_may_quarantine_cached(file_path: str, data: [u8], mut cache: GuardCache) -> GuardCheck needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     // Reject obvious protected literal paths first even before spawning anything.
     if is_protected_windows_or_os_path(file_path) {
         return GuardCheck {
@@ -273,7 +481,7 @@ pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { st
             resolved_path: file_path.clone(),
         }
     }
-    let Option.Some(resolved) = resolve_canonical_path(file_path) else {
+    let Option.Some(resolved) = resolve_canonical_path_cached(file_path, mut cache) else {
         return GuardCheck {
             verdict: GuardVerdict.CouldNotTell,
             reason: "path_resolve_failed",
@@ -281,12 +489,21 @@ pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { st
         }
     }
     let res_norm = norm_slash_lower(resolved)
+    let sr_verdict = check_env_root_cached(res_norm, "SystemRoot", mut cache)
+    let wd_verdict = check_env_root_cached(res_norm, "WINDIR", mut cache)
     if is_protected_windows_or_os_path(resolved)
-        || is_under_resolved_env_root(res_norm, "SystemRoot")
-        || is_under_resolved_env_root(res_norm, "WINDIR") {
+        || sr_verdict == GuardVerdict.Protected
+        || wd_verdict == GuardVerdict.Protected {
         return GuardCheck {
             verdict: GuardVerdict.Protected,
             reason: "protected_system_file",
+            resolved_path: resolved,
+        }
+    }
+    if sr_verdict == GuardVerdict.CouldNotTell || wd_verdict == GuardVerdict.CouldNotTell {
+        return GuardCheck {
+            verdict: GuardVerdict.CouldNotTell,
+            reason: "protected_root_unresolvable",
             resolved_path: resolved,
         }
     }
@@ -310,21 +527,26 @@ pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { st
     }
 }
 
-/// Single shared quarantine entry point called by BOTH `bt_cli` and `bt_daemon`.
-/// Always runs `check_may_quarantine` before touching the vault or the user's file.
-pub fn safe_quarantine_file_stop_at(
+/// Single shared guard deciding whether a file may be quarantined.
+/// Never returns `SafeToQuarantine` if path resolution or signature verification fails.
+pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let cache = new_guard_cache()
+    check_may_quarantine_cached(file_path, data, mut cache)
+}
+
+/// Quarantines a file using an already-completed `GuardCheck` from `check_may_quarantine_cached`
+/// so callers do not run path resolution and signature verification twice for the same file.
+pub fn safe_quarantine_file_with_guard(
     vault_dir: str,
-    file_path: str,
-    data: [u8],
+    guard: GuardCheck,
     det: bt_core.Detection,
     key: [u8; 32],
     stop_stage: u8,
-) -> SafeQuarantineOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock } {
-    let guard = check_may_quarantine(file_path, data)
-    if guard.verdict != GuardVerdict.SafeToQuarantine {
+) -> SafeQuarantineOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Clock } {
+    if guard.verdict != GuardVerdict.SafeToQuarantine || guard.resolved_path.is_empty() {
         return SafeQuarantineOutcome.Refused {
             verdict: guard.verdict,
-            reason: guard.reason,
+            reason: guard.reason.clone(),
         }
     }
     let pre_del_delay = test_delay_ms_from_env("BLOODTEST_TEST_PRE_DELETE_DELAY_MS")
@@ -357,4 +579,18 @@ pub fn safe_quarantine_file_stop_at(
         std.sys.IoError { .. } => SafeQuarantineOutcome.Failed("io_error")
         e => SafeQuarantineOutcome.Failed(bt_quarantine.vault_error_name(e))
     }
+}
+
+/// Single shared quarantine entry point called by CLI, daemon, and unit tests.
+/// Always runs `check_may_quarantine` before touching the vault or the user's file.
+pub fn safe_quarantine_file_stop_at(
+    vault_dir: str,
+    file_path: str,
+    data: [u8],
+    det: bt_core.Detection,
+    key: [u8; 32],
+    stop_stage: u8,
+) -> SafeQuarantineOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock } {
+    let guard = check_may_quarantine(file_path, data)
+    safe_quarantine_file_with_guard(vault_dir, guard, det, key, stop_stage)
 }

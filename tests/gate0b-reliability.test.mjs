@@ -625,23 +625,72 @@ test("N5: single shared quarantine guard blocks OS paths, relative/case/8.3/syml
       assert.ok(cliMix.stdout.includes("protected_system_file"), `CLI missing mixed-case refusal: ${cliMix.stdout}`);
     }
 
-    // 3. Windows 8.3 short name (if enabled on the NTFS volume).
+    // 3. Windows 8.3 short name (if enabled on the NTFS volume):
+    //    test short protected folder + long file, long protected folder + short file, and both short,
+    //    for BOTH CLI and daemon — plus unresolvable WINDIR refusing to quarantine.
     if (process.platform === "win32") {
-      const shortRes = spawnSync("cmd.exe", ["/c", `for %I in ("${fakeFile}") do @echo %~sI`], {
+      const toShort = (p) => (spawnSync("cmd.exe", ["/c", `for %I in ("${p}") do @echo %~sI`], {
         encoding: "utf8",
         timeout: 10000,
-      });
-      const shortPath = (shortRes.stdout || "").trim();
-      if (shortPath && shortPath.includes("~") && fs.existsSync(shortPath)) {
-        const cliShort = spawnSync(cli, ["scan", shortPath, "--quarantine", "--yes", "--vault", vault, "--json"], {
+      }).stdout || "").trim();
+      const shortWinDir = toShort(fakeWinDir);
+      const shortFile = toShort(fakeFile);
+      const longWinDir = fs.realpathSync(fakeWinDir);
+      const cases = [];
+      if (shortWinDir && shortWinDir.includes("~") && fs.existsSync(shortWinDir)) {
+        cases.push({ label: "short-windir-long-file", windir: shortWinDir, target: fakeFile, daemonWatch: fakeWinDir });
+      }
+      if (shortFile && shortFile.includes("~") && fs.existsSync(shortFile)) {
+        cases.push({ label: "long-windir-short-file", windir: longWinDir, target: shortFile, daemonWatch: shortWinDir || fakeWinDir });
+      }
+      if (shortWinDir && shortFile && shortWinDir.includes("~") && shortFile.includes("~") && fs.existsSync(shortWinDir) && fs.existsSync(shortFile)) {
+        cases.push({ label: "short-windir-short-file", windir: shortWinDir, target: shortFile, daemonWatch: shortWinDir });
+      }
+      for (const c of cases) {
+        const cEnv = { ...process.env, WINDIR: c.windir };
+        const cliC = spawnSync(cli, ["scan", c.target, "--quarantine", "--yes", "--vault", vault, "--json"], {
           cwd: tmpDir,
-          env: fakeEnv,
+          env: cEnv,
           encoding: "utf8",
           timeout: 30000,
         });
-        assert.equal(fs.existsSync(fakeFile), true, `CLI deleted 8.3 protected file! ${cliShort.stdout}${cliShort.stderr}`);
-        assert.ok(cliShort.stdout.includes("protected_system_file"), `CLI missing 8.3 refusal: ${cliShort.stdout}`);
+        assert.equal(fs.existsSync(fakeFile), true, `CLI deleted protected file (${c.label})! ${cliC.stdout}${cliC.stderr}`);
+        assert.ok(cliC.stdout.includes("protected_system_file"), `CLI missing protected_system_file (${c.label}): ${cliC.stdout}`);
+
+        const dC = spawnSync(daemon, ["--once", "--watch", c.daemonWatch, "--quarantine", "--yes", "--vault", vault], {
+          cwd: tmpDir,
+          env: cEnv,
+          encoding: "utf8",
+          timeout: 30000,
+        });
+        assert.equal(fs.existsSync(fakeFile), true, `Daemon deleted protected file (${c.label})! ${dC.stdout}${dC.stderr}`);
+        assert.ok(dC.stdout.includes("protected_system_file") || dC.stdout.includes("refused"), `Daemon missing protected refusal (${c.label}): ${dC.stdout}`);
       }
+
+      // Unresolvable WINDIR must fail closed (never treated as "not protected").
+      const unresDir = path.join(tmpDir, "unres-watch");
+      fs.mkdirSync(unresDir, { recursive: true });
+      const unresFile = path.join(unresDir, "trigger.ps1");
+      fs.writeFileSync(unresFile, trigPayload);
+      const bogusWinDir = path.join(tmpDir, "does-not-exist-windir-n5");
+      const unresEnv = { ...process.env, WINDIR: bogusWinDir };
+      const cliUnres = spawnSync(cli, ["scan", unresFile, "--quarantine", "--yes", "--vault", vault, "--json"], {
+        cwd: tmpDir,
+        env: unresEnv,
+        encoding: "utf8",
+        timeout: 30000,
+      });
+      assert.equal(fs.existsSync(unresFile), true, `CLI deleted file with unresolvable WINDIR! ${cliUnres.stdout}${cliUnres.stderr}`);
+      assert.ok(cliUnres.stdout.includes("protected_root_unresolvable"), `CLI missing protected_root_unresolvable: ${cliUnres.stdout}`);
+
+      const dUnres = spawnSync(daemon, ["--once", "--watch", unresDir, "--quarantine", "--yes", "--vault", vault], {
+        cwd: tmpDir,
+        env: unresEnv,
+        encoding: "utf8",
+        timeout: 30000,
+      });
+      assert.equal(fs.existsSync(unresFile), true, `Daemon deleted file with unresolvable WINDIR! ${dUnres.stdout}${dUnres.stderr}`);
+      assert.ok(dUnres.stdout.includes("protected_root_unresolvable") || dUnres.stdout.includes("refused"), `Daemon missing protected_root_unresolvable: ${dUnres.stdout}`);
     }
 
     // 4. Symlink into FakeWindowsLongName (when symlink creation succeeds).

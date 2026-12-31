@@ -1,0 +1,40 @@
+Fix 1a Red CI Proof
+Run URL: https://github.com/499apps/bloodtest/actions/runs/52897094513
+Job: Blood (windows-latest) (ID 163762737931)
+Commit: 00369428e6d19cf2344b82ae194b56b46c284307
+not ok count: 2
+
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:53:34.9547088Z ^[[36;1m    Write-Host "::error::Node test suite failed: $suite (exit $LASTEXITCODE)"^[[0m
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:53:34.9547437Z ^[[36;1m    $failed++^[[0m
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:53:34.9547672Z ^[[36;1m  }^[[0m
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:53:34.9547869Z ^[[36;1m}^[[0m
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:36.0784612Z not ok 1 - R1: 1,000 random files survive quarantine and restore byte-for-byte via CLI and daemon
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:36.0785642Z   ---
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:36.0785993Z   duration_ms: 120629.1393
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:36.0786318Z   type: 'test'
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:36.0787806Z   error: |-
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:36.0788111Z     Expected values to be strictly equal:
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:36.0788448Z     
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:36.0788693Z     null !== 1
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:38.9101026Z ##[error]Node test suite failed: tests/safety-r1.test.mjs (exit 1)
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:38.9633057Z TAP version 13
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:56.3286697Z # Subtest: N1: health never scores incomplete checks across all 4 areas, failure modes, and UI
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T03:56:56.3377612Z ok 1 - N1: health never scores incomplete checks across all 4 areas, failure modes, and UI
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6417636Z # Subtest: N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6421643Z not ok 5 - N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6422319Z   ---
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6422695Z   duration_ms: 993.9739
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6422956Z   type: 'test'
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6424266Z   error: |-
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6425587Z     CLI deleted relative protected file! {"scanned":1,"skipped":0,"threats":1,"complete":true,"skipped_items":[],"quarantined":["quarantined:86bda840fb68a20b2c4a1f397ac64fb9"],"results":[{"target":"./FakeWindowsLongName/trigger.ps1","verdict":"malicious","score":90,"detections":[{"rule_id":"HEUR-RANSOM-VSS","name":"Ransom.Behavior.ShadowCopyDelete","category":"ransomware","severity":"critical","score":90,"reason":"script attempts to delete Windows volume shadow copies"}]}]}
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6426844Z     
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6427032Z     
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:27.6427247Z     false !== true
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:34.2445165Z ##[error]Node test suite failed: tests/gate0b-reliability.test.mjs (exit 1)
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:34.2988015Z TAP version 13
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:36.6337666Z # Subtest: R2: localhost server blocks wrong Host, DNS rebinding, missing token, cross-site POST, GET /api/scan, >16KB header, and silent clients
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:36.6342749Z ok 1 - R2: localhost server blocks wrong Host, DNS rebinding, missing token, cross-site POST, GET /api/scan, >16KB header, and silent clients
+> Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:58.4034310Z ^[[31;1mWrite-Error: ^[[31;1m2 Node test suite(s) failed^[[0m
+  Blood (windows-latest)	Load, check, lint, test, and build (Windows)	2026-12-31T04:00:58.4274376Z ##[error]Process completed with exit code 1.
+  Blood (windows-latest)	Post Checkout (LF endings, no symlinks)	﻿2026-12-31T04:00:58.4510609Z Post job cleanup.
+  Blood (windows-latest)	Post Checkout (LF endings, no symlinks)	2026-12-31T04:00:58.6356633Z [command]"C:\Program Files\Git\bin\git.exe" version

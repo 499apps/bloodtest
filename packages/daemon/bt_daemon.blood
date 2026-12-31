@@ -68,6 +68,7 @@ pub fn run_single_pass(cfg: DaemonConfig) -> SweepReport needs { std.sys.Fs, std
 priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> SweepReport needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock } {
     let skipped_items = Vec.new<SkippedEntry>()
     let refused_notes = Vec.new<str>()
+    let guard_cache = bt_keys.new_guard_cache()
 
     let root_st_opt: Option<std.sys.Stat> = try {
         Option.Some(std.sys.Fs.lstat(cfg.watch_dir)?)
@@ -193,7 +194,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
             if cfg.quarantine_enabled
                 && res.verdict == bt_core.VerdictKind.Malicious
                 && !res.detections.is_empty() {
-                let guard = bt_keys.check_may_quarantine(full_path, bytes.view_of())
+                let guard = bt_keys.check_may_quarantine_cached(full_path, bytes.view_of(), mut guard_cache)
                 if guard.verdict != bt_keys.GuardVerdict.SafeToQuarantine {
                     refused_notes.push("refused:${bt_keys.guard_verdict_name(guard.verdict)}:${guard.reason}")
                 } else {
@@ -216,7 +217,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                         true
                     }
                     if key_ready {
-                        match bt_keys.safe_quarantine_file_stop_at(cfg.vault_dir, full_path, bytes.view_of(), res.detections[0u64], active_key, 0u8) {
+                        match bt_keys.safe_quarantine_file_with_guard(cfg.vault_dir, guard, res.detections[0u64], active_key, 0u8) {
                             bt_keys.SafeQuarantineOutcome.Quarantined(_rec) => {
                                 quarantined = quarantined + 1u64
                             }

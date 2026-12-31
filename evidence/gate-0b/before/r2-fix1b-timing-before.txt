@@ -1,0 +1,16 @@
+Fix 1b Before Timing Evidence (commit 0036942)
+===============================================
+1. Windows CI run 52897094513 (Blood (windows-latest), job 163762737931):
+   - OS temp path on windows-latest contains 8.3 short name: C:\Users\RUNNER~1\AppData\Local\Temp
+   - Test R1 (500 CLI files): timed out at 120,629.1393 ms (null !== 1)
+   - Test N5: CLI deleted relative protected file! (WINDIR had RUNNER~1; resolve_canonical_path expanded file to runneradmin, is_under_resolved_env_root did not expand WINDIR)
+
+2. Local Windows measurement (target\bloodtest.new.exe, commit d1af354/0036942):
+   - longDir  = C:\Users\a\AppData\Local\Temp\bt-r1-meas-62200c3c\VeryLongFolderNameForShortTest
+   - shortDir = C:\Users\a\AppData\Local\Temp\BT-R1-~1\VERYLO~1
+   - 20 files WITHOUT ~:  1,574 ms (exit=1)  (~79 ms/file incl. initial DPAPI key creation)
+   - 20 files WITH    ~: 32,984 ms (exit=1)  (~1,649 ms/file; 21x slower!)
+   - Root causes confirmed:
+     a) resolve_canonical_path spawned powershell.exe + Add-Type (C# compile) once per path containing '~'.
+     b) bt_cli_scan.blood and bt_daemon.blood each called check_may_quarantine TWICE per malicious file (once before key load, once inside safe_quarantine_file_stop_at), doubling the spawns to ~2 per file (~1,000 spawns for 500 files).
+     c) Projected 500-file time with ~ before fix: ~825 seconds (far over the 120s test timeout).

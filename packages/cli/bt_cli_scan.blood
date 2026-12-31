@@ -328,6 +328,7 @@ priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
     let scanned_count: u64 = 0u64
     let threats: u64 = 0u64
     let vault_key_opt: Option<[u8; 32]> = Option.None
+    let guard_cache = bt_keys.new_guard_cache()
 
     for file in files {
         let data_res: Result<std.bytes.Bytes, str> = try {
@@ -346,8 +347,8 @@ priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
                     if !auto_yes && (as_json || !confirm_quarantine_file(file, res.detections[0u64])) {
                         q_notes.push("skipped:confirmation_required")
                     } else {
-                        // Pre-check guard before creating vault key if file is protected/unknown.
-                        let guard = bt_keys.check_may_quarantine(file, bytes.view_of())
+                        // Pre-check guard once with per-scan cache before creating vault key.
+                        let guard = bt_keys.check_may_quarantine_cached(file, bytes.view_of(), mut guard_cache)
                         if guard.verdict != bt_keys.GuardVerdict.SafeToQuarantine {
                             q_notes.push("refused:${bt_keys.guard_verdict_name(guard.verdict)}:${guard.reason}")
                         } else {
@@ -366,7 +367,7 @@ priv fn cmd_scan(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
                                     loaded
                                 }
                             }
-                            match bt_keys.safe_quarantine_file_stop_at(vault_dir, file, bytes.view_of(), res.detections[0u64], vk, stop_stage) {
+                            match bt_keys.safe_quarantine_file_with_guard(vault_dir, guard, res.detections[0u64], vk, stop_stage) {
                                 bt_keys.SafeQuarantineOutcome.Quarantined(rec) => {
                                     if stop_stage == 0u8 {
                                         q_notes.push("quarantined:${rec.id}")
