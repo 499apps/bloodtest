@@ -27,6 +27,7 @@ pub struct GuardCheck {
 /// Outcome of the single shared quarantine entry point used by CLI and daemon.
 pub enum SafeQuarantineOutcome {
     Quarantined(bt_quarantine.QuarantineRecord),
+    RemovedMetaUpdateFailed { record: bt_quarantine.QuarantineRecord, reason: str },
     Refused { verdict: GuardVerdict, reason: str },
     Failed(str),
 }
@@ -54,12 +55,13 @@ pub fn may_carry_authenticode(path: str, data: [u8]) -> bool {
     false
 }
 
-/// Direct native Win32 path-resolution and file-removal service (`GetFullPathNameW` +
-/// `GetLongPathNameW` + `DeleteFileW` returning exact `GetLastError()` codes).
+/// Direct native Win32 path-resolution, file-removal, and read-error probing service
+/// (`GetFullPathNameW` + `GetLongPathNameW` + `DeleteFileW` + `CreateFileW` returning exact `GetLastError()` codes).
 /// Stubbed to fail closed (`-99`) on non-Windows platforms.
 pub extern service Win32PathSys {
     fn long_path(in_utf8: [u8], mut out_utf8: [u8]) -> i32 = "bt_win_long_path"
     fn remove_file(path_utf8: [u8]) -> i32 = "bt_win_remove_file"
+    fn probe_read_error(path_utf8: [u8]) -> i32 = "bt_win_probe_read_error"
 }
 
 /// Live post-failure check of whether the target file still exists on disk.
@@ -158,10 +160,25 @@ pub fn explain_quarantine_refusal(file_path: str, verdict: GuardVerdict, reason:
     }
 }
 
+/// Plain-English explanation when BloodTest DID remove the original file and saved a verified
+/// backup, but updating the vault metadata record to `quarantined` failed afterward.
+/// Never claims that BloodTest did not remove the file.
+pub fn explain_post_removal_meta_failure(file_path: str, record_id: str, reason: str, presence: FilePresence) -> str {
+    let extra = match presence {
+        FilePresence.Present => " Note: A file is currently visible at '${file_path}' (another program may have recreated it after removal).",
+        FilePresence.Unknown => " Note: BloodTest could not re-check whether anything is currently at '${file_path}'.",
+        FilePresence.Gone => "",
+    }
+    "BloodTest removed '${file_path}' and its encrypted backup '${record_id}' is safe in the vault, but the vault record could not be updated (${reason}).${extra} Next: Run 'bloodtest quarantine list' to inspect or restore backup '${record_id}' and check write permissions on your vault folder."
+}
+
 /// Plain-English explanation when quarantine fails after passing the safety guard.
 /// Uses the live post-failure `presence` check and exact error class (permission denied vs
 /// sharing/lock violation vs missing vs uncertain).
 pub fn explain_quarantine_failure(file_path: str, err_name: str, presence: FilePresence) -> str {
+    if err_name == "meta_update_failed" || err_name.starts_with("meta_update_") {
+        return "BloodTest removed '${file_path}' and its encrypted backup is safe in the vault, but the vault record could not be updated (${err_name}). Next: Run 'bloodtest quarantine list' to inspect the backup and check write permissions on your vault folder."
+    }
     let lead = presence_prefix(file_path, presence)
     if err_name == "permission_denied" {
         return "${lead} Why: BloodTest does not have permission to remove this file. Next: Check the file's permissions, make sure no policy blocks deletion, and re-run the scan from an account with access to that folder."
@@ -177,9 +194,6 @@ pub fn explain_quarantine_failure(file_path: str, err_name: str, presence: FileP
     }
     if err_name == "verify_failed" {
         return "${lead} Why: The encrypted vault backup did not pass verification, so BloodTest kept the original untouched. Next: Check free disk space and vault folder permissions, then re-run the scan."
-    }
-    if err_name == "meta_update_failed" {
-        return "${lead} Why: The encrypted backup was saved, but BloodTest could not update the vault record afterward. Next: Run 'bloodtest quarantine list' to inspect the vault before re-scanning."
     }
     if err_name == "zero_key_rejected" || err_name.starts_with("key_") {
         return "${lead} Why: The quarantine vault encryption key could not be loaded or verified (${err_name}). Next: Check your vault folder permissions and Windows user profile, then re-run the scan."
@@ -215,12 +229,14 @@ priv struct EnvRootEntry {
     resolved_norm: str,
 }
 
-/// Per-scan cache for Windows 8.3 directory expansions and canonical protected roots.
+/// Per-scan cache for Windows 8.3 directory expansions, canonical protected roots,
+/// and the in-memory `original_not_removed` backup index (read at most once per scan).
 /// Always re-verifies live `std.sys.Fs.resolve` and `(dev, inode, inode_hi)` on both raw and
 /// remembered long paths so a changed symlink or swapped folder can never reuse a stale entry.
 pub struct GuardCache {
     priv dirs: Vec<DirCacheEntry>,
     priv env_roots: Vec<EnvRootEntry>,
+    priv unremoved_index: bt_quarantine.UnremovedBackupIndex,
 }
 
 /// Creates an empty per-scan guard cache.
@@ -228,7 +244,18 @@ pub fn new_guard_cache() -> GuardCache {
     GuardCache {
         dirs: Vec.new<DirCacheEntry>(),
         env_roots: Vec.new<EnvRootEntry>(),
+        unremoved_index: bt_quarantine.new_unremoved_index(""),
     }
+}
+
+/// Returns how many times the per-scan backup index read `vault/meta/`.
+pub fn guard_cache_vault_reads(cache: GuardCache) -> u64 {
+    cache.unremoved_index.vault_reads
+}
+
+/// Returns how many `original_not_removed` records are currently tracked in memory.
+pub fn guard_cache_unremoved_count(cache: GuardCache) -> u64 {
+    cache.unremoved_index.entries.len()
 }
 
 priv fn split_parent_and_name(path: str) -> (str, str) {
@@ -617,18 +644,73 @@ pub fn check_may_quarantine(file_path: str, data: [u8]) -> GuardCheck needs { st
     check_may_quarantine_cached(file_path, data, mut cache)
 }
 
+/// Re-verifies `resolved_path` is unchanged and classifies any I/O failure with exact
+/// Win32 `GetLastError()` codes on Windows (so `FileShare.None` error 32/33 is retried
+/// as `file_locked` instead of misclassified as `permission_denied`).
+priv fn verify_unchanged_classified(
+    resolved_path: str,
+    expected_sha256: str,
+    expected_len: u64,
+    on_win: bool,
+    can_retry: bool,
+) -> str needs { std.sys.Fs, Win32PathSys } {
+    try {
+        bt_quarantine.verify_file_unchanged(resolved_path, expected_sha256, expected_len)?
+        ""
+    } catch {
+        std.sys.IoError { kind, path: _ } => {
+            match kind {
+                std.sys.IoKind.NotFound => "file_missing",
+                _ => {
+                    if on_win {
+                        let win_rc = Win32PathSys.probe_read_error(std.bytes.of_str(resolved_path).view_of())
+                        if win_rc == 32i32 || win_rc == 33i32 {
+                            if can_retry { "__retry__" } else { "file_locked" }
+                        } else if win_rc == 0i32 {
+                            if can_retry { "__retry__" } else { "remove_error_unknown" }
+                        } else if win_rc == 5i32 {
+                            "permission_denied"
+                        } else if win_rc == 2i32 || win_rc == 3i32 {
+                            "file_missing"
+                        } else {
+                            "remove_error_unknown"
+                        }
+                    } else {
+                        match kind {
+                            std.sys.IoKind.Denied | std.sys.IoKind.NotPermitted => "permission_denied",
+                            std.sys.IoKind.WouldBlock => if can_retry { "__retry__" } else { "file_locked" },
+                            std.sys.IoKind.Other { code } => {
+                                if code == 16 {
+                                    if can_retry { "__retry__" } else { "file_locked" }
+                                } else {
+                                    "remove_error_unknown"
+                                }
+                            }
+                            _ => "remove_error_unknown",
+                        }
+                    }
+                }
+            }
+        }
+        e => bt_quarantine.vault_error_name(e)
+    }
+}
+
 /// Quarantines a file using an already-completed `GuardCheck` from `check_may_quarantine_cached`
-/// so callers do not run path resolution and signature verification twice for the same file.
+/// and a per-scan `GuardCache` (reading `vault/meta/` at most once per scan).
 /// For `stop_stage == 0`, stages/reuses a verified `original_not_removed` backup first, then
 /// retries ONLY transient sharing/lock violations (~2.4s window). Never retries permission denied
 /// (`ERROR_ACCESS_DENIED`), missing files, unknown errors, or changed files (`VaultError.FileChanged`).
-/// Promotes the vault record to `quarantined` only AFTER removal succeeds.
+/// Re-verifies the file just before any Windows `DeleteFileW` fallback.
+/// Promotes the vault record to `quarantined` only AFTER removal succeeds; if promotion fails
+/// after removal, returns `RemovedMetaUpdateFailed` so callers report that BloodTest DID remove it.
 pub fn safe_quarantine_file_with_guard(
     vault_dir: str,
     guard: GuardCheck,
     det: bt_core.Detection,
     key: [u8; 32],
     stop_stage: u8,
+    mut cache: GuardCache,
 ) -> SafeQuarantineOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Clock, Win32PathSys } {
     if guard.verdict != GuardVerdict.SafeToQuarantine || guard.resolved_path.is_empty() {
         return SafeQuarantineOutcome.Refused {
@@ -638,7 +720,7 @@ pub fn safe_quarantine_file_with_guard(
     }
     if stop_stage != 0u8 {
         return try {
-            let rec = bt_quarantine.quarantine_file_stop_at(vault_dir, guard.resolved_path, det, key, stop_stage)?
+            let rec = bt_quarantine.quarantine_file_stop_at_indexed(vault_dir, guard.resolved_path, det, key, stop_stage, mut cache.unremoved_index)?
             SafeQuarantineOutcome.Quarantined(rec)
         } catch {
             std.sys.IoError { .. } => SafeQuarantineOutcome.Failed("io_error")
@@ -646,7 +728,7 @@ pub fn safe_quarantine_file_with_guard(
         }
     }
     let staged = try {
-        let rec = bt_quarantine.quarantine_file_stop_at(vault_dir, guard.resolved_path, det, key, 4u8)?
+        let rec = bt_quarantine.quarantine_file_stop_at_indexed(vault_dir, guard.resolved_path, det, key, 4u8, mut cache.unremoved_index)?
         Option.Some(rec)
     } catch {
         std.sys.IoError { .. } => { return SafeQuarantineOutcome.Failed("io_error") }
@@ -664,31 +746,8 @@ pub fn safe_quarantine_file_with_guard(
     let max_attempts: u64 = 25u64
     let attempt: u64 = 0u64
     while attempt < max_attempts {
-        let chk_err = try {
-            bt_quarantine.verify_file_unchanged(guard.resolved_path, rec.sha256, rec.size)?
-            ""
-        } catch {
-            std.sys.IoError { kind, path: _ } => {
-                match kind {
-                    std.sys.IoKind.NotFound => "file_missing",
-                    std.sys.IoKind.Denied | std.sys.IoKind.NotPermitted => "permission_denied",
-                    std.sys.IoKind.WouldBlock => if attempt + 1u64 < max_attempts { "__retry__" } else { "file_locked" },
-                    std.sys.IoKind.Other { code } => {
-                        if code == 32 || code == 33 || code == 16 {
-                            if attempt + 1u64 < max_attempts { "__retry__" } else { "file_locked" }
-                        } else if code == 5 {
-                            "permission_denied"
-                        } else if code == 2 || code == 3 {
-                            "file_missing"
-                        } else {
-                            "remove_error_unknown"
-                        }
-                    }
-                    _ => "remove_error_unknown",
-                }
-            }
-            e => bt_quarantine.vault_error_name(e)
-        }
+        let can_retry = attempt + 1u64 < max_attempts
+        let chk_err = verify_unchanged_classified(guard.resolved_path, rec.sha256, rec.size, on_win, can_retry)
         if chk_err == "__retry__" {
             std.sys.Clock.sleep(std.time.millis(100i64))
             attempt = attempt + 1u64
@@ -707,25 +766,31 @@ pub fn safe_quarantine_file_with_guard(
                     std.sys.IoKind.NotFound => "file_missing",
                     _ => {
                         if on_win {
-                            let win_rc = Win32PathSys.remove_file(std.bytes.of_str(guard.resolved_path).view_of())
-                            if win_rc == 0i32 {
-                                ""
-                            } else if win_rc == 32i32 || win_rc == 33i32 {
-                                if attempt + 1u64 < max_attempts { "__retry__" } else { "file_locked" }
-                            } else if win_rc == 5i32 {
-                                "permission_denied"
-                            } else if win_rc == 2i32 || win_rc == 3i32 {
-                                "file_missing"
+                            // Re-verify unchanged immediately before DeleteFileW fallback (file can change after first remove fails).
+                            let rechk = verify_unchanged_classified(guard.resolved_path, rec.sha256, rec.size, on_win, can_retry)
+                            if !rechk.is_empty() {
+                                rechk
                             } else {
-                                "remove_error_unknown"
+                                let win_rc = Win32PathSys.remove_file(std.bytes.of_str(guard.resolved_path).view_of())
+                                if win_rc == 0i32 {
+                                    ""
+                                } else if win_rc == 32i32 || win_rc == 33i32 {
+                                    if can_retry { "__retry__" } else { "file_locked" }
+                                } else if win_rc == 5i32 {
+                                    "permission_denied"
+                                } else if win_rc == 2i32 || win_rc == 3i32 {
+                                    "file_missing"
+                                } else {
+                                    "remove_error_unknown"
+                                }
                             }
                         } else {
                             match kind {
                                 std.sys.IoKind.Denied | std.sys.IoKind.NotPermitted => "permission_denied",
-                                std.sys.IoKind.WouldBlock => if attempt + 1u64 < max_attempts { "__retry__" } else { "file_locked" },
+                                std.sys.IoKind.WouldBlock => if can_retry { "__retry__" } else { "file_locked" },
                                 std.sys.IoKind.Other { code } => {
                                     if code == 16 {
-                                        if attempt + 1u64 < max_attempts { "__retry__" } else { "file_locked" }
+                                        if can_retry { "__retry__" } else { "file_locked" }
                                     } else {
                                         "remove_error_unknown"
                                     }
@@ -740,10 +805,17 @@ pub fn safe_quarantine_file_with_guard(
         if rm_err.is_empty() {
             return try {
                 let promoted = bt_quarantine.mark_record_quarantined(vault_dir, rec)?
+                bt_quarantine.index_remove_id(mut cache.unremoved_index, promoted.id)
                 SafeQuarantineOutcome.Quarantined(promoted)
             } catch {
-                std.sys.IoError { .. } => SafeQuarantineOutcome.Failed("meta_update_failed")
-                e => SafeQuarantineOutcome.Failed(bt_quarantine.vault_error_name(e))
+                std.sys.IoError { .. } => SafeQuarantineOutcome.RemovedMetaUpdateFailed {
+                    record: rec.clone(),
+                    reason: "meta_update_failed",
+                }
+                e => SafeQuarantineOutcome.RemovedMetaUpdateFailed {
+                    record: rec.clone(),
+                    reason: "meta_update_${bt_quarantine.vault_error_name(e)}",
+                }
             }
         }
         if rm_err == "__retry__" {
@@ -766,6 +838,7 @@ pub fn safe_quarantine_file_stop_at(
     key: [u8; 32],
     stop_stage: u8,
 ) -> SafeQuarantineOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Random, std.sys.Process, std.sys.Clock, Win32PathSys } {
-    let guard = check_may_quarantine(file_path, data)
-    safe_quarantine_file_with_guard(vault_dir, guard, det, key, stop_stage)
+    let cache = new_guard_cache()
+    let guard = check_may_quarantine_cached(file_path, data, mut cache)
+    safe_quarantine_file_with_guard(vault_dir, guard, det, key, stop_stage, mut cache)
 }

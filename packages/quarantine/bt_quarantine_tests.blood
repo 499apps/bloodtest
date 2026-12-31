@@ -194,6 +194,58 @@ test "unremoved backup is deduplicated on re-scan and promoted on removal" {
     }
 }
 
+test "indexed quarantine reads vault once and refuses tampered unremoved backup" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        let idx = new_unremoved_index("vault")
+        for i in 0u64..30u64 {
+            let p = "threat_${i}.ps1"
+            std.sys.write_text(p, "PAYLOAD_${i}")?
+            let rec = quarantine_file_stop_at_indexed("vault", p, sample_det(), vault_key(), 0u8, mut idx)?
+            assert rec.status == VaultStatus.Quarantined
+        }
+        assert idx.vault_reads == 1u64
+        assert idx.entries.is_empty()
+
+        // Seed an unremoved backup in a fresh vault, tamper with its blob, and confirm lookup refuses it.
+        let idx2 = new_unremoved_index("vault2")
+        std.sys.write_text("tamper.ps1", "TAMPER_BACKUP_CONTENT")?
+        let seeded = quarantine_file_stop_at_indexed("vault2", "tamper.ps1", sample_det(), vault_key(), 4u8, mut idx2)?
+        assert idx2.entries.len() == 1u64
+        let bp = "vault2/blobs/${seeded.id}.btq"
+        let b = std.sys.Fs.read(bp)?
+        b[b.len() - 1u64] = b[b.len() - 1u64] ^ 0xffu8
+        std.sys.Fs.write(bp, b)?
+
+        let tampered_sha = bt_sigs.sha256_hex(std.bytes.of_str("TAMPER_BACKUP_CONTENT").view_of())
+        let reused = find_existing_unremoved_backup_in_index("vault2", seeded.original_path, tampered_sha, vault_key(), mut idx2)
+        assert reused is .None
+        assert idx2.vault_reads == 1u64
+    }
+}
+
+test "inspect_vault reports original_gone_backup_kept without claiming who removed it and keeps backup restorable" {
+    provide { std.sys.MemFs, std.sys.Random.Fixed } {
+        let payload = "GONE_ORIGINAL_KEEP_BACKUP"
+        std.sys.write_text("vanish.ps1", payload)?
+        let rec = quarantine_file_stop_at("vault", "vanish.ps1", sample_det(), vault_key(), 4u8)?
+        std.sys.Fs.remove("vanish.ps1")?
+
+        let inv = inspect_vault("vault")
+        assert inv.records.len() == 1u64
+        assert inv.records[0u64].original_presence == OriginalPresence.Gone
+        assert effective_status_name(inv.records[0u64]) == "original_gone_backup_kept"
+        assert effective_status_message(inv.records[0u64]) == "original no longer there, backup kept"
+        assert inv.issues.len() == 1u64
+        assert inv.issues[0u64].kind == "original_gone_backup_kept"
+        assert inv.issues[0u64].reason == "original no longer there, backup kept"
+        assert !inv.issues[0u64].reason.contains("BloodTest removed")
+        assert !inv.issues[0u64].reason.contains("BloodTest did not remove")
+
+        let restored = restore_file("vault", rec.id, vault_key(), Option.Some("vanish_restored.ps1"))?
+        assert std.sys.Fs.read_text(restored)? == payload
+    }
+}
+
 test "damaged meta record with matching blob is reported once, never double-counted as orphan" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("v/meta")?

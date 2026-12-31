@@ -148,9 +148,64 @@ test "resolve_canonical_path fails closed on missing 8.3 path and expands Window
             let fmsg_miss = explain_quarantine_failure("C:\\demo\\b.txt", "file_missing", FilePresence.Gone)
             assert fmsg_miss.contains("no longer there")
             assert fmsg_miss.contains("BloodTest did not remove it")
+            let pm_gone = explain_post_removal_meta_failure("C:\\demo\\c.txt", "abc123", "meta_update_failed", FilePresence.Gone)
+            assert pm_gone.contains("BloodTest removed")
+            assert pm_gone.contains("safe")
+            assert pm_gone.contains("vault record could not be updated")
+            assert !pm_gone.contains("BloodTest did not remove it")
+            let pm_pres = explain_post_removal_meta_failure("C:\\demo\\c.txt", "abc123", "meta_update_failed", FilePresence.Present)
+            assert pm_pres.contains("BloodTest removed")
+            assert pm_pres.contains("currently visible")
+            assert !pm_pres.contains("BloodTest did not remove it")
+            let pm_unk = explain_post_removal_meta_failure("C:\\demo\\c.txt", "abc123", "meta_update_failed", FilePresence.Unknown)
+            assert pm_unk.contains("BloodTest removed")
+            assert pm_unk.contains("could not re-check")
+            assert !pm_unk.contains("BloodTest did not remove it")
+            let fm_meta = explain_quarantine_failure("C:\\demo\\c.txt", "meta_update_failed", FilePresence.Gone)
+            assert fm_meta.contains("BloodTest removed")
+            assert !fm_meta.contains("BloodTest did not remove it")
             assert file_presence_json_bool(FilePresence.Present) == "true"
             assert file_presence_json_bool(FilePresence.Gone) == "false"
             assert file_presence_json_bool(FilePresence.Unknown) == "null"
+        }
+    }
+}
+
+test "indexed quarantine with real Random creates 30 distinct records, reads vault once, and refuses tampered reuse" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs } {
+            let det = bt_core.Detection {
+                rule_id: "TEST-IDX",
+                name: "synthetic-idx-test",
+                category: bt_core.ThreatCategory.Ransomware,
+                severity: bt_core.Severity.Critical,
+                score: 90u32,
+                reason: "unit test",
+            }
+            let key = [0x61u8; 32]
+            let idx = bt_quarantine.new_unremoved_index("vault_idx")
+            for i in 0u64..30u64 {
+                let p = "t_${i}.ps1"
+                std.sys.write_text(p, "PAYLOAD_${i}")?
+                let rec = bt_quarantine.quarantine_file_stop_at_indexed("vault_idx", p, det, key, 0u8, mut idx)?
+                assert rec.status == bt_quarantine.VaultStatus.Quarantined
+            }
+            assert idx.vault_reads == 1u64
+            assert idx.entries.is_empty()
+            let inv = bt_quarantine.inspect_vault("vault_idx")
+            assert inv.records.len() == 30u64
+            assert inv.issues.is_empty()
+
+            std.sys.write_text("tamper.ps1", "TAMPER_BACKUP_CONTENT")?
+            let seeded = bt_quarantine.quarantine_file_stop_at_indexed("vault_idx", "tamper.ps1", det, key, 4u8, mut idx)?
+            let bp = "vault_idx/blobs/${seeded.id}.btq"
+            let b = std.sys.Fs.read(bp)?
+            b[b.len() - 1u64] = b[b.len() - 1u64] ^ 0xffu8
+            std.sys.Fs.write(bp, b)?
+
+            let fresh = bt_quarantine.quarantine_file_stop_at_indexed("vault_idx", "tamper.ps1", det, key, 4u8, mut idx)?
+            assert fresh.id != seeded.id
+            assert idx.vault_reads == 1u64
         }
     }
 }

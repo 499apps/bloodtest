@@ -98,3 +98,39 @@ test "daemon single pass reports missing watch_dir honestly" {
         }
     }
 }
+
+test "daemon single pass reads vault once across 20 threats" {
+    provide { std.sys.Host } {
+        provide { bt_keys.Win32PathSys } {
+            provide { std.sys.MemFs } {
+                match std.sys.Env.var("SystemRoot") {
+                    Option.Some(sr) if !sr.is_empty() => {
+                        let _ok = try { std.sys.Fs.make_dir_all(sr)?; true } catch { std.sys.IoError { .. } => false }
+                    }
+                    _ => {}
+                }
+                match std.sys.Env.var("WINDIR") {
+                    Option.Some(wd) if !wd.is_empty() => {
+                        let _ok = try { std.sys.Fs.make_dir_all(wd)?; true } catch { std.sys.IoError { .. } => false }
+                    }
+                    _ => {}
+                }
+                std.sys.Fs.make_dir_all("watch_many")?
+                for i in 0u64..20u64 {
+                    std.sys.write_text("watch_many/t_${i}.ps1", "vssadmin delete shadows /all #${i}")?
+                }
+                let rep = run_single_pass(DaemonConfig {
+                    watch_dir: "watch_many",
+                    vault_dir: "vault_many",
+                    quarantine_enabled: true,
+                    vault_key: [0x55u8; 32],
+                    sip_key: sip_key(),
+                })
+                assert rep.dir_accessible
+                assert rep.threats_found == 20u64
+                assert rep.quarantined == 20u64
+                assert rep.vault_reads == 1u64
+            }
+        }
+    }
+}

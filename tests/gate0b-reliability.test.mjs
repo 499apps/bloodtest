@@ -1999,8 +1999,10 @@ test("PR3 Review: file removed by another program before final step reports gone
     const cliList = spawnSync(cli, ["quarantine", "list", "--vault", cliVault, "--json"], { cwd: ROOT, encoding: "utf8" });
     assert.equal(cliList.status, 3, cliList.stdout);
     const clj = JSON.parse(cliList.stdout);
-    assert.equal(clj.records[0].status, "original_not_removed");
-    assert.ok(clj.needs_attention.some((x) => x.kind === "original_not_removed"));
+    assert.equal(clj.records[0].status, "original_gone_backup_kept");
+    assert.equal(clj.records[0].original_presence, "gone");
+    assert.equal(clj.records[0].status_message, "original no longer there, backup kept");
+    assert.ok(clj.needs_attention.some((x) => x.kind === "original_gone_backup_kept" && x.reason === "original no longer there, backup kept"));
 
     const cliRestored = path.join(tmpDir, "vanish_cli_restored.txt");
     const crs = spawnSync(cli, ["quarantine", "restore", clj.records[0].id, "--to", cliRestored, "--vault", cliVault], { cwd: ROOT, encoding: "utf8" });
@@ -2038,8 +2040,10 @@ test("PR3 Review: file removed by another program before final step reports gone
     const dList = spawnSync(cli, ["quarantine", "list", "--vault", dVault, "--json"], { cwd: ROOT, encoding: "utf8" });
     assert.equal(dList.status, 3, dList.stdout);
     const dlj = JSON.parse(dList.stdout);
-    assert.equal(dlj.records[0].status, "original_not_removed");
-    assert.ok(dlj.needs_attention.some((x) => x.kind === "original_not_removed"));
+    assert.equal(dlj.records[0].status, "original_gone_backup_kept");
+    assert.equal(dlj.records[0].original_presence, "gone");
+    assert.equal(dlj.records[0].status_message, "original no longer there, backup kept");
+    assert.ok(dlj.needs_attention.some((x) => x.kind === "original_gone_backup_kept" && x.reason === "original no longer there, backup kept"));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -2076,6 +2080,440 @@ test("PR3 Review: crash before removal (--stop-stage 3 and --stop-stage 4) recor
       assert.equal(sha256(fs.readFileSync(restored)), sha256(payload));
     }
   } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+function setDenyMetaWrite(metaDir, denied) {
+  if (process.platform === "win32") {
+    const user = process.env.USERNAME || "";
+    if (!user) return false;
+    if (denied) {
+      const mEsc = metaDir.replace(/'/g, "''");
+      const uEsc = user.replace(/'/g, "''");
+      const ps = [
+        `$env:PSModulePath=Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\\v1.0\\Modules';`,
+        `$m='${mEsc}'; $u='${uEsc}';`,
+        `$a=Get-Acl -LiteralPath $m; $a.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($u,'Write','Deny'))); Set-Acl -LiteralPath $m $a;`,
+      ].join(" ");
+      const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { encoding: "utf8" });
+      if (r.status !== 0) {
+        console.error("setDenyMetaWrite failed:", r.status, r.stderr);
+      }
+      return r.status === 0;
+    }
+    spawnSync("icacls", [metaDir, "/remove:d", user], { encoding: "utf8" });
+    return true;
+  }
+  if (typeof process.getuid === "function" && process.getuid() === 0) return false;
+  fs.chmodSync(metaDir, denied ? 0o555 : 0o755);
+  return true;
+}
+
+function setDenyLstat(subDir, filePath, denied) {
+  if (process.platform === "win32") {
+    const user = process.env.USERNAME || "";
+    if (!user) return false;
+    if (denied) {
+      const r1 = spawnSync("icacls", [filePath, "/deny", `${user}:(F)`], { encoding: "utf8" });
+      const r2 = spawnSync("icacls", [subDir, "/deny", `${user}:(F)`], { encoding: "utf8" });
+      return r1.status === 0 && r2.status === 0;
+    }
+    // Unlock parent directory FIRST so icacls can access the child file.
+    spawnSync("icacls", [subDir, "/remove:d", user], { encoding: "utf8" });
+    spawnSync("icacls", [filePath, "/remove:d", user], { encoding: "utf8" });
+    return true;
+  }
+  if (typeof process.getuid === "function" && process.getuid() === 0) return false;
+  fs.chmodSync(subDir, denied ? 0o000 : 0o755);
+  return true;
+}
+
+async function waitForMetaAndRun(metaDir, onFound) {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    if (fs.existsSync(metaDir) && fs.readdirSync(metaDir).some((n) => n.endsWith(".btqm"))) {
+      await onFound();
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return false;
+}
+
+test("PR3 R2 Point 1: CLI and daemon read vault at most once per scan across many threats and still reuse verified unremoved backups", () => {
+  const { cli, daemon } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-r2-p1-"));
+  try {
+    const runSide = (label, isDaemon) => {
+      const scanDir = path.join(tmpDir, `${label}-dir`);
+      const vault = path.join(tmpDir, `${label}-vault`);
+      fs.mkdirSync(scanDir, { recursive: true });
+      const seededFile = path.join(scanDir, "t_00_seeded.txt");
+      const seededPayload = makeTriggerPayload(Buffer.from(`${label}-seeded-00`));
+      fs.writeFileSync(seededFile, seededPayload);
+      const seedRes = spawnSync(cli, ["scan", seededFile, "--quarantine", "--yes", "--stop-stage", "4", "--vault", vault, "--json"], {
+        cwd: ROOT,
+        encoding: "utf8",
+        timeout: 30000,
+      });
+      assert.equal(seedRes.status, 1, seedRes.stdout + seedRes.stderr);
+      const preList = JSON.parse(spawnSync(cli, ["quarantine", "list", "--vault", vault, "--json"], { cwd: ROOT, encoding: "utf8" }).stdout);
+      assert.equal(preList.records.length, 1);
+      assert.equal(preList.records[0].status, "original_not_removed");
+      const seededId = preList.records[0].id;
+
+      for (let i = 1; i <= 25; i++) {
+        fs.writeFileSync(
+          path.join(scanDir, `t_${String(i).padStart(2, "0")}.txt`),
+          makeTriggerPayload(Buffer.from(`${label}-threat-${i}`))
+        );
+      }
+
+      if (!isDaemon) {
+        const q = spawnSync(cli, ["scan", scanDir, "--quarantine", "--yes", "--vault", vault, "--json"], {
+          cwd: ROOT,
+          encoding: "utf8",
+          timeout: 60000,
+        });
+        assert.equal(q.status, 1, q.stdout + q.stderr);
+        const qj = JSON.parse(q.stdout);
+        assert.equal(qj.vault_reads, 1, `CLI must read vault exactly once per scan, got ${qj.vault_reads}: ${q.stdout.slice(0, 400)}`);
+        assert.equal(qj.threats, 26);
+        assert.equal(qj.quarantined.length, 26);
+        assert.ok(qj.quarantined.includes(`quarantined:${seededId}`), `CLI must reuse seeded backup ${seededId}`);
+      } else {
+        const d = spawnSync(daemon, ["--once", "--watch", scanDir, "--vault", vault, "--quarantine", "--yes"], {
+          cwd: ROOT,
+          encoding: "utf8",
+          timeout: 60000,
+        });
+        assert.equal(d.status, 1, d.stdout + d.stderr);
+        const dj = JSON.parse(d.stdout.trim());
+        assert.equal(dj.vault_reads, 1, `Daemon must read vault exactly once per scan, got ${dj.vault_reads}: ${d.stdout}`);
+        assert.equal(dj.threats, 26);
+        assert.equal(dj.quarantined, 26);
+      }
+
+      const listRes = spawnSync(cli, ["quarantine", "list", "--vault", vault, "--json"], { cwd: ROOT, encoding: "utf8" });
+      assert.equal(listRes.status, 0, `${label} final list must exit 0: ${listRes.stdout}`);
+      const lj = JSON.parse(listRes.stdout);
+      assert.equal(lj.records.length, 26, `${label} must have 26 records (zero duplicates)`);
+      assert.equal(lj.needs_attention.length, 0);
+      assert.ok(lj.records.some((r) => r.id === seededId && r.status === "quarantined"), `${label} seeded backup must be promoted`);
+      assert.equal(fs.readdirSync(path.join(vault, "blobs")).filter((n) => n.endsWith(".btq")).length, 26);
+      assert.equal(fs.readdirSync(path.join(vault, "meta")).filter((n) => n.endsWith(".btqm")).length, 26);
+    };
+
+    runSide("cli", false);
+    runSide("daemon", true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR3 R2 Point 2: post-removal mark_record_quarantined failure says BloodTest removed the file, backup is safe, and record could not be updated (CLI + daemon)", async (t) => {
+  const { cli, daemon } = getBins();
+  if (process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("POSIX root ignores chmod 0555 write denial");
+    return;
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-r2-p2-"));
+  const unlockDirs = [];
+  try {
+    // 1. CLI
+    const cliFile = path.join(tmpDir, "meta_fail_cli.txt");
+    const cliVault = path.join(tmpDir, "vault-cli");
+    const cliMeta = path.join(cliVault, "meta");
+    const cliPayload = makeTriggerPayload(Buffer.from("pr3-r2-meta-fail-cli"));
+    fs.writeFileSync(cliFile, cliPayload);
+    const cliEnv = { ...process.env, BLOODTEST_TEST_PRE_DELETE_DELAY_MS: "1500" };
+    const cp = spawn(cli, ["scan", cliFile, "--quarantine", "--yes", "--vault", cliVault, "--json"], {
+      cwd: ROOT,
+      env: cliEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let cliOut = "";
+    let cliErr = "";
+    cp.stdout.on("data", (d) => { cliOut += String(d); });
+    cp.stderr.on("data", (d) => { cliErr += String(d); });
+    let cliDenied = false;
+    const cliFound = await waitForMetaAndRun(cliMeta, () => {
+      cliDenied = setDenyMetaWrite(cliMeta, true);
+      if (cliDenied) unlockDirs.push(cliMeta);
+    });
+    assert.equal(cliFound, true, "Timed out waiting for CLI .btqm");
+    assert.equal(cliDenied, true, "Failed to deny write on CLI vault/meta");
+    const cliCode = await new Promise((resolve) => cp.once("close", resolve));
+    setDenyMetaWrite(cliMeta, false);
+    assert.equal(cliCode, 1, cliOut + cliErr);
+    assert.equal(fs.existsSync(cliFile), false, "CLI must have removed the target file before meta promotion failed");
+    const cj = JSON.parse(cliOut);
+    assert.equal(cj.quarantined[0], "quarantine_failed:meta_update_failed", cliOut);
+    assert.ok(Array.isArray(cj.quarantine_notices) && cj.quarantine_notices.length === 1, cliOut);
+    const cn = cj.quarantine_notices[0];
+    assert.equal(cn.reason, "meta_update_failed");
+    assert.equal(cn.removed_by_bloodtest, true);
+    assert.equal(cn.file_still_present, false);
+    assert.equal(cn.file_presence, "gone");
+    assert.match(cn.message, /BloodTest removed/i);
+    assert.match(cn.message, /backup.*safe/i);
+    assert.match(cn.message, /vault record could not be updated/i);
+    assert.doesNotMatch(cn.message, /BloodTest did not remove it/i);
+    const cList = JSON.parse(spawnSync(cli, ["quarantine", "list", "--vault", cliVault, "--json"], { cwd: ROOT, encoding: "utf8" }).stdout);
+    const cRestored = path.join(tmpDir, "meta_fail_cli_restored.txt");
+    assert.equal(spawnSync(cli, ["quarantine", "restore", cList.records[0].id, "--to", cRestored, "--vault", cliVault], { cwd: ROOT, encoding: "utf8" }).status, 0);
+    assert.equal(sha256(fs.readFileSync(cRestored)), sha256(cliPayload));
+
+    // 2. Daemon
+    const dWatch = path.join(tmpDir, "daemon-watch");
+    const dVault = path.join(tmpDir, "vault-daemon");
+    const dMeta = path.join(dVault, "meta");
+    fs.mkdirSync(dWatch, { recursive: true });
+    const dFile = path.join(dWatch, "meta_fail_daemon.txt");
+    const dPayload = makeTriggerPayload(Buffer.from("pr3-r2-meta-fail-daemon"));
+    fs.writeFileSync(dFile, dPayload);
+    const dEnv = { ...process.env, BLOODTEST_TEST_PRE_DELETE_DELAY_MS: "1500" };
+    const dp = spawn(daemon, ["--once", "--watch", dWatch, "--vault", dVault, "--quarantine", "--yes"], {
+      cwd: ROOT,
+      env: dEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let dOut = "";
+    let dErr = "";
+    dp.stdout.on("data", (d) => { dOut += String(d); });
+    dp.stderr.on("data", (d) => { dErr += String(d); });
+    let dDenied = false;
+    const dFound = await waitForMetaAndRun(dMeta, () => {
+      dDenied = setDenyMetaWrite(dMeta, true);
+      if (dDenied) unlockDirs.push(dMeta);
+    });
+    assert.equal(dFound, true, "Timed out waiting for daemon .btqm");
+    assert.equal(dDenied, true, "Failed to deny write on daemon vault/meta");
+    const dCode = await new Promise((resolve) => dp.once("close", resolve));
+    setDenyMetaWrite(dMeta, false);
+    assert.equal(dCode, 1, dOut + dErr);
+    assert.equal(fs.existsSync(dFile), false, "Daemon must have removed the target file before meta promotion failed");
+    const dj = JSON.parse(dOut.trim());
+    assert.equal(dj.refused[0], "quarantine_failed:meta_update_failed", dOut);
+    assert.ok(Array.isArray(dj.refused_details) && dj.refused_details.length === 1, dOut);
+    const dd = dj.refused_details[0];
+    assert.equal(dd.reason, "meta_update_failed");
+    assert.equal(dd.removed_by_bloodtest, true);
+    assert.equal(dd.file_still_present, false);
+    assert.equal(dd.file_presence, "gone");
+    assert.match(dd.message, /BloodTest removed/i);
+    assert.match(dd.message, /backup.*safe/i);
+    assert.match(dd.message, /vault record could not be updated/i);
+    assert.doesNotMatch(dd.message, /BloodTest did not remove it/i);
+    const dList = JSON.parse(spawnSync(cli, ["quarantine", "list", "--vault", dVault, "--json"], { cwd: ROOT, encoding: "utf8" }).stdout);
+    const dRestored = path.join(tmpDir, "meta_fail_daemon_restored.txt");
+    assert.equal(spawnSync(cli, ["quarantine", "restore", dList.records[0].id, "--to", dRestored, "--vault", dVault], { cwd: ROOT, encoding: "utf8" }).status, 0);
+    assert.equal(sha256(fs.readFileSync(dRestored)), sha256(dPayload));
+  } finally {
+    for (const dir of unlockDirs) setDenyMetaWrite(dir, false);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR3 R2 Point 3: quarantine list checks original path only for original_not_removed records (gone -> original no longer there, backup kept; unreadable -> could not tell; never deletes backup)", (t) => {
+  const { cli } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-r2-p3-"));
+  let bSub = "";
+  let bFile = "";
+  let bDenied = false;
+  try {
+    // Case A: OriginalNotRemoved, original file is gone -> original no longer there, backup kept (does NOT claim who removed it).
+    const vGone = path.join(tmpDir, "vault-gone");
+    const fGone = path.join(tmpDir, "gone_orig.txt");
+    const pGone = makeTriggerPayload(Buffer.from("pr3-r2-p3-gone"));
+    fs.writeFileSync(fGone, pGone);
+    assert.equal(spawnSync(cli, ["scan", fGone, "--quarantine", "--yes", "--stop-stage", "4", "--vault", vGone, "--json"], { cwd: ROOT, encoding: "utf8" }).status, 1);
+    fs.unlinkSync(fGone);
+
+    const listGoneJ = spawnSync(cli, ["quarantine", "list", "--vault", vGone, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(listGoneJ.status, 3, listGoneJ.stdout);
+    const gj = JSON.parse(listGoneJ.stdout);
+    assert.equal(gj.records.length, 1);
+    assert.equal(gj.records[0].status, "original_gone_backup_kept");
+    assert.equal(gj.records[0].original_presence, "gone");
+    assert.equal(gj.records[0].status_message, "original no longer there, backup kept");
+    assert.equal(gj.needs_attention[0].reason, "original no longer there, backup kept");
+    assert.doesNotMatch(listGoneJ.stdout, /BloodTest removed|BloodTest did not remove|user removed/i);
+
+    const listGoneT = spawnSync(cli, ["quarantine", "list", "--vault", vGone], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(listGoneT.status, 3, listGoneT.stdout);
+    assert.ok(listGoneT.stdout.includes("original no longer there, backup kept"), listGoneT.stdout);
+    assert.doesNotMatch(listGoneT.stdout, /BloodTest removed|BloodTest did not remove|user removed/i);
+
+    const rGone = path.join(tmpDir, "gone_restored.txt");
+    assert.equal(spawnSync(cli, ["quarantine", "restore", gj.records[0].id, "--to", rGone, "--vault", vGone], { cwd: ROOT, encoding: "utf8" }).status, 0);
+    assert.equal(sha256(fs.readFileSync(rGone)), sha256(pGone));
+
+    // Case C: Already Quarantined, original gone -> not re-checked, exits 0, zero needs_attention.
+    const vDone = path.join(tmpDir, "vault-done");
+    const fDone = path.join(tmpDir, "done_orig.txt");
+    fs.writeFileSync(fDone, makeTriggerPayload(Buffer.from("pr3-r2-p3-done")));
+    assert.equal(spawnSync(cli, ["scan", fDone, "--quarantine", "--yes", "--vault", vDone, "--json"], { cwd: ROOT, encoding: "utf8" }).status, 1);
+    assert.equal(fs.existsSync(fDone), false);
+    const listDoneJ = spawnSync(cli, ["quarantine", "list", "--vault", vDone, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(listDoneJ.status, 0, listDoneJ.stdout);
+    const dj = JSON.parse(listDoneJ.stdout);
+    assert.equal(dj.records[0].status, "quarantined");
+    assert.equal(dj.records[0].original_presence, "not_checked");
+    assert.equal(dj.needs_attention.length, 0);
+
+    // Case B: OriginalNotRemoved, lstat on original fails -> could not tell; backup kept and restorable.
+    if (process.platform !== "win32" && typeof process.getuid === "function" && process.getuid() === 0) {
+      t.skip("Case B skipped: POSIX root bypasses chmod 0000 on directory");
+      return;
+    }
+    const vUnk = path.join(tmpDir, "vault-unk");
+    bSub = path.join(tmpDir, "unk-sub");
+    fs.mkdirSync(bSub, { recursive: true });
+    bFile = path.join(bSub, "threat.txt");
+    const pUnk = makeTriggerPayload(Buffer.from("pr3-r2-p3-unk"));
+    fs.writeFileSync(bFile, pUnk);
+    assert.equal(spawnSync(cli, ["scan", bFile, "--quarantine", "--yes", "--stop-stage", "4", "--vault", vUnk, "--json"], { cwd: ROOT, encoding: "utf8" }).status, 1);
+    bDenied = setDenyLstat(bSub, bFile, true);
+    assert.equal(bDenied, true, "Failed to block lstat on Case B directory/file");
+
+    const listUnkJ = spawnSync(cli, ["quarantine", "list", "--vault", vUnk, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(listUnkJ.status, 3, listUnkJ.stdout);
+    const uj = JSON.parse(listUnkJ.stdout);
+    assert.equal(uj.records[0].status, "original_presence_unknown");
+    assert.equal(uj.records[0].original_presence, "unknown");
+    assert.match(uj.records[0].status_message, /could not tell/i);
+    assert.match(uj.needs_attention[0].reason, /could not tell/i);
+
+    const listUnkT = spawnSync(cli, ["quarantine", "list", "--vault", vUnk], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(listUnkT.status, 3, listUnkT.stdout);
+    assert.match(listUnkT.stdout, /could not tell/i);
+
+    setDenyLstat(bSub, bFile, false);
+    bDenied = false;
+    const rUnk = path.join(tmpDir, "unk_restored.txt");
+    assert.equal(spawnSync(cli, ["quarantine", "restore", uj.records[0].id, "--to", rUnk, "--vault", vUnk], { cwd: ROOT, encoding: "utf8" }).status, 0);
+    assert.equal(sha256(fs.readFileSync(rUnk)), sha256(pUnk));
+  } finally {
+    if (bDenied) setDenyLstat(bSub, bFile, false);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR3 R2 Point 4: Windows FileShare.None lock after backup retries and reports file_locked (not permission_denied)", {
+  skip: process.platform !== "win32" ? "Windows-only FileShare.None lock test" : false,
+}, async () => {
+  const { cli } = getBins();
+  const holdExclusiveLock = async (filePath, holdMs) => {
+    const escaped = filePath.replace(/'/g, "''");
+    const proc = spawn(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `$fs=[System.IO.File]::Open('${escaped}', [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None); Write-Output 'LOCKED_NONE'; [Console]::Out.Flush(); Start-Sleep -Milliseconds ${holdMs}; $fs.Close()`,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] }
+    );
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("FileShare.None locker timed out")), 8000);
+      let buf = "";
+      proc.stdout.on("data", (d) => {
+        buf += String(d);
+        if (buf.includes("LOCKED_NONE")) {
+          clearTimeout(t);
+          resolve();
+        }
+      });
+      proc.once("exit", (code) => {
+        clearTimeout(t);
+        if (!buf.includes("LOCKED_NONE")) reject(new Error(`FileShare.None locker exited early (${code})`));
+      });
+    });
+    return proc;
+  };
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr3-r2-p4-"));
+  const procs = [];
+  try {
+    // 1. Brief FileShare.None lock acquired AFTER backup is created -> retries and succeeds.
+    const briefFile = path.join(tmpDir, "brief_none.txt");
+    const briefVault = path.join(tmpDir, "vault-brief");
+    const briefBuf = makeTriggerPayload(Buffer.from("pr3-r2-fileshare-none-brief"));
+    fs.writeFileSync(briefFile, briefBuf);
+    const cp1 = spawn(cli, ["scan", briefFile, "--quarantine", "--yes", "--vault", briefVault, "--json"], {
+      cwd: ROOT,
+      env: { ...process.env, BLOODTEST_TEST_PRE_DELETE_DELAY_MS: "1200" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out1 = "";
+    let err1 = "";
+    cp1.stdout.on("data", (d) => { out1 += String(d); });
+    cp1.stderr.on("data", (d) => { err1 += String(d); });
+    let locker1 = null;
+    const found1 = await waitForMetaAndRun(path.join(briefVault, "meta"), async () => {
+      locker1 = await holdExclusiveLock(briefFile, 900);
+      procs.push(locker1);
+    });
+    assert.equal(found1, true, "Timed out waiting for brief .btqm");
+    const code1 = await new Promise((resolve) => cp1.once("close", resolve));
+    assert.equal(code1, 1, out1 + err1);
+    const j1 = JSON.parse(out1);
+    assert.ok(j1.quarantined.length === 1 && j1.quarantined[0].startsWith("quarantined:"), `Brief FileShare.None must retry and succeed: ${out1}`);
+    assert.equal(fs.existsSync(briefFile), false);
+    const rec1 = j1.quarantined[0].split(":")[1];
+    const rest1 = path.join(tmpDir, "brief_none_restored.txt");
+    assert.equal(spawnSync(cli, ["quarantine", "restore", rec1, "--to", rest1, "--vault", briefVault], { cwd: ROOT, encoding: "utf8" }).status, 0);
+    assert.equal(sha256(fs.readFileSync(rest1)), sha256(briefBuf));
+
+    // 2. Persistent FileShare.None lock acquired AFTER backup is created -> retries and reports file_locked (NOT permission_denied).
+    const permFile = path.join(tmpDir, "perm_none.txt");
+    const permVault = path.join(tmpDir, "vault-perm");
+    const permBuf = makeTriggerPayload(Buffer.from("pr3-r2-fileshare-none-perm"));
+    fs.writeFileSync(permFile, permBuf);
+    const cp2 = spawn(cli, ["scan", permFile, "--quarantine", "--yes", "--vault", permVault, "--json"], {
+      cwd: ROOT,
+      env: { ...process.env, BLOODTEST_TEST_PRE_DELETE_DELAY_MS: "1200" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out2 = "";
+    let err2 = "";
+    cp2.stdout.on("data", (d) => { out2 += String(d); });
+    cp2.stderr.on("data", (d) => { err2 += String(d); });
+    let locker2 = null;
+    const found2 = await waitForMetaAndRun(path.join(permVault, "meta"), async () => {
+      locker2 = await holdExclusiveLock(permFile, 10000);
+      procs.push(locker2);
+    });
+    assert.equal(found2, true, "Timed out waiting for persistent .btqm");
+    const code2 = await new Promise((resolve) => cp2.once("close", resolve));
+    if (locker2) { try { locker2.kill("SIGKILL"); } catch { /* ignore */ } }
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(code2, 1, out2 + err2);
+    const j2 = JSON.parse(out2);
+    assert.equal(fs.existsSync(permFile), true);
+    assert.equal(j2.quarantined[0], "quarantine_failed:file_locked", `FileShare.None must report file_locked, not permission_denied: ${out2}`);
+    assert.equal(j2.quarantine_notices[0].reason, "file_locked");
+    assert.equal(j2.quarantine_notices[0].file_still_present, true);
+    assert.equal(j2.quarantine_notices[0].file_presence, "present");
+    assert.match(j2.quarantine_notices[0].message, /still on your PC/i);
+    assert.match(j2.quarantine_notices[0].message, /locked/i);
+    assert.doesNotMatch(j2.quarantine_notices[0].message, /does not have permission/i);
+
+    const list2 = spawnSync(cli, ["quarantine", "list", "--vault", permVault, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(list2.status, 3, list2.stdout);
+    const l2j = JSON.parse(list2.stdout);
+    assert.equal(l2j.records[0].status, "original_not_removed");
+    const rest2 = path.join(tmpDir, "perm_none_restored.txt");
+    assert.equal(spawnSync(cli, ["quarantine", "restore", l2j.records[0].id, "--to", rest2, "--vault", permVault], { cwd: ROOT, encoding: "utf8" }).status, 0);
+    assert.equal(sha256(fs.readFileSync(rest2)), sha256(permBuf));
+  } finally {
+    for (const p of procs) {
+      try { p.kill("SIGKILL"); } catch { /* ignore */ }
+    }
+    await new Promise((r) => setTimeout(r, 150));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

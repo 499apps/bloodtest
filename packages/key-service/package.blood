@@ -7,7 +7,7 @@ Package {
     src: "."
     caps: [.Fs, .Env, .Random, .Process, .Clock]
     ffi: Ffi {
-        symbols: ["bt_win_long_path", "bt_win_remove_file"]
+        symbols: ["bt_win_long_path", "bt_win_remove_file", "bt_win_probe_read_error"]
         common: Link { c_sources: ["bt_win32.c"] }
         windows: Link { libs: ["kernel32"] }
     }

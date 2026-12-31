@@ -24,6 +24,7 @@ pub struct RefusedDetail {
     pub status: str,
     pub reason: str,
     pub presence: bt_keys.FilePresence,
+    pub removed_by_bloodtest: bool,
     pub message: str,
 }
 
@@ -34,6 +35,7 @@ pub struct SweepReport {
     pub files_skipped: u64,
     pub threats_found: u64,
     pub quarantined: u64,
+    pub vault_reads: u64,
     pub canary_intact: bool,
     pub skipped_items: Vec<SkippedEntry>,
     pub refused_notes: Vec<str>,
@@ -93,6 +95,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
             files_skipped: 0u64,
             threats_found: 0u64,
             quarantined: 0u64,
+            vault_reads: 0u64,
             canary_intact: false,
             skipped_items,
             refused_notes,
@@ -106,6 +109,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
             files_skipped: 0u64,
             threats_found: 0u64,
             quarantined: 0u64,
+            vault_reads: 0u64,
             canary_intact: false,
             skipped_items,
             refused_notes,
@@ -125,6 +129,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
             files_skipped: 0u64,
             threats_found: 0u64,
             quarantined: 0u64,
+            vault_reads: 0u64,
             canary_intact: false,
             skipped_items,
             refused_notes,
@@ -217,6 +222,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                         status: "refused",
                         reason: guard.reason.clone(),
                         presence,
+                        removed_by_bloodtest: false,
                         message: bt_keys.explain_quarantine_refusal(full_path, guard.verdict, guard.reason, presence),
                     })
                 } else {
@@ -229,6 +235,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                                 status: "failed",
                                 reason: "zero_key_rejected",
                                 presence,
+                                removed_by_bloodtest: false,
                                 message: bt_keys.explain_quarantine_failure(full_path, "zero_key_rejected", presence),
                             })
                             false
@@ -246,6 +253,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                                         status: "failed",
                                         reason: en.clone(),
                                         presence,
+                                        removed_by_bloodtest: false,
                                         message: bt_keys.explain_quarantine_failure(full_path, en, presence),
                                     })
                                     false
@@ -256,9 +264,21 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                         true
                     }
                     if key_ready {
-                        match bt_keys.safe_quarantine_file_with_guard(cfg.vault_dir, guard, res.detections[0u64], active_key, 0u8) {
+                        match bt_keys.safe_quarantine_file_with_guard(cfg.vault_dir, guard, res.detections[0u64], active_key, 0u8, mut guard_cache) {
                             bt_keys.SafeQuarantineOutcome.Quarantined(_rec) => {
                                 quarantined = quarantined + 1u64
+                            }
+                            bt_keys.SafeQuarantineOutcome.RemovedMetaUpdateFailed { record, reason } => {
+                                let presence = bt_keys.check_file_presence(full_path)
+                                refused_notes.push("quarantine_failed:${reason}")
+                                refused_details.push(RefusedDetail {
+                                    path: full_path.clone(),
+                                    status: "removed_meta_update_failed",
+                                    reason: reason.clone(),
+                                    presence,
+                                    removed_by_bloodtest: true,
+                                    message: bt_keys.explain_post_removal_meta_failure(full_path, record.id, reason, presence),
+                                })
                             }
                             bt_keys.SafeQuarantineOutcome.Refused { verdict, reason } => {
                                 let presence = bt_keys.check_file_presence(full_path)
@@ -268,6 +288,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                                     status: "refused",
                                     reason: reason.clone(),
                                     presence,
+                                    removed_by_bloodtest: false,
                                     message: bt_keys.explain_quarantine_refusal(full_path, verdict, reason, presence),
                                 })
                             }
@@ -279,6 +300,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
                                     status: "failed",
                                     reason: err_name.clone(),
                                     presence,
+                                    removed_by_bloodtest: false,
                                     message: bt_keys.explain_quarantine_failure(full_path, err_name, presence),
                                 })
                             }
@@ -307,6 +329,7 @@ priv fn run_single_pass_internal(cfg: DaemonConfig, lazy_load_key: bool) -> Swee
         files_skipped: skipped_count,
         threats_found: threats,
         quarantined,
+        vault_reads: bt_keys.guard_cache_vault_reads(guard_cache),
         canary_intact: canary_ok,
         skipped_items,
         refused_notes,
@@ -399,7 +422,7 @@ pub fn main() -> u8 {
                 }
                 let out = std.bytes.Bytes.with_capacity(256u64)
                 let canary_s = if rep.canary_intact { "true" } else { "false" }
-                out.push_str("{\"scanned\":${rep.files_scanned},\"skipped\":${rep.files_skipped},\"threats\":${rep.threats_found},\"quarantined\":${rep.quarantined},\"canary_intact\":${canary_s},\"skipped_items\":[")
+                out.push_str("{\"scanned\":${rep.files_scanned},\"skipped\":${rep.files_skipped},\"threats\":${rep.threats_found},\"quarantined\":${rep.quarantined},\"vault_reads\":${rep.vault_reads},\"canary_intact\":${canary_s},\"skipped_items\":[")
                 for i in 0u64..rep.skipped_items.len() {
                     if i > 0u64 { out.push_str(",") }
                     out.push_str("{\"path\":\"${daemon_json_escape(rep.skipped_items[i].path)}\",\"reason\":\"${daemon_json_escape(rep.skipped_items[i].reason)}\"}")
@@ -413,7 +436,7 @@ pub fn main() -> u8 {
                 for i in 0u64..rep.refused_details.len() {
                     if i > 0u64 { out.push_str(",") }
                     let d = rep.refused_details[i]
-                    out.push_str("{\"path\":\"${daemon_json_escape(d.path)}\",\"status\":\"${daemon_json_escape(d.status)}\",\"reason\":\"${daemon_json_escape(d.reason)}\",\"file_still_present\":${bt_keys.file_presence_json_bool(d.presence)},\"file_presence\":\"${bt_keys.file_presence_name(d.presence)}\",\"message\":\"${daemon_json_escape(d.message)}\"}")
+                    out.push_str("{\"path\":\"${daemon_json_escape(d.path)}\",\"status\":\"${daemon_json_escape(d.status)}\",\"reason\":\"${daemon_json_escape(d.reason)}\",\"file_still_present\":${bt_keys.file_presence_json_bool(d.presence)},\"file_presence\":\"${bt_keys.file_presence_name(d.presence)}\",\"removed_by_bloodtest\":${if d.removed_by_bloodtest { "true" } else { "false" }},\"message\":\"${daemon_json_escape(d.message)}\"}")
                 }
                 out.push_str("]}\n")
                 if !write_line(out.to_str() ?? "") { return 2u8 }

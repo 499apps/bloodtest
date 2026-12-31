@@ -132,6 +132,54 @@ int32_t bt_win_remove_file(
     }
     return (int32_t)err;
 }
+
+int32_t bt_win_probe_read_error(
+    const uint8_t *path_utf8,
+    size_t path_len
+) {
+    if (!path_utf8 || path_len == 0) {
+        return -1;
+    }
+    int wlen = MultiByteToWideChar(
+        CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)path_utf8, (int)path_len, NULL, 0
+    );
+    if (wlen <= 0 || wlen > 32767) {
+        return -2;
+    }
+    wchar_t *wpath = (wchar_t *)HeapAlloc(
+        GetProcessHeap(), 0, ((size_t)wlen + 1) * sizeof(wchar_t)
+    );
+    if (!wpath) {
+        return -3;
+    }
+    if (MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)path_utf8, (int)path_len, wpath, wlen
+        ) <= 0) {
+        HeapFree(GetProcessHeap(), 0, wpath);
+        return -4;
+    }
+    wpath[wlen] = 0;
+
+    HANDLE h = CreateFileW(
+        wpath,
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+        NULL
+    );
+    DWORD err = (h == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
+    HeapFree(GetProcessHeap(), 0, wpath);
+    if (h != INVALID_HANDLE_VALUE) {
+        CloseHandle(h);
+        return 0;
+    }
+    if (err == 0 || err > 2147483647U) {
+        return -5;
+    }
+    return (int32_t)err;
+}
 #else
 int32_t bt_win_long_path(
     const uint8_t *in_utf8,
@@ -147,6 +195,15 @@ int32_t bt_win_long_path(
 }
 
 int32_t bt_win_remove_file(
+    const uint8_t *path_utf8,
+    size_t path_len
+) {
+    (void)path_utf8;
+    (void)path_len;
+    return -99;
+}
+
+int32_t bt_win_probe_read_error(
     const uint8_t *path_utf8,
     size_t path_len
 ) {
