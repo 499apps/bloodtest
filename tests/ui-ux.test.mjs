@@ -84,7 +84,8 @@ class CdpBrowser {
     ws.addEventListener("message", (ev) => {
       const msg = JSON.parse(String(ev.data));
       if (msg.id && this.pending.has(msg.id)) {
-        const { resolve, reject } = this.pending.get(msg.id);
+        const { resolve, reject, timer } = this.pending.get(msg.id);
+        clearTimeout(timer);
         this.pending.delete(msg.id);
         if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
         else resolve(msg.result);
@@ -101,6 +102,16 @@ class CdpBrowser {
         }
       }
     });
+
+    const rejectAllPending = (reason) => {
+      for (const [, entry] of this.pending.entries()) {
+        clearTimeout(entry.timer);
+        entry.reject(new Error(reason));
+      }
+      this.pending.clear();
+    };
+    ws.addEventListener("close", () => rejectAllPending("CDP WebSocket closed unexpectedly"));
+    ws.addEventListener("error", () => rejectAllPending("CDP WebSocket error"));
   }
 
   static async launch() {
@@ -121,29 +132,61 @@ class CdpBrowser {
       args.unshift("--no-sandbox", "--disable-dev-shm-usage");
     }
     const proc = spawn(chrome, args, { stdio: "ignore" });
-    const listResp = await waitForHttp(`http://127.0.0.1:${port}/json/list`, 12000);
-    const targets = await listResp.json();
-    const pageTarget = targets.find((t) => t.type === "page") || targets[0];
-    assert.ok(pageTarget?.webSocketDebuggerUrl, "No CDP page target found");
+    try {
+      const listResp = await waitForHttp(`http://127.0.0.1:${port}/json/list`, 12000);
+      const targets = await listResp.json();
+      const pageTarget = targets.find((t) => t.type === "page") || targets[0];
+      assert.ok(pageTarget?.webSocketDebuggerUrl, "No CDP page target found");
 
-    const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener("open", resolve, { once: true });
-      ws.addEventListener("error", reject, { once: true });
-    });
+      const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+      let openTimer;
+      try {
+        await new Promise((resolve, reject) => {
+          openTimer = setTimeout(() => reject(new Error("CDP WebSocket open timeout after 12000ms")), 12000);
+          ws.addEventListener("open", resolve, { once: true });
+          ws.addEventListener("error", () => reject(new Error("CDP WebSocket failed to open")), { once: true });
+        });
+      } finally {
+        clearTimeout(openTimer);
+      }
 
-    const browser = new CdpBrowser(proc, ws, userDataDir);
-    await browser.send("Page.enable");
-    await browser.send("Runtime.enable");
-    await browser.send("Network.enable");
-    return browser;
+      const browser = new CdpBrowser(proc, ws, userDataDir);
+      await browser.send("Page.enable");
+      await browser.send("Runtime.enable");
+      await browser.send("Network.enable");
+      return browser;
+    } catch (err) {
+      try {
+        proc.kill("SIGKILL");
+      } catch {
+        // ignore
+      }
+      try {
+        fs.rmSync(userDataDir, { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, timeoutMs = 15000) {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      const timer = setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          reject(new Error(`CDP timeout after ${timeoutMs}ms: ${method}`));
+        }
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      try {
+        this.ws.send(JSON.stringify({ id, method, params }));
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(err);
+      }
     });
   }
 
@@ -157,8 +200,9 @@ class CdpBrowser {
   }
 
   async goto(url) {
+    let handler;
     const loaded = new Promise((resolve) => {
-      const handler = (ev) => {
+      handler = (ev) => {
         const msg = JSON.parse(String(ev.data));
         if (msg.method === "Page.loadEventFired") {
           this.ws.removeEventListener("message", handler);
@@ -168,10 +212,20 @@ class CdpBrowser {
       this.ws.addEventListener("message", handler);
     });
     await this.send("Page.navigate", { url });
-    await Promise.race([
-      loaded,
-      new Promise((_, reject) => setTimeout(() => reject(new Error(`Navigation timeout: ${url}`)), 12000)),
-    ]);
+    let navTimer;
+    try {
+      await Promise.race([
+        loaded,
+        new Promise((_, reject) => {
+          navTimer = setTimeout(() => {
+            this.ws.removeEventListener("message", handler);
+            reject(new Error(`Navigation timeout: ${url}`));
+          }, 12000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(navTimer);
+    }
   }
 
   async eval(expression) {
@@ -209,13 +263,29 @@ class CdpBrowser {
   }
 
   async close() {
+    for (const [, entry] of this.pending.entries()) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error("CDP browser closed"));
+    }
+    this.pending.clear();
     try {
       this.ws.close();
     } catch {
       // ignore
     }
-    this.proc.kill();
+    try {
+      this.proc.kill("SIGTERM");
+    } catch {
+      // ignore
+    }
     await new Promise((r) => setTimeout(r, 250));
+    if (this.proc.exitCode === null && this.proc.signalCode === null) {
+      try {
+        this.proc.kill("SIGKILL");
+      } catch {
+        // ignore
+      }
+    }
     try {
       fs.rmSync(this.userDataDir, { recursive: true, force: true });
     } catch {

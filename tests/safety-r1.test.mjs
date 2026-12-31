@@ -81,7 +81,12 @@ test("R1: 1,000 random files survive quarantine and restore byte-for-byte via CL
     assert.equal(cliJson.scanned, 500);
     assert.equal(cliJson.threats, 500);
     const cliQuarantined = cliJson.quarantined.filter((s) => s.startsWith("quarantined:")).length;
-    assert.equal(cliQuarantined, 500, `Expected 500 CLI quarantined files, got ${cliQuarantined}`);
+    const cliNonQ = cliJson.quarantined.filter((s) => !s.startsWith("quarantined:")).slice(0, 5);
+    assert.equal(
+      cliQuarantined,
+      500,
+      `Expected 500 CLI quarantined files, got ${cliQuarantined}${cliNonQ.length ? ` (non-quarantined sample: ${JSON.stringify(cliNonQ)})` : ""}`
+    );
 
     // Confirm protected key file exists and NO plain-text vault.key exists.
     if (process.platform === "win32") {
