@@ -1,0 +1,17 @@
+✔ N8: >= 45 version pairs match identically in JS and Blood, < vs <= rules, exact product names, V99 rejected, Could not compare (848.3854ms)
+✔ PR5-Fix1: every baseline CVE in JS script and Blood default_db matches saved official records (10.8782ms)
+✔ PR5-Fix2: real Windows display names & all Firefox languages match in JS and Blood (non-tracked stay unmatched) (47.7696ms)
+✔ PR5-Fix3: Git for Windows 2.45.1.windows.1 is treated as fixed for < 2.45.1 in JS and Blood (47.1807ms)
+✔ PR5-Fix4: GHSA follows Link rel=next pagination and NVD2 parser handles tracked Windows apps (41.5882ms)
+✔ PR5-Fix5: intel-feed.yml requires 404 for backfill & pins BLOODTEST_FEED_PUBKEY_HEX; persistent CVE download failure refuses publish (1038.9222ms)
+[cdp] pr5-fix6-feed-warn: ready in 475ms (dap=342ms, port=53369, chrome=chrome.exe, tcp=total=754 (ESTAB=325 TIME_WAIT=348 CLOSE_WAIT=2 LISTEN=32 OTHER=47))
+[cdp] pr5-fix6-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=475, failedRequests=0)
+✔ PR5-Fix6: per-pubkey state, read-only verify warning, empty state rejected, future date warning, dashboard feed alert (1144.7394ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3291.9351

@@ -115,3 +115,19 @@ Baseline commit audited: `4d64dd4` (`main`), audited on `2026-12-30`.
 
 ### D12. Unreadable Vault & Record Contract (Gate 0b Fix 2 & Round 2 Fix 4)
 - **Decision:** In `bt_quarantine.inspect_vault`, only `IoKind.NotFound` on the vault root, `meta/`, or `blobs/` means empty. Any other I/O error sets `readable = false` and `read_error = "The vault could not be read (...)"`. When one folder is readable and the other is not, `partial = true` surfaces readable items alongside an incomplete-listing warning. Failed blob existence checks emit `blob_unreadable` (`could_not_check_locked_file`), never `missing_blob`. Both `quarantine list` and `quarantine restore --all` exit **`2`** when `!readable` (or when any restore fails), **`3`** (incomplete) when any record needs attention, and **`0`** only when the vault is readable and all records are healthy. An unreadable `.btqm` record file (`IoError`) is reported **once** as `unreadable_record` (`"could not read"`, never `"damaged"`) and its matching `.btq` stem is suppressed from `orphan_blob` so a single unreadable record is never double-counted. In `quarantine restore --all`, valid `Quarantined` records are still restored even when another record needs attention (exiting `3` if all valid restores succeeded). The dashboard displays the error banner when `!readable` (never `"Vault is empty"`) and labels `unreadable_record` as `"could not read"`.
+
+---
+
+## 4. Gate 0c Decisions (N6–N8 + PR #5 Review Fixes)
+
+### D13. Verified Baseline CVEs & Official Fixtures
+- Every baseline CVE in `scripts/fetch-cve-feed.mjs` and `packages/engine-vuln/bt_vuln.blood` is checked against saved official records (`tests/fixtures/official-cves/`) by automated test `PR5-Fix1`. See [docs/BASELINE-CVES.md](BASELINE-CVES.md). Never author CVE entries from memory.
+
+### D14. Exact Windows App Names & Git for Windows Version Handling
+- Parenthesized architecture/locale/edition/user tags (including all Firefox ISO language codes paired with arch, e.g. `(x64 de)`, `(x64 es-ES)`) and trailing OpenSSL `Light` modifiers are stripped identically in JS and Blood. Unrelated products (`Git LFS`, `Zoom Outlook Plugin`, `FileZilla Server`) stay unmatched.
+- Git for Windows revision suffixes (`2.45.1.windows.1`) are stored as `win_rev`, not SemVer pre-release: `2.45.1.windows.1` compares equal to upstream `2.45.1` (fixed for `< 2.45.1`), while `.windows.1 < .windows.2` when both carry `.windows.<N>`. Unparseable tracked app versions emit `"Could not compare"` with exit code `3`.
+
+### D15. Stateful Feed Pipeline, Per-Pubkey Anti-Downgrade, & Warnings
+- `.github/workflows/intel-feed.yml` runs `--backfill` only when `intel-feed-latest` returns HTTP `404`, verifies prior releases strictly against pinned repository variable `BLOODTEST_FEED_PUBKEY_HEX`, and fails closed if any main source or retried single-CVE download fails.
+- Client `bloodtest-feed.state` tracks `<64-hex-pubkey>=<version>` per publisher key, rejects empty/damaged files with repair steps, warns without failing `feed verify` in read-only folders, and warns on stale (> 7 days) or future-dated (> 1 hour) feeds in CLI, JSON, and the dashboard (`#feed-warn`).
+- Local dashboard returns `503 Service Unavailable` with `Retry-After: 1` when busy (N6).

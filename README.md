@@ -59,15 +59,15 @@ Every component is labeled **`Works`**, **`Experimental`**, or **`Planned`**. Se
 
 | Area | Status | What It Actually Does Today |
 |---|---|---|
-| **Localhost Dashboard (`bloodtest ui`)** | **Works** | Zero-CDN dark-mode UI on `127.0.0.1` only. Strict `Host`/`Origin` checks, random session token cookie (`HttpOnly; SameSite=Strict`), CSRF-protected `POST /api/scan`, 16 KB header limit, non-blocking concurrent reader with 2s timeout. |
+| **Localhost Dashboard (`bloodtest ui`)** | **Works** | Zero-CDN dark-mode UI on `127.0.0.1` only. Strict `Host`/`Origin` checks, random session token cookie (`HttpOnly; SameSite=Strict`), CSRF-protected `POST /api/scan`, 16 KB header limit, non-blocking concurrent reader with 2s timeout, `send_all` slow-reader loop, and **`503 Service Unavailable`** (`Retry-After: 1`) when the worker queue is full. Displays stale/future-date threat-intel feed warnings (`#feed-warn`). |
 | **OS Hardening Audit (`audit-hardening`)** | **Works** | Read-only Windows registry posture checks under `HomeSafe` and `Strict` profiles with CIS references and manual fix guidance. |
 | **Open Ports Audit (`audit-ports`)** | **Works** | Classifies listening sockets from `netstat -ano` as loopback, LAN-exposed, or all-interfaces. |
 | **Startup / Autoruns Audit (`audit-autoruns`)** | **Works** | Reads Run/RunOnce, Winlogon, AppInit, and scheduled tasks and flags suspicious entries. |
 | **Adware & Driver Path Audit (`audit-adw`, `audit-rootkit`)** | **Works** | Checks HOSTS entries, proxy override, known PUP names, and kernel driver image paths in user-writable folders. |
-| **Outdated Apps & Lockfiles (`audit-vulns`)** | **Works (limited DB)** | Built-in list currently has **11 curated advisories** plus parsers for `requirements.txt`, `go.mod`, `Cargo.lock`, and `package-lock.json`. Bundled real-time feed + automatic opt-out updater are **Planned (Phase 1)**. |
+| **Outdated Apps & Lockfiles (`audit-vulns`)** | **Works (limited DB)** | Built-in list has **11 official-record-verified advisories** (see [docs/BASELINE-CVES.md](docs/BASELINE-CVES.md)) plus parsers for `requirements.txt`, `go.mod`, `Cargo.lock`, and `package-lock.json`. Full-part version comparison handles 2/3/4/5+ parts, SemVer pre-release, Git for Windows `2.45.1.windows.1`, exact Windows display names across Firefox locales, and `<` vs `<=` rules. Unparseable tracked app versions report **"Could not compare"** (exit code **`3`** if no findings). Bundled real-time feed + automatic opt-out updater are **Planned (Phase 1)**. |
 | **File Scan (`scan`)** | **Works (limited sigs)** | Built-in signatures detect the harmless **EICAR test file** plus basic PE/script heuristics (`bt_inspect`), with optional signed `.btfeed` layers. Says **"no known threats found"** — never "safe". Does **not** replace Microsoft Defender. |
 | **Quarantine Vault (`quarantine`)** | **Works (Phase 0 hardened)** | **Off by default.** Shared DPAPI-protected key service (`bt_keys`, `CurrentUser` on Windows, `0600` elsewhere), durable write + read-back decrypt + SHA-256 verification **before** removing the original, protected system path & signed Microsoft binary refusal, per-file prompt unless `--yes`. |
-| **Signed Threat-Intel Feeds (`feed`)** | **Works (manual)** | Ed25519 `.btfeed` verify/sync tooling and `scripts/fetch-cve-feed.mjs` exist. Automated publishing requires enabling GitHub Actions and setting `BLOODTEST_FEED_SEED_HEX` (currently fail-closed). |
+| **Signed Threat-Intel Feeds (`feed`)** | **Works (V1/V2, manual CLI)** | Supports Ed25519-signed **`.btfeed` V2** (10-column advisory rows with explicit `lt`/`lte` rule; V1 remains readable; unknown formats such as `V99` are rejected). Tracks anti-downgrade versions **per publisher public key** (`<64-hex-pubkey>=<version>`) in `bloodtest-feed.state` (override with `--state-file <p>` or `BLOODTEST_FEED_STATE`). Empty/damaged state files fail closed (exit `2`) with repair steps; read-only folders on `feed verify` still verify (exit `0`) with a warning. Emits warnings for feeds **> 7 days old** or **> 1 hour in the future** in CLI, JSON, and the dashboard. See [docs/FEED-SIGNING.md](docs/FEED-SIGNING.md). |
 | **URL & Scam Check (`check-url`, `check-scam`)** | **Works (minimal list)** | Built-in web list currently contains **4 `.invalid` test domains**; real licensed feeds are **Planned (Phase 1/3)**. Scam text checker runs locally with offline heuristics. |
 | **Manual Sweep Daemon (`bloodtest-daemon`)** | **Experimental** | Only implements `--once --watch <dir>` on a flat folder (skips subfolders). Shares `bt_keys` and requires `--yes` for quarantine. Continuous background watch is **Planned (Phase 4)**. |
 | **Browser Guard (`browser-guard/`)** | **Experimental** | Badge-only prototype; `bloodtest_guard.wasm` is not yet built in CI. Full-page stop screen, multi-signal fake-support detection, and store kits are **Planned (Phase 3)**. |
@@ -111,7 +111,19 @@ Kept in the repository for future research, not called by shipped workflows:
 .\target\bloodtest.exe scan suspicious.ps1 --quarantine
 .\target\bloodtest.exe quarantine list
 .\target\bloodtest.exe quarantine restore <id> --to C:\path\to\restored.file
+
+# Signed threat-intel feeds (V2 .btfeed with per-pubkey anti-downgrade state & stale/future warnings)
+.\target\bloodtest.exe feed verify community.btfeed --pubkey <64-hex> --state-file .\bloodtest-feed.state --json
+.\target\bloodtest.exe feed sync --url https://example.com/community.btfeed --out community.btfeed --pubkey <64-hex> --state-file .\bloodtest-feed.state
 ```
+
+## Feed Format (V2), `--state-file`, Warnings, Exit Code `3`, & Busy Reply (`503`)
+
+- **`.btfeed` V2 format:** `BLOODTEST-FEED-V2` header (`version`, `created`, `pubkey`, `sig`) over 10-column `[ADVISORIES]` rows (`cve_id|product|ecosystem|target_version|cvss_x10|cisa_kev|severity|summary|fix_hint|rule` where `rule` is `lt` or `lte`). V1 bundles remain readable; unsupported versions (e.g., `V99`) or unknown rules fail closed. See [docs/FEED-SIGNING.md](docs/FEED-SIGNING.md) and [docs/BASELINE-CVES.md](docs/BASELINE-CVES.md).
+- **`--state-file <path>` (or `BLOODTEST_FEED_STATE`):** Stores the newest accepted version **per publisher public key** (`<64-hex-pubkey>=<version>`). Empty or damaged state files fail closed (exit `2`) with repair instructions. In read-only folders, `feed verify` still completes (exit `0`) with `"state_saved":false` and a warning.
+- **Old-feed & future-date warnings:** Feeds older than **7 days** or dated more than **1 hour in the future** emit warnings in CLI text, JSON (`stale`/`future_dated`/`warning`), and the live dashboard (`#feed-warn`).
+- **`"Could not compare"` (exit code `3`):** Tracked apps whose installed version cannot be parsed are listed under `uncomparable` (`"Could not compare version '...'") and return exit code `3` (incomplete) when no vulnerabilities are found (`1` still wins when findings exist).
+- **Dashboard busy reply (`503`):** When all dashboard worker slots and the accept queue are full, `bloodtest ui` returns `503 Service Unavailable` with `Retry-After: 1` instead of hanging or dropping silently.
 
 ## Build & Verify from Source
 

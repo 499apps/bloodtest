@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "0 */2 * * *"
   workflow_dispatch:
+    inputs:
+      allow_key_rotation:
+        description: "Set true only during a planned signing-key rotation after updating BLOODTEST_FEED_SEED_HEX"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -29,32 +35,64 @@ jobs:
           sh /tmp/blood-install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Download previous published feed (memory / anti-drop baseline)
+      - name: Check & download previous published feed (404-only backfill, pinned pubkey)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PINNED_PUBKEY: ${{ vars.BLOODTEST_FEED_PUBKEY_HEX }}
         run: |
           set -euo pipefail
           mkdir -p target/prev
-          if gh release download intel-feed-latest \
-            --pattern "community.btfeed" \
-            --pattern "community.btfeed.pub" \
-            --dir target/prev; then
-            echo "PREV_READY=1" >> "$GITHUB_ENV"
-          else
-            echo "PREV_READY=0" >> "$GITHUB_ENV"
-            echo "notice: no prior intel-feed-latest release found; running initial backfill"
+          API_ERR=$(mktemp)
+          set +e
+          HTTP_STATUS=$(gh api -i "repos/${{ github.repository }}/releases/tags/intel-feed-latest" 2>"$API_ERR" | head -n 1 | awk '{print $2}')
+          GH_RC=$?
+          set -e
+          if [ "$GH_RC" -ne 0 ]; then
+            if grep -q "HTTP 404" "$API_ERR" || [ "$HTTP_STATUS" = "404" ]; then
+              echo "PREV_READY=0" >> "$GITHUB_ENV"
+              echo "notice: intel-feed-latest release returned 404 (not yet created); running initial backfill"
+              rm -f "$API_ERR"
+              exit 0
+            fi
+            echo "error: failed to query intel-feed-latest release (rc=$GH_RC status=${HTTP_STATUS:-unknown}):" >&2
+            cat "$API_ERR" >&2
+            rm -f "$API_ERR"
+            exit 1
           fi
+          rm -f "$API_ERR"
+          if [ "$HTTP_STATUS" = "404" ]; then
+            echo "PREV_READY=0" >> "$GITHUB_ENV"
+            echo "notice: intel-feed-latest release returned 404 (not yet created); running initial backfill"
+            exit 0
+          fi
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "error: unexpected HTTP status $HTTP_STATUS checking intel-feed-latest release" >&2
+            exit 1
+          fi
+          if [ -z "${PINNED_PUBKEY:-}" ] || ! echo "$PINNED_PUBKEY" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+            echo "error: repository variable BLOODTEST_FEED_PUBKEY_HEX must be set to the pinned 64-hex Ed25519 public key (do not trust pubkey from the downloaded release)" >&2
+            exit 1
+          fi
+          gh release download intel-feed-latest \
+            --pattern "community.btfeed" \
+            --dir target/prev
+          if [ ! -s target/prev/community.btfeed ]; then
+            echo "error: downloaded target/prev/community.btfeed is missing or empty" >&2
+            exit 1
+          fi
+          echo "PREV_READY=1" >> "$GITHUB_ENV"
 
-      - name: Aggregate real-time CVE & IOC feeds (CISA KEV + cvelistV5 + GHSA + TweetFeed)
+      - name: Aggregate real-time CVE & IOC feeds (CISA KEV + cvelistV5 + GHSA + per-app backfill + TweetFeed)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PINNED_PUBKEY: ${{ vars.BLOODTEST_FEED_PUBKEY_HEX }}
         run: |
           set -euo pipefail
           mkdir -p target
-          if [ "${PREV_READY:-0}" = "1" ] && [ -s target/prev/community.btfeed ] && [ -s target/prev/community.btfeed.pub ]; then
+          if [ "${PREV_READY:-0}" = "1" ]; then
             node scripts/fetch-cve-feed.mjs \
               --prev-feed target/prev/community.btfeed \
-              --prev-pubkey target/prev/community.btfeed.pub \
+              --prev-pubkey "$PINNED_PUBKEY" \
               --out target/community.payload.txt \
               --meta target/community.meta.json
           else
@@ -67,6 +105,8 @@ jobs:
       - name: Build feed compiler & CLI, compile, Zero-FP gate, and Ed25519 sign (.btfeed)
         env:
           BLOODTEST_FEED_SEED_HEX: ${{ secrets.BLOODTEST_FEED_SEED_HEX }}
+          PINNED_PUBKEY: ${{ vars.BLOODTEST_FEED_PUBKEY_HEX }}
+          ALLOW_KEY_ROTATION: ${{ inputs.allow_key_rotation || false }}
         run: |
           set -euo pipefail
           if [ -z "${BLOODTEST_FEED_SEED_HEX:-}" ]; then
@@ -94,9 +134,17 @@ jobs:
 
           awk '/^pubkey:/ {print $2}' target/community.build.log > target/community.btfeed.pub
           test -s target/community.btfeed.pub
+          NEW_PUB=$(tr '[:upper:]' '[:lower:]' < target/community.btfeed.pub | tr -d '[:space:]')
+          if [ -n "${PINNED_PUBKEY:-}" ] && [ "$ALLOW_KEY_ROTATION" != "true" ]; then
+            EXP_PUB=$(echo "$PINNED_PUBKEY" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+            if [ "$NEW_PUB" != "$EXP_PUB" ]; then
+              echo "error: signed public key ($NEW_PUB) does not match pinned BLOODTEST_FEED_PUBKEY_HEX ($EXP_PUB); pass allow_key_rotation=true only during planned rotation" >&2
+              exit 1
+            fi
+          fi
 
           ./target/bloodtest feed verify target/community.btfeed \
-            --pubkey "$(cat target/community.btfeed.pub)" \
+            --pubkey "$NEW_PUB" \
             --json | tee target/community.verify.json
 
       - name: Upload signed feed artifacts

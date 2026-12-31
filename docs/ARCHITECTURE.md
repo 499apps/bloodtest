@@ -9,7 +9,8 @@
 5. **Fail-Closed Local Security**:
    - Vault keys go through a single shared service (`bt_keys`: Windows DPAPI `CurrentUser` via stdin-piped PowerShell, durable writes, read-back verification, zero-key rejection, safe legacy migration).
    - Quarantine durably writes blob + metadata, reads both back, decrypts, verifies SHA-256, and only then removes the original.
-   - Local Web UI binds `127.0.0.1` only, validates `Host` and `Origin`, requires a random session token (`HttpOnly; SameSite=Strict` cookie + CSRF header on `POST /api/scan`), caps headers at 16 KB, and serves clients concurrently via `PoolTasks` + `Channel<std.os.Fd>` with a 2-second non-blocking read timeout.
+   - Local Web UI binds `127.0.0.1` only, validates `Host` and `Origin`, requires a random session token (`HttpOnly; SameSite=Strict` cookie + CSRF header on `POST /api/scan`), caps headers at 16 KB, serves clients concurrently via `PoolTasks` + `Channel<std.os.Fd>` with a 2-second non-blocking read timeout and `send_all` loop (returns `503 Service Unavailable` with `Retry-After: 1` when full), and displays `#feed-warn` when a loaded threat-intel feed is stale (> 7 days) or future-dated (> 1 hour).
+   - Signed threat-intel bundles use Ed25519 **`.btfeed` V2** (10-column advisory rows with explicit `lt`/`lte` rules; V1 readable; unknown formats rejected). Anti-downgrade state is stored **per publisher public key** (`<64-hex-pubkey>=<version>`) in `bloodtest-feed.state` (overridable via `--state-file` / `BLOODTEST_FEED_STATE`). Empty/damaged state files fail closed; read-only folders on `feed verify` warn without failing verification.
 
 ## Workspace Layout (27 Packages in `workspace.blood`)
 
@@ -22,7 +23,7 @@ bloodtest/
 │   ├── engine-signatures/ (bt_sigs, caps: [])        # Works (EICAR built-in; optional signed feeds)
 │   ├── engine-inspect/    (bt_inspect, caps: [])     # Works — Magic bytes, PE32/PE32+, script heuristics
 │   ├── engine-web/        (bt_web, caps: [])         # Works (4 .invalid built-in; real feeds Planned)
-│   ├── engine-vuln/       (bt_vuln, caps: [])        # Works (11 built-in CVEs + lockfile parsers)
+│   ├── engine-vuln/       (bt_vuln, caps: [])        # Works (11 verified CVEs, full-part versions, Git .windows.N, Could not compare)
 │   ├── engine-exposure/   (bt_exposure, caps: [])    # Works — Loopback/LAN scope, netstat parser
 │   ├── engine-hardening/  (bt_hardening, caps: [])   # Works — HomeSafe & Strict posture checks
 │   ├── engine-autoruns/   (bt_autoruns, caps: [])    # Works — Run/Winlogon/AppInit/Tasks audit
@@ -57,8 +58,8 @@ bloodtest/
 - `bt_cli_collectors.blood` — Read-only Windows collectors (`reg.exe`, `netstat.exe`, `schtasks.exe`, lockfiles)
 - `bt_cli_scan.blood` — File walker, `run_scan_path_with_db`, `cmd_scan` (DPAPI key, MS signature guard, per-file prompt)
 - `bt_cli_quarantine.blood` — `quarantine list | restore [--all] | purge` (via `bt_keys`)
-- `bt_cli_feed.blood` — `feed test-sign | verify | sync` (HTTPS static download, fail-closed Ed25519 verify)
-- `bt_cli_web.blood` — Demo routes, authenticated request router (R2), concurrent `PoolTasks` server
+- `bt_cli_feed.blood` — `feed test-sign | verify | sync` (V1/V2 Ed25519 verify, per-pubkey `--state-file`, read-only warning, stale/future-date warnings, dashboard feed-status injector)
+- `bt_cli_web.blood` — Demo routes, authenticated request router (R2), concurrent `PoolTasks` server with `send_all` and `503` backpressure (N6)
 
 ## Known Limitations (Honest Status)
 

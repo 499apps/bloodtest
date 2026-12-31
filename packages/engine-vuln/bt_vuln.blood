@@ -60,10 +60,12 @@ pub struct SemVer {
     pub patch: u64,
 }
 
-/// Full arbitrary-length version with optional SemVer 2.0.0 pre-release identifiers.
+/// Full arbitrary-length version with optional SemVer 2.0.0 pre-release identifiers
+/// and optional Git for Windows revision (`2.45.1.windows.1`).
 pub struct FullVersion {
     pub nums: Vec<u64>,
     pub prerelease: Vec<str>,
+    pub win_rev: Option<u64>,
 }
 
 /// Formats a SemVer cleanly as `"major.minor.patch"`.
@@ -170,6 +172,7 @@ pub fn parse_full_version(raw: str) -> Option<FullVersion> {
     }
     let nums = Vec.new<u64>()
     let prerelease = Vec.new<str>()
+    let win_rev: Option<u64> = Option.None
     let core_parts = core.split(".")
     let idx: u64 = 0u64
     while idx < core_parts.len() {
@@ -183,16 +186,17 @@ pub fn parse_full_version(raw: str) -> Option<FullVersion> {
                 idx = idx + 1u64
             }
             Option.None => {
-                // Support Git for Windows suffix form (e.g. `2.47.0.windows.1`) as pre-release tail.
+                // Git for Windows suffix form (e.g. `2.45.1.windows.1`): revision metadata, NOT pre-release.
+                // `2.45.1.windows.1` compares equal to upstream `2.45.1` (fixed for `< 2.45.1`).
                 if nums.len() >= 2u64 && std.text.ascii_lower_str(seg) == "windows" && pre_raw.is_empty() {
-                    while idx < core_parts.len() {
-                        let pseg = core_parts[idx]
-                        if !is_valid_pre_id(pseg) {
-                            return Option.None
-                        }
-                        prerelease.push(pseg.clone())
-                        idx = idx + 1u64
+                    if idx + 2u64 != core_parts.len() {
+                        return Option.None
                     }
+                    let rev_opt = parse_u64_sat(core_parts[idx + 1u64])
+                    let Option.Some(rev_num) = rev_opt else {
+                        return Option.None
+                    }
+                    win_rev = Option.Some(rev_num)
                     break
                 }
                 return Option.None
@@ -210,7 +214,7 @@ pub fn parse_full_version(raw: str) -> Option<FullVersion> {
             prerelease.push(pseg.clone())
         }
     }
-    Option.Some(FullVersion { nums, prerelease })
+    Option.Some(FullVersion { nums, prerelease, win_rev })
 }
 
 priv fn cmp_u64(a: u64, b: u64) -> i32 {
@@ -245,34 +249,38 @@ pub fn compare_full_versions(a: FullVersion, b: FullVersion) -> i32 {
     }
     let a_pre = !a.prerelease.is_empty()
     let b_pre = !b.prerelease.is_empty()
-    if !a_pre && !b_pre {
-        return 0i32
-    }
     if a_pre && !b_pre {
         return -1i32
     }
     if !a_pre && b_pre {
         return 1i32
     }
-    let min_p = std.num.min(a.prerelease.len(), b.prerelease.len())
-    for i in 0u64..min_p {
-        let ia = a.prerelease[i]
-        let ib = b.prerelease[i]
-        let a_num = parse_u64_sat(ia)
-        let b_num = parse_u64_sat(ib)
-        let c = match (a_num, b_num) {
-            (Option.Some(va), Option.Some(vb)) => cmp_u64(va, vb),
-            (Option.Some(_), Option.None) => -1i32,
-            (Option.None, Option.Some(_)) => 1i32,
-            (Option.None, Option.None) => cmp_str_ascii(ia, ib),
+    if a_pre && b_pre {
+        let min_p = std.num.min(a.prerelease.len(), b.prerelease.len())
+        for i in 0u64..min_p {
+            let ia = a.prerelease[i]
+            let ib = b.prerelease[i]
+            let a_num = parse_u64_sat(ia)
+            let b_num = parse_u64_sat(ib)
+            let c = match (a_num, b_num) {
+                (Option.Some(va), Option.Some(vb)) => cmp_u64(va, vb),
+                (Option.Some(_), Option.None) => -1i32,
+                (Option.None, Option.Some(_)) => 1i32,
+                (Option.None, Option.None) => cmp_str_ascii(ia, ib),
+            }
+            if c != 0i32 {
+                return c
+            }
         }
-        if c != 0i32 {
-            return c
-        }
+        if a.prerelease.len() < b.prerelease.len() { return -1i32 }
+        if a.prerelease.len() > b.prerelease.len() { return 1i32 }
     }
-    if a.prerelease.len() < b.prerelease.len() { return -1i32 }
-    if a.prerelease.len() > b.prerelease.len() { return 1i32 }
-    0i32
+    // Compare Git for Windows revision only when both sides carry `.windows.<N>`.
+    // Otherwise `2.45.1.windows.1` equals upstream `2.45.1` (treated as fixed for `< 2.45.1`).
+    match (a.win_rev, b.win_rev) {
+        (Option.Some(wa), Option.Some(wb)) => cmp_u64(wa, wb),
+        _ => 0i32,
+    }
 }
 
 /// Evaluates whether `installed` matches `target` under `rule` (`<` or `<=`).
@@ -367,20 +375,89 @@ pub fn new_db(key: std.crypto.SipKey) -> AdvisoryDb {
     }
 }
 
-priv fn is_arch_or_locale_paren(inner: str) -> bool {
-    let l = std.text.ascii_lower_str(inner.trim())
-    if l == "64-bit" || l == "32-bit" || l == "x64" || l == "x86" || l == "x86_64" || l == "arm64" || l == "amd64" || l == "win64" || l == "win32" {
-        return true
+priv fn is_ascii_alpha(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8)
+}
+
+priv fn is_bcp47_locale_with_subtag(tok: str) -> bool {
+    let parts = tok.split("-")
+    if parts.len() < 2u64 {
+        return false
     }
-    if l == "x64 en-us" || l == "x86 en-us" || l == "en-us" || l == "en-gb" {
-        return true
+    let p0 = parts[0u64]
+    if p0.len() < 2u64 || p0.len() > 3u64 {
+        return false
     }
-    false
+    for i in 0u64..p0.len() {
+        if !is_ascii_alpha(p0.byte(i)) { return false }
+    }
+    for k in 1u64..parts.len() {
+        let pk = parts[k]
+        if pk.len() < 2u64 || pk.len() > 8u64 {
+            return false
+        }
+        for i in 0u64..pk.len() {
+            let b = pk.byte(i)
+            if !is_ascii_alpha(b) && !(b >= 48u8 && b <= 57u8) { return false }
+        }
+    }
+    true
+}
+
+priv fn is_iso_lang_code(tok: str) -> bool {
+    if tok.len() < 2u64 || tok.len() > 3u64 {
+        return false
+    }
+    for i in 0u64..tok.len() {
+        if !is_ascii_alpha(tok.byte(i)) { return false }
+    }
+    true
 }
 
 priv fn is_arch_token(tok: str) -> bool {
     let l = std.text.ascii_lower_str(tok.trim())
     l == "64-bit" || l == "32-bit" || l == "x64" || l == "x86" || l == "x86_64" || l == "arm64" || l == "amd64" || l == "win64" || l == "win32"
+}
+
+priv fn is_paren_modifier_word(tok: str) -> bool {
+    let l = std.text.ascii_lower_str(tok.trim())
+    l == "edition" || l == "user" || l == "machine" || l == "system"
+}
+
+priv fn is_arch_or_locale_paren(inner: str) -> bool {
+    let l = std.text.ascii_lower_str(inner.trim())
+    if l.is_empty() {
+        return false
+    }
+    let saw_any = false
+    let saw_arch = false
+    let saw_bare_lang = false
+    for raw_tok in l.split(" ") {
+        let tok = raw_tok.trim()
+        if tok.is_empty() {
+            continue
+        }
+        saw_any = true
+        if is_arch_token(tok) {
+            saw_arch = true
+            continue
+        }
+        if is_paren_modifier_word(tok) || is_bcp47_locale_with_subtag(tok) {
+            continue
+        }
+        if is_iso_lang_code(tok) {
+            saw_bare_lang = true
+            continue
+        }
+        return false
+    }
+    if !saw_any {
+        return false
+    }
+    if saw_bare_lang && !saw_arch {
+        return false
+    }
+    true
 }
 
 priv fn is_pure_version_token(tok: str) -> bool {
@@ -397,8 +474,16 @@ priv fn is_pure_version_token(tok: str) -> bool {
     if parts.len() < 2u64 {
         return false
     }
-    for p in parts {
-        if !is_all_digits(p) {
+    let num_count: u64 = 0u64
+    let i: u64 = 0u64
+    while i < parts.len() {
+        let p = parts[i]
+        if is_all_digits(p) {
+            num_count = num_count + 1u64
+            i = i + 1u64
+        } else if num_count >= 2u64 && std.text.ascii_lower_str(p) == "windows" && i + 2u64 == parts.len() && is_all_digits(parts[i + 1u64]) {
+            return true
+        } else {
             return false
         }
     }
@@ -410,7 +495,7 @@ priv fn strip_trailing_noise(raw: str) -> str {
     let stripped_version = false
     while true {
         s = s.trim()
-        // 1. Strip trailing parenthesized arch/locale tags like "(x64)", "(64-bit)", "(x64 en-US)".
+        // 1. Strip trailing parenthesized arch/locale/edition/user tags like "(x64 de)", "(x64 es-ES)", "(64-bit x64)", "(x64 edition)", "(User)".
         if s.ends_with(")") {
             let open_idx: Option<u64> = Option.None
             for i in 0u64..s.len() {
@@ -448,6 +533,10 @@ priv fn strip_trailing_noise(raw: str) -> str {
             s = s[0u64..si].trim().clone()
             continue
         }
+        if tail == "light" && s.starts_with("openssl ") {
+            s = s[0u64..si].trim().clone()
+            continue
+        }
         if is_pure_version_token(tail) {
             s = s[0u64..si].trim().clone()
             stripped_version = true
@@ -470,9 +559,9 @@ pub fn normalize_product(name: str) -> str {
     if base == "google chrome" || base == "chrome" { return "chrome" }
     if base == "mozilla firefox" || base == "firefox" { return "firefox" }
     if base == "7-zip" || base == "7zip" { return "7-zip" }
-    if base == "winrar" { return "winrar" }
+    if base == "winrar" || base == "winrar archiver" { return "winrar" }
     if base == "vlc media player" || base == "vlc" { return "vlc" }
-    if base == "adobe acrobat" || base == "adobe reader" || base == "adobe acrobat reader" || base == "adobe acrobat reader dc" || base == "acrobat reader" {
+    if base == "adobe acrobat" || base == "adobe acrobat dc" || base == "adobe acrobat pro" || base == "adobe acrobat pro dc" || base == "adobe acrobat standard" || base == "adobe acrobat standard dc" || base == "adobe reader" || base == "adobe acrobat reader" || base == "adobe acrobat reader dc" || base == "adobe acrobat reader continuous" || base == "acrobat reader" {
         return "adobe-acrobat"
     }
     if base == "openssl" { return "openssl" }
@@ -520,10 +609,10 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         ecosystem: Ecosystem.WindowsApp,
         target_version: "128.0.6613.84",
         version_rule: VersionRule.FixedBefore,
-        cvss_x10: 88u32,
+        cvss_x10: 96u32,
         cisa_kev: true,
         severity: bt_core.Severity.Critical,
-        summary: "V8 type confusion actively exploited in the wild",
+        summary: "Type confusion in V8 in Google Chrome prior to 128.0.6613.84 allows remote heap corruption.",
         fix_hint: "Update Google Chrome via Help -> About Google Chrome and relaunch",
     })
     add_advisory(mut db, Advisory {
@@ -535,7 +624,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cvss_x10: 98u32,
         cisa_kev: true,
         severity: bt_core.Severity.Critical,
-        summary: "Animation timeline use-after-free actively exploited in the wild",
+        summary: "Use-after-free in Animation timelines allowing code execution in the Firefox content process.",
         fix_hint: "Update Mozilla Firefox via Menu -> Help -> About Firefox",
     })
     add_advisory(mut db, Advisory {
@@ -554,13 +643,13 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cve_id: "CVE-2024-11477",
         product: "7-zip",
         ecosystem: Ecosystem.WindowsApp,
-        target_version: "24.09",
+        target_version: "24.07",
         version_rule: VersionRule.FixedBefore,
         cvss_x10: 78u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
-        summary: "Zstandard decompression integer underflow allows remote code execution",
-        fix_hint: "Upgrade 7-Zip to 24.09 or later from 7-zip.org or winget upgrade 7zip.7zip",
+        summary: "7-Zip Zstandard decompression integer underflow allows remote code execution prior to 24.07.",
+        fix_hint: "Upgrade 7-Zip to 24.07 or later from 7-zip.org or winget upgrade 7zip.7zip",
     })
     add_advisory(mut db, Advisory {
         cve_id: "CVE-2023-38831",
@@ -570,8 +659,8 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         version_rule: VersionRule.FixedBefore,
         cvss_x10: 78u32,
         cisa_kev: true,
-        severity: bt_core.Severity.Critical,
-        summary: "Archive spoofing flaw allows code execution when opening crafted ZIP files",
+        severity: bt_core.Severity.High,
+        summary: "RARLAB WinRAR before 6.23 allows arbitrary code execution when opening crafted ZIP archives.",
         fix_hint: "Upgrade WinRAR to 6.23+ (latest 7.x recommended)",
     })
     add_advisory(mut db, Advisory {
@@ -580,23 +669,23 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         ecosystem: Ecosystem.WindowsApp,
         target_version: "3.0.20",
         version_rule: VersionRule.FixedBefore,
-        cvss_x10: 78u32,
+        cvss_x10: 98u32,
         cisa_kev: false,
-        severity: bt_core.Severity.High,
-        summary: "Out-of-bounds read/write in media demuxer when opening crafted files",
+        severity: bt_core.Severity.Critical,
+        summary: "VideoLAN VLC prior to 3.0.20 has an incorrect offset read causing a heap-based buffer overflow.",
         fix_hint: "Update VLC Media Player to 3.0.20+ via Help -> Check for Updates",
     })
     add_advisory(mut db, Advisory {
-        cve_id: "CVE-2024-4181",
+        cve_id: "CVE-2026-34626",
         product: "adobe-acrobat",
         ecosystem: Ecosystem.WindowsApp,
-        target_version: "24.2.20687",
+        target_version: "26.001.21431",
         version_rule: VersionRule.FixedBefore,
-        cvss_x10: 86u32,
+        cvss_x10: 63u32,
         cisa_kev: false,
-        severity: bt_core.Severity.High,
-        summary: "Use-after-free vulnerability in PDF parsing allows arbitrary code execution",
-        fix_hint: "Update Adobe Acrobat/Reader via Help -> Check for Updates",
+        severity: bt_core.Severity.Medium,
+        summary: "Adobe Acrobat / Reader prototype pollution could allow arbitrary file read when opening a malicious file.",
+        fix_hint: "Update Adobe Acrobat/Reader to 26.001.21431 or newer via Help -> Check for Updates",
     })
     add_advisory(mut db, Advisory {
         cve_id: "CVE-2022-3602",
@@ -607,7 +696,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cvss_x10: 75u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
-        summary: "X.509 email address buffer overflow during certificate verification",
+        summary: "X.509 certificate verification name-constraint buffer overrun in OpenSSL 3.0.0–3.0.6.",
         fix_hint: "Upgrade OpenSSL to 3.0.7+ (or latest LTS release)",
     })
     add_advisory(mut db, Advisory {
@@ -616,10 +705,10 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         ecosystem: Ecosystem.Npm,
         target_version: "4.20.0",
         version_rule: VersionRule.FixedBefore,
-        cvss_x10: 54u32,
+        cvss_x10: 50u32,
         cisa_kev: false,
         severity: bt_core.Severity.Medium,
-        summary: "Cross-site scripting risk via untrusted input passed to res.redirect()",
+        summary: "Cross-site scripting risk via untrusted input passed to res.redirect() in Express < 4.20.0.",
         fix_hint: "Upgrade npm package express to >= 4.20.0",
     })
     add_advisory(mut db, Advisory {
@@ -628,10 +717,10 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         ecosystem: Ecosystem.PyPi,
         target_version: "41.0.6",
         version_rule: VersionRule.FixedBefore,
-        cvss_x10: 75u32,
+        cvss_x10: 59u32,
         cisa_kev: false,
-        severity: bt_core.Severity.High,
-        summary: "NULL pointer dereference loading crafted PKCS7 certificates",
+        severity: bt_core.Severity.Medium,
+        summary: "NULL pointer dereference loading crafted PKCS7 certificates in cryptography < 41.0.6.",
         fix_hint: "Upgrade Python package cryptography to >= 41.0.6",
     })
     add_advisory(mut db, Advisory {
@@ -643,7 +732,7 @@ pub fn default_db(key: std.crypto.SipKey) -> AdvisoryDb {
         cvss_x10: 75u32,
         cisa_kev: false,
         severity: bt_core.Severity.High,
-        summary: "HTTP/2 stream reset denial-of-service in h2 crate",
+        summary: "HTTP/2 stream stacking denial-of-service in Rust crate h2 (< 0.3.17 per GHSA-f8vr-r385-rh5r).",
         fix_hint: "Upgrade Rust crate h2 to >= 0.3.17",
     })
     db

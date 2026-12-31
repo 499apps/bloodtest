@@ -120,6 +120,22 @@ test "normalize_product recognizes extended Windows apps" {
     assert normalize_product("Discord") == "discord"
     assert normalize_product("Microsoft Edge") == "edge"
     assert normalize_product("curl 8.11.0") == "curl"
+    assert normalize_product("Mozilla Firefox (x64 de)") == "firefox"
+    assert normalize_product("Mozilla Firefox (x64 es-ES)") == "firefox"
+    assert normalize_product("Notepad++ (64-bit x64)") == "notepad++"
+    assert normalize_product("7-Zip 23.01 (x64 edition)") == "7-zip"
+    assert normalize_product("Microsoft Visual Studio Code (User)") == "vscode"
+    assert normalize_product("Adobe Acrobat DC (64-bit)") == "adobe-acrobat"
+    assert normalize_product("OpenSSL 3.0.6 Light (64-bit)") == "openssl"
+    assert normalize_product("Git 2.45.1.windows.1") == "git"
+
+    let Option.Some(git_win) = parse_full_version("2.45.1.windows.1") else { assert false; return }
+    let Option.Some(git_win2) = parse_full_version("2.45.1.windows.2") else { assert false; return }
+    let Option.Some(git_fix) = parse_full_version("2.45.1") else { assert false; return }
+    assert !is_version_affected(git_win, git_fix, VersionRule.FixedBefore)
+    assert is_version_affected(git_win, git_fix, VersionRule.AffectedUpTo)
+    assert is_version_affected(git_win, git_win2, VersionRule.FixedBefore)
+    assert parse_full_version("2.45.1.windows.foo").is_none()
 }
 
 test "newer feed advisory overrides built-in CVE without duplicating findings" {

@@ -477,7 +477,14 @@ priv fn handle_ui_client(
         bt_webui.http_response("431 Request Header Fields Too Large", "application/json", "{\"error\":\"header_too_large\"}")
     } else {
         match bt_webui.parse_http_request(raw) {
-            Option.Some(req) => route_ui_request(req, port, session_token, vault_dir, demo_mode, on_windows, fault_spec, feed_opt),
+            Option.Some(req) => {
+                let base_resp = route_ui_request(req, port, session_token, vault_dir, demo_mode, on_windows, fault_spec, feed_opt)
+                if req.path == "/api/health" {
+                    inject_feed_into_health_response(move base_resp, feed_opt)
+                } else {
+                    base_resp
+                }
+            }
             Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
         }
     }

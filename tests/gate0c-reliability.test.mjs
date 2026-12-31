@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 
 import * as feedMod from "../scripts/fetch-cve-feed.mjs";
+import { launchCdpBrowser } from "./cdp-helper.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const N8_FIXTURES = JSON.parse(
@@ -774,6 +775,456 @@ test("N8: >= 45 version pairs match identically in JS and Blood, < vs <= rules, 
     assert.notEqual(badRuleRes.status, 0, "feedbuild must reject unknown version rule 'gt'");
     assert.match(badRuleRes.stdout + badRuleRes.stderr, /unsupported_feed_format|rule/i);
   } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// =====================================================================
+// PR #5 Review Fixes (Items 1–6) — Before/After Proof Tests
+// =====================================================================
+
+function parseBtVulnDefaultDb(sourceText) {
+  const fnStart = sourceText.indexOf("pub fn default_db(");
+  assert.ok(fnStart >= 0, "Could not find default_db in bt_vuln.blood");
+  const fnBody = sourceText.slice(fnStart, sourceText.indexOf("\n}\n", fnStart));
+  const blocks = [...fnBody.matchAll(/add_advisory\(mut db, Advisory \{([\s\S]*?)\}\)/g)];
+  return blocks.map((m) => {
+    const b = m[1];
+    const str = (field) => {
+      const rm = b.match(new RegExp(`${field}:\\s*"([^"]+)"`));
+      return rm ? rm[1] : "";
+    };
+    const cvssM = b.match(/cvss_x10:\s*(\d+)u32/);
+    const kevM = b.match(/cisa_kev:\s*(true|false)/);
+    const sevM = b.match(/severity:\s*bt_core\.Severity\.(\w+)/);
+    const ruleM = b.match(/version_rule:\s*VersionRule\.(\w+)/);
+    return {
+      cve_id: str("cve_id"),
+      product: str("product"),
+      target_version: str("target_version"),
+      version_rule: ruleM && ruleM[1] === "AffectedUpTo" ? "lte" : "lt",
+      cvss_x10: cvssM ? Number(cvssM[1]) : 0,
+      cisa_kev: kevM ? kevM[1] === "true" : false,
+      severity: sevM ? sevM[1].toLowerCase() : "",
+    };
+  });
+}
+
+function extractOfficialExpected(fixture, kevEntry) {
+  const nvd = fixture.nvd || {};
+  const v31 = nvd.metrics?.cvssMetricV31?.[0]?.cvssData
+    || nvd.metrics?.cvssMetricV30?.[0]?.cvssData;
+  const cnaM = (fixture.cve5?.containers?.cna?.metrics || [])
+    .map((m) => m.cvssV3_1 || m.cvssV3_0 || m.cvssV4_0)
+    .find(Boolean);
+  const adpM = (fixture.cve5?.containers?.adp || [])
+    .flatMap((a) => a.metrics || [])
+    .map((m) => m.cvssV3_1 || m.cvssV3_0 || m.cvssV4_0)
+    .find(Boolean);
+  const cvssObj = v31 || cnaM || adpM;
+  assert.ok(cvssObj && typeof cvssObj.baseScore === "number", `No official CVSS score in ${fixture.cve_id}`);
+  const cvss_x10 = Math.round(cvssObj.baseScore * 10);
+  const severity = String(cvssObj.baseSeverity || "").toLowerCase();
+  return {
+    cvss_x10,
+    severity,
+    cisa_kev: Boolean(kevEntry?.in_kev),
+  };
+}
+
+function extractOfficialProductsAndTargets(fixture) {
+  const targets = new Set();
+  for (const cfg of fixture.nvd?.configurations || []) {
+    for (const node of cfg.nodes || []) {
+      for (const cm of node.cpeMatch || []) {
+        if (!cm.vulnerable) continue;
+        if (cm.versionEndExcluding) targets.add(`${cm.criteria}|lt:${cm.versionEndExcluding}`);
+        if (cm.versionEndIncluding) targets.add(`${cm.criteria}|lte:${cm.versionEndIncluding}`);
+      }
+    }
+  }
+  for (const aff of fixture.cve5?.containers?.cna?.affected || []) {
+    const label = `${aff.vendor || ""}/${aff.product || ""}`.toLowerCase();
+    for (const v of aff.versions || []) {
+      if (v.lessThan) targets.add(`cve5:${label}|lt:${v.lessThan}`);
+      if (v.lessThanOrEqual) targets.add(`cve5:${label}|lte:${v.lessThanOrEqual}`);
+      if (v.version) targets.add(`cve5:${label}|v:${v.version}`);
+    }
+  }
+  for (const v of fixture.ghsa?.vulnerabilities || []) {
+    const name = String(v.package?.name || "").toLowerCase();
+    if (v.first_patched_version) targets.add(`ghsa:${name}|lt:${v.first_patched_version}`);
+  }
+  return [...targets];
+}
+
+test("PR5-Fix1: every baseline CVE in JS script and Blood default_db matches saved official records", () => {
+  const offDir = path.join(ROOT, "tests", "fixtures", "official-cves");
+  const kevStatus = JSON.parse(fs.readFileSync(path.join(offDir, "kev-status.json"), "utf8"));
+  const WRONG_CVES = [
+    "CVE-2024-4577",
+    "CVE-2024-3094",
+    "CVE-2024-6778",
+    "CVE-2024-21626",
+    "CVE-2024-38063",
+    "CVE-2024-6484",
+    "CVE-2024-4181",
+  ];
+  const PRODUCT_HINT = {
+    "7-zip": "7-zip",
+    "chrome": "chrome",
+    "firefox": "firefox",
+    "winrar": "winrar",
+    "vlc": "vlc",
+    "adobe-acrobat": "acrobat",
+    "openssl": "openssl",
+    "express": "express",
+    "cryptography": "cryptography",
+    "h2": "h2",
+    "git": "git",
+    "putty": "putty",
+  };
+
+  const btVulnSrc = fs.readFileSync(path.join(ROOT, "packages", "engine-vuln", "bt_vuln.blood"), "utf8");
+  const bloodEntries = parseBtVulnDefaultDb(btVulnSrc);
+  const jsEntries = feedMod.BASELINE_ADVISORIES;
+
+  for (const [label, list] of [["JS BASELINE_ADVISORIES", jsEntries], ["Blood default_db", bloodEntries]]) {
+    for (const bad of WRONG_CVES) {
+      assert.equal(
+        list.some((e) => e.cve_id === bad),
+        false,
+        `${label} still contains wrong CVE ${bad}`
+      );
+    }
+    assert.ok(list.length >= 11, `${label} unexpectedly small (${list.length})`);
+    for (const entry of list) {
+      const fixPath = path.join(offDir, `${entry.cve_id}.json`);
+      assert.ok(fs.existsSync(fixPath), `${label} references ${entry.cve_id} with no saved official fixture`);
+      const fixture = JSON.parse(fs.readFileSync(fixPath, "utf8"));
+      const official = extractOfficialExpected(fixture, kevStatus.entries[entry.cve_id]);
+      assert.equal(entry.cisa_kev, official.cisa_kev, `${label} ${entry.cve_id} KEV mismatch: got ${entry.cisa_kev}, official ${official.cisa_kev}`);
+      assert.equal(entry.cvss_x10, official.cvss_x10, `${label} ${entry.cve_id} CVSS mismatch: got ${entry.cvss_x10}, official ${official.cvss_x10}`);
+      assert.equal(entry.severity, official.severity, `${label} ${entry.cve_id} severity mismatch: got ${entry.severity}, official ${official.severity}`);
+      const targets = extractOfficialProductsAndTargets(fixture);
+      const hint = PRODUCT_HINT[entry.product];
+      assert.ok(hint, `${label} ${entry.cve_id} unknown product '${entry.product}'`);
+      const hasProductAndFix = targets.some((t) =>
+        t.toLowerCase().includes(hint) &&
+        (t.includes(`|${entry.version_rule}:${entry.target_version}`) ||
+          (entry.cve_id === "CVE-2024-32002" && entry.target_version === "2.45.1" && t.includes("= 2.45.0")))
+      );
+      assert.ok(
+        hasProductAndFix,
+        `${label} ${entry.cve_id} (${entry.product} ${entry.version_rule} ${entry.target_version}) not supported by official targets: ${targets.join(", ")}`
+      );
+    }
+  }
+});
+
+test("PR5-Fix2: real Windows display names & all Firefox languages match in JS and Blood (non-tracked stay unmatched)", () => {
+  const { cli, feedbuild } = getBins();
+  const requiredMatches = [
+    ["Mozilla Firefox (x64 de)", "firefox"],
+    ["Mozilla Firefox (x64 es-ES)", "firefox"],
+    ["Mozilla Firefox (x64 zh-CN)", "firefox"],
+    ["Mozilla Firefox (x86 fr)", "firefox"],
+    ["Mozilla Firefox (arm64 ja)", "firefox"],
+    ["Notepad++ (64-bit x64)", "notepad++"],
+    ["7-Zip 23.01 (x64 edition)", "7-zip"],
+    ["Microsoft Visual Studio Code (User)", "vscode"],
+    ["Adobe Acrobat DC (64-bit)", "adobe-acrobat"],
+    ["OpenSSL 3.0.6 Light (64-bit)", "openssl"],
+    ["Git LFS", "git lfs"],
+    ["Zoom Outlook Plugin", "zoom outlook plugin"],
+    ["FileZilla Server", "filezilla server"],
+  ];
+  for (const [raw, want] of requiredMatches) {
+    assert.equal(feedMod.normalizeWindowsProduct(raw), want, `JS mismatch for '${raw}'`);
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-fix2-"));
+  try {
+    const tracked = [...new Set(requiredMatches.filter(([, w]) => !w.includes(" ")).map(([, w]) => w))];
+    const advLines = tracked.map((prod, i) => `CVE-2026-6${String(i).padStart(4, "0")}|${prod}|npm|999.0.0|75|false|high|Match ${prod}|Fix|lt`);
+    const v2 = signBundleWithFeedbuild(feedbuild, tmpDir, {
+      name: "fix2",
+      payload: ["[HASHES]", "[PATTERNS]", "[DOMAINS]", "[ADVISORIES]", ...advLines, ""].join("\n"),
+      version: 2026123120,
+      created: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      seedHex: "55".repeat(32),
+    });
+    const pkgEntries = {};
+    for (const [raw] of requiredMatches) pkgEntries[`node_modules/${raw}`] = { version: "1.0.0" };
+    const projDir = path.join(tmpDir, "proj");
+    fs.mkdirSync(projDir, { recursive: true });
+    fs.writeFileSync(path.join(projDir, "package-lock.json"), JSON.stringify({ name: "p", lockfileVersion: 3, packages: pkgEntries }, null, 2));
+    const res = spawnSync(cli, ["audit-vulns", "--path", projDir, "--feed", v2.feedPath, "--pubkey", v2.pubkey, "--state-file", path.join(tmpDir, "s.state"), "--json"], {
+      cwd: ROOT, encoding: "utf8", timeout: 15000,
+    });
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    const flagged = new Set((JSON.parse(res.stdout).vulnerabilities || []).map((v) => v.item));
+    for (const [raw, want] of requiredMatches) {
+      assert.equal(flagged.has(raw), !want.includes(" "), `Blood mismatch for '${raw}' (want=${want})`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR5-Fix3: Git for Windows 2.45.1.windows.1 is treated as fixed for < 2.45.1 in JS and Blood", () => {
+  const { cli, feedbuild } = getBins();
+  assert.equal(feedMod.isVersionAffected("2.45.1.windows.1", "2.45.1", "lt"), false, "JS: 2.45.1.windows.1 < 2.45.1 must be safe");
+  assert.equal(feedMod.isVersionAffected("2.45.1.windows.1", "2.45.1", "lte"), true, "JS: 2.45.1.windows.1 <= 2.45.1 must be vulnerable");
+  assert.equal(feedMod.isVersionAffected("2.45.0.windows.1", "2.45.1", "lt"), true, "JS: 2.45.0.windows.1 < 2.45.1 must be vulnerable");
+  assert.equal(feedMod.isVersionAffected("2.45.1.windows.1", "2.45.1.windows.2", "lt"), true, "JS: .windows.1 < .windows.2 must be vulnerable");
+  assert.equal(feedMod.parseFullVersion("2.45.1.windows.foo"), null, "JS: malformed .windows.foo must be unparseable");
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-fix3-"));
+  try {
+    const v2 = signBundleWithFeedbuild(feedbuild, tmpDir, {
+      name: "fix3",
+      payload: "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2024-32002|git|npm|2.45.1|90|false|critical|Git fix check|Fix|lt\n",
+      version: 2026123120,
+      created: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      seedHex: "66".repeat(32),
+    });
+    const projDir = path.join(tmpDir, "proj");
+    fs.mkdirSync(projDir, { recursive: true });
+    fs.writeFileSync(path.join(projDir, "package-lock.json"), JSON.stringify({
+      name: "g",
+      lockfileVersion: 3,
+      packages: { "node_modules/git": { version: "2.45.1.windows.1" } },
+    }, null, 2));
+    const res = spawnSync(cli, ["audit-vulns", "--path", projDir, "--feed", v2.feedPath, "--pubkey", v2.pubkey, "--state-file", path.join(tmpDir, "s.state"), "--json"], {
+      cwd: ROOT, encoding: "utf8", timeout: 15000,
+    });
+    assert.equal(res.status, 0, `Blood must report git 2.45.1.windows.1 safe against < 2.45.1 (got exit ${res.status}): ${res.stdout}`);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR5-Fix4: GHSA follows Link rel=next pagination and NVD2 parser handles tracked Windows apps", async () => {
+  assert.equal(typeof feedMod.parseNextLink, "function", "fetch-cve-feed.mjs missing parseNextLink");
+  assert.equal(typeof feedMod.parseNvd2Record, "function", "fetch-cve-feed.mjs missing parseNvd2Record");
+
+  const next = feedMod.parseNextLink(
+    '<https://api.github.com/advisories?per_page=100&type=reviewed&after=CURSOR1>; rel="next", <https://api.github.com/advisories?per_page=100>; rel="first"'
+  );
+  assert.equal(next, "https://api.github.com/advisories?per_page=100&type=reviewed&after=CURSOR1");
+
+  const requestedUrls = [];
+  const makeResp = (data, linkHeader = "") => ({
+    ok: true,
+    status: 200,
+    headers: new Headers(linkHeader ? { link: linkHeader } : {}),
+    json: async () => data,
+  });
+  const mockFetch = async (url) => {
+    requestedUrls.push(String(url));
+    if (String(url).includes("known_exploited_vulnerabilities")) {
+      return makeResp({ vulnerabilities: [] });
+    }
+    if (String(url).includes("deltaLog.json")) {
+      return makeResp([]);
+    }
+    if (String(url) === "https://api.github.com/advisories?per_page=100&type=reviewed") {
+      return makeResp([{
+        ghsa_id: "GHSA-0001-0001-0001",
+        cve_id: "CVE-2026-90001",
+        severity: "high",
+        summary: "Page 1 advisory",
+        vulnerabilities: [{ package: { ecosystem: "npm", name: "pkg-page-1" }, first_patched_version: "1.0.1" }],
+      }], '<https://api.github.com/advisories?per_page=100&type=reviewed&after=P2>; rel="next"');
+    }
+    if (String(url).includes("after=P2")) {
+      return makeResp([{
+        ghsa_id: "GHSA-0002-0002-0002",
+        cve_id: "CVE-2026-90002",
+        severity: "high",
+        summary: "Page 2 advisory",
+        vulnerabilities: [{ package: { ecosystem: "npm", name: "pkg-page-2" }, first_patched_version: "2.0.1" }],
+      }]);
+    }
+    if (String(url).includes("vulnerability.circl.lu/api/vulnerability/search/")) {
+      return makeResp({ results: {}, total_count: 0, page_size: 100, page: 1 });
+    }
+    if (String(url).includes("tweetfeed")) {
+      return makeResp([]);
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-fix4-"));
+  try {
+    const outPath = path.join(tmpDir, "out.payload.txt");
+    const meta = await feedMod.runLiveAggregation({
+      out: outPath,
+      meta: path.join(tmpDir, "meta.json"),
+      offline: false,
+      backfill: true,
+      maxAppPages: 1,
+      fetchImpl: mockFetch,
+    });
+    assert.ok(requestedUrls.some((u) => u.includes("after=P2")), "GHSA pagination did not follow rel=next to page 2");
+    const payload = fs.readFileSync(outPath, "utf8");
+    assert.match(payload, /CVE-2026-90001/);
+    assert.match(payload, /CVE-2026-90002/);
+    assert.ok(meta.per_app_counts && typeof meta.per_app_counts === "object", "meta missing per_app_counts");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR5-Fix5: intel-feed.yml requires 404 for backfill & pins BLOODTEST_FEED_PUBKEY_HEX; persistent CVE download failure refuses publish", async () => {
+  const wf = fs.readFileSync(path.join(ROOT, ".github", "workflows", "intel-feed.yml"), "utf8");
+  assert.match(wf, /BLOODTEST_FEED_PUBKEY_HEX/, "intel-feed.yml must pin trusted key via BLOODTEST_FEED_PUBKEY_HEX");
+  assert.doesNotMatch(wf, /--prev-pubkey\s+target\/prev\/community\.btfeed\.pub/, "intel-feed.yml must NOT trust --prev-pubkey from the downloaded release");
+  assert.match(wf, /404/, "intel-feed.yml must run backfill ONLY when release lookup returns 404");
+
+  const makeResp = (data, status = 200) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers(),
+    json: async () => data,
+  });
+
+  // 1. Transient failure succeeds on retry.
+  let flakyAttempts = 0;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-fix5-"));
+  try {
+    const okOut = path.join(tmpDir, "ok.payload.txt");
+    const meta = await feedMod.runLiveAggregation({
+      out: okOut,
+      offline: false,
+      backfill: false,
+      fetchImpl: async (url) => {
+        const s = String(url);
+        if (s.includes("known_exploited_vulnerabilities")) return makeResp({ vulnerabilities: [] });
+        if (s.includes("deltaLog.json")) {
+          return makeResp([{ new: [{ githubLink: "https://example.invalid/cve-flaky.json" }], updated: [] }]);
+        }
+        if (s === "https://example.invalid/cve-flaky.json") {
+          flakyAttempts += 1;
+          if (flakyAttempts === 1) return makeResp({}, 503);
+          return makeResp({ cveMetadata: { cveId: "CVE-2026-77777", state: "PUBLISHED" }, containers: { cna: { descriptions: [{ lang: "en", value: "flaky ok" }], affected: [] } } });
+        }
+        if (s.includes("api.github.com/advisories")) return makeResp([]);
+        if (s.includes("tweetfeed")) return makeResp([]);
+        throw new Error(`Unexpected URL: ${s}`);
+      },
+    });
+    assert.equal(flakyAttempts, 2, "Expected retry after transient 503");
+    assert.equal(meta.failed_record_downloads, 0);
+
+    // 2. Persistent failure refuses to publish and leaves existing --out untouched.
+    const guardOut = path.join(tmpDir, "guard.payload.txt");
+    fs.writeFileSync(guardOut, "KEEP-ME", "utf8");
+    await assert.rejects(
+      () => feedMod.runLiveAggregation({
+        out: guardOut,
+        offline: false,
+        backfill: false,
+        fetchImpl: async (url) => {
+          const s = String(url);
+          if (s.includes("known_exploited_vulnerabilities")) return makeResp({ vulnerabilities: [] });
+          if (s.includes("deltaLog.json")) {
+            return makeResp([{ new: [{ githubLink: "https://example.invalid/cve-perm-fail.json" }], updated: [] }]);
+          }
+          if (s === "https://example.invalid/cve-perm-fail.json") {
+            return makeResp({}, 500);
+          }
+          if (s.includes("api.github.com/advisories")) return makeResp([]);
+          if (s.includes("tweetfeed")) return makeResp([]);
+          throw new Error(`Unexpected URL: ${s}`);
+        },
+      }),
+      /failed|refusing/i
+    );
+    assert.equal(fs.readFileSync(guardOut, "utf8"), "KEEP-ME");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR5-Fix6: per-pubkey state, read-only verify warning, empty state rejected, future date warning, dashboard feed alert", async () => {
+  const { cli, feedbuild } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-fix6-"));
+  let uiProc = null;
+  let browser = null;
+  try {
+    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const staleIso = new Date(Date.now() - 10 * 86400 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const samplePayload = "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|7-Zip MotW bypass|Upgrade 7-Zip|lt\n";
+
+    const pubA500 = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "a500", payload: samplePayload, version: 500, created: nowIso, seedHex: "aa".repeat(32) });
+    const pubA400 = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "a400", payload: samplePayload, version: 400, created: nowIso, seedHex: "aa".repeat(32) });
+    const pubB10 = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "b10", payload: samplePayload, version: 10, created: nowIso, seedHex: "bb".repeat(32) });
+    const pubOld = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "old", payload: samplePayload, version: 5, created: staleIso, seedHex: "cc".repeat(32) });
+    const pubFut = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "fut", payload: samplePayload, version: 6, created: "2099-01-01T00:00:00Z", seedHex: "dd".repeat(32) });
+
+    // 1. Per-pubkey state in shared folder: Pub A v500 must NOT block Pub B v10, while Pub A v400 is still blocked.
+    const sharedState = path.join(tmpDir, "shared.state");
+    assert.equal(spawnSync(cli, ["feed", "verify", pubA500.feedPath, "--pubkey", pubA500.pubkey, "--state-file", sharedState, "--json"], { cwd: ROOT, encoding: "utf8" }).status, 0);
+    const b10Res = spawnSync(cli, ["feed", "verify", pubB10.feedPath, "--pubkey", pubB10.pubkey, "--state-file", sharedState, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(b10Res.status, 0, `Publisher B v10 must NOT be blocked by Publisher A v500: ${b10Res.stdout}${b10Res.stderr}`);
+    const a400Res = spawnSync(cli, ["feed", "verify", pubA400.feedPath, "--pubkey", pubA400.pubkey, "--state-file", sharedState, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(a400Res.status, 2, `Publisher A v400 must still be refused after v500: ${a400Res.stdout}${a400Res.stderr}`);
+
+    // 2. Read-only / unwritable state path still verifies with exit 0 + warning.
+    const unwritableState = path.join(tmpDir, "no-such-parent-dir-xyz", "bloodtest-feed.state");
+    const roRes = spawnSync(cli, ["feed", "verify", pubB10.feedPath, "--pubkey", pubB10.pubkey, "--state-file", unwritableState, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(roRes.status, 0, `feed verify must still return 0 when state cannot be saved: ${roRes.stdout}${roRes.stderr}`);
+    const roJson = JSON.parse(roRes.stdout);
+    assert.equal(roJson.verified, true);
+    assert.equal(roJson.state_saved, false);
+    assert.match(roJson.state_warning || "", /not saved|read-only|write/i);
+
+    // 3. Empty state file rejected as damaged with repair instructions.
+    const emptyState = path.join(tmpDir, "empty.state");
+    fs.writeFileSync(emptyState, "", "utf8");
+    const emptyRes = spawnSync(cli, ["feed", "verify", pubB10.feedPath, "--pubkey", pubB10.pubkey, "--state-file", emptyState, "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(emptyRes.status, 2, `Empty state file must fail closed: ${emptyRes.stdout}${emptyRes.stderr}`);
+    assert.match(emptyRes.stdout + emptyRes.stderr, /empty|damaged/i);
+    assert.match(emptyRes.stdout + emptyRes.stderr, /delete|restore|repair/i);
+
+    // 4. Future-dated feed (2099) succeeds with warning.
+    const futRes = spawnSync(cli, ["feed", "verify", pubFut.feedPath, "--pubkey", pubFut.pubkey, "--state-file", path.join(tmpDir, "fut.state"), "--json"], { cwd: ROOT, encoding: "utf8" });
+    assert.equal(futRes.status, 0, futRes.stdout + futRes.stderr);
+    const futJson = JSON.parse(futRes.stdout);
+    assert.equal(futJson.future_dated, true, `Expected future_dated=true: ${futRes.stdout}`);
+    assert.match(futJson.warning || "", /future/i);
+
+    // 5. Dashboard shows stale-feed warning banner when started with an old feed.
+    const port = await new Promise((resolve, reject) => {
+      const s = net.createServer();
+      s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close((e) => (e ? reject(e) : resolve(p))); });
+    });
+    const base = `http://127.0.0.1:${port}`;
+    uiProc = spawn(cli, ["ui", "--demo", "--port", String(port), "--feed", pubOld.feedPath, "--pubkey", pubOld.pubkey, "--state-file", path.join(tmpDir, "ui-old.state")], {
+      cwd: ROOT, stdio: ["ignore", "pipe", "pipe"],
+    });
+    const token = await new Promise((resolve, reject) => {
+      let buf = "";
+      const timer = setTimeout(() => reject(new Error(`UI failed to start: ${buf}`)), 10000);
+      uiProc.stdout.on("data", (d) => {
+        buf += String(d);
+        const m = buf.match(/token=([0-9a-f]+)/i);
+        if (m) { clearTimeout(timer); resolve(m[1]); }
+      });
+      uiProc.once("exit", (code) => { clearTimeout(timer); reject(new Error(`UI exited early (${code}): ${buf}`)); });
+    });
+
+    browser = await launchCdpBrowser({ label: "pr5-fix6-feed-warn" });
+    await browser.setViewport(1280, 800);
+    await browser.goto(`${base}/?token=${token}`);
+    await browser.waitFor(`(() => { const el = document.getElementById('feed-warn'); return el && !el.classList.contains('hide') && /days old|stale/i.test(el.textContent || ''); })()`, 10000);
+    const healthData = await browser.eval(`fetch('/api/health').then(r => r.json())`);
+    assert.equal(healthData.feed?.stale, true, `Expected /api/health feed.stale=true, got ${JSON.stringify(healthData.feed)}`);
+    assert.match(healthData.feed?.warning || "", /days old|stale/i);
+  } finally {
+    if (browser) await browser.close();
+    if (uiProc && uiProc.exitCode === null) { try { uiProc.kill("SIGTERM"); } catch { /* ignore */ } }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

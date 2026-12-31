@@ -16,7 +16,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 4. Value: paste the 64-character hex string.
 5. Clear your terminal history / clipboard after saving.
 
-## 2. Derive the Public Key (Safe to Publish)
+## 2. Derive & Pin the Public Key (Safe to Publish)
 
 ```bash
 node -e "
@@ -30,22 +30,31 @@ console.log(spki.subarray(spki.length - 32).toString('hex'));
 "
 ```
 
-The CI workflow `.github/workflows/intel-feed.yml` also prints this 64-hex public key into `community.btfeed.pub` on every run.
+**Pin the trusted public key in GitHub Actions (required for `.github/workflows/intel-feed.yml`):**
+1. Copy the printed 64-character lowercase hex public key.
+2. In GitHub: **Settings → Secrets and variables → Actions → Variables → New repository variable**.
+3. Name: `BLOODTEST_FEED_PUBKEY_HEX`
+4. Value: paste the 64-character hex public key.
+
+`.github/workflows/intel-feed.yml` **never** trusts `community.btfeed.pub` downloaded from the release as `--prev-pubkey`. When `intel-feed-latest` exists, the workflow verifies the downloaded `community.btfeed` strictly against the pinned repository variable `BLOODTEST_FEED_PUBKEY_HEX` (and fails closed if the variable is missing, malformed, or the download fails/is empty). Initial `--backfill` runs **only** when the release tag returns HTTP `404`.
 
 ## 3. Rotate the Signing Key
 
 Because both the client and `scripts/fetch-cve-feed.mjs --prev-feed` verify signatures fail-closed against the pinned public key:
 
 1. Generate a new 32-byte seed (Step 1) and keep the old seed backed up offline until the transition finishes.
-2. Save the **old** public key hex before updating `BLOODTEST_FEED_SEED_HEX`.
-3. Update GitHub secret `BLOODTEST_FEED_SEED_HEX` to the new seed.
-4. For the first workflow run after rotation, dispatch `intel-feed.yml` passing the **old** public key as `--prev-pubkey` so the pipeline verifies the last published feed before re-signing the updated feed with the new key.
-5. Confirm the new `community.btfeed.pub` matches the new public key, update any pinned client pubkey, and securely delete the old seed once all users have rotated.
+2. Keep repository variable `BLOODTEST_FEED_PUBKEY_HEX` set to the **old** public key during the transition run.
+3. Update GitHub secret `BLOODTEST_FEED_SEED_HEX` to the **new** seed.
+4. Manually dispatch `intel-feed.yml` via **Actions → Threat Intel Feed Pipeline → Run workflow** with **`allow_key_rotation` set to `true`**. (The workflow has no `--prev-pubkey` input — it always verifies the previous release against the pinned `BLOODTEST_FEED_PUBKEY_HEX` variable, and `allow_key_rotation=true` permits publishing the newly signed bundle with the new key.)
+5. Confirm the published `community.btfeed.pub` matches the new public key, update repository variable `BLOODTEST_FEED_PUBKEY_HEX` (and any pinned client pubkeys) to the new key, and securely delete the old seed once all users have rotated.
 6. Note: if a feed version is republished during rotation, keep the monotonically increasing `version` (`YYYYMMDDHH` UTC) so client anti-downgrade state files accept it cleanly.
 
-## 4. Client Anti-Downgrade & Stale Warnings
+## 4. Client Anti-Downgrade, Read-Only Folders, Stale & Future-Date Warnings
 
-- `bloodtest feed verify` and `bloodtest feed sync` persist the highest accepted feed version in `<feed_dir>/bloodtest-feed.state` (overridable via `--state-file` or `BLOODTEST_FEED_STATE`).
-- Any feed older than the recorded version is refused (`downgrade_rejected`).
-- Any feed older than **7 days** emits a clear stale warning (`stale: true`, `age_days > 7`).
+- `bloodtest feed verify` and `bloodtest feed sync` persist the highest accepted feed version **per publisher public key** (`<64-hex-pubkey>=<version>` lines) in `<feed_dir>/bloodtest-feed.state` (overridable via `--state-file` or `BLOODTEST_FEED_STATE`). One publisher's feed never blocks another publisher's feed in the same folder.
+- Any feed older than the recorded version for that publisher key is refused (`downgrade_rejected`).
+- If an existing state file is **empty** or **damaged**, BloodTest fails closed (exit code `2`) and explains how to repair it: delete the state file (or restore it from backup) and re-run with `--min-version <known-good-version>`.
+- If `bloodtest feed verify` runs in a **read-only folder** (cannot write the state file), it still prints and returns its verification result (exit code `0`) with `"state_saved":false` and a warning to pass `--state-file <writable-path>` to persist anti-downgrade state.
+- Any feed older than **7 days** emits a stale warning (`stale: true`, `age_days > 7`) in the terminal, JSON output, **and** the dashboard alert banner (`#feed-warn`).
+- Any feed timestamp more than **1 hour in the future** emits a future-date warning (`future_dated: true`) in the terminal, JSON output, and the dashboard alert banner.
 - `bloodtest feed sync` verifies the signature and anti-downgrade check **before** durably overwriting the existing feed file on disk.

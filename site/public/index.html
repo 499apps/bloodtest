@@ -286,7 +286,7 @@
         <div class="cards">
           <article class="card">
             <h3>Locked localhost dashboard</h3>
-            <p><strong>Works.</strong> Single-file, zero-CDN UI bound to <code>127.0.0.1</code> with strict <code>Host</code>/<code>Origin</code> checks, a random session cookie (<code>HttpOnly; SameSite=Strict</code>), CSRF-protected scan requests, and slow-client timeouts.</p>
+            <p><strong>Works.</strong> Single-file, zero-CDN UI bound to <code>127.0.0.1</code> with strict <code>Host</code>/<code>Origin</code> checks, a random session cookie (<code>HttpOnly; SameSite=Strict</code>), CSRF-protected scan requests, slow-client timeouts, a <code>503</code> busy reply when overloaded, and stale/future-date threat-intel feed warnings.</p>
           </article>
           <article class="card">
             <h3>Windows posture &amp; open ports</h3>
@@ -298,7 +298,7 @@
           </article>
           <article class="card">
             <h3>Outdated apps &amp; file scanning</h3>
-            <p><strong>Works (limited baseline).</strong> Built-in checks currently ship 11 CVE advisories and EICAR + basic PE/script heuristics. Bundled signed feeds and broader app coverage are planned for Phase 1.</p>
+            <p><strong>Works (limited baseline).</strong> Ships 11 official-record-verified CVE advisories, full-part version comparison (flagging unparseable versions as <em>Could not compare</em> with exit code <code>3</code>), optional signed <code>.btfeed</code> V2 feeds with <code>--state-file</code> anti-downgrade tracking, and EICAR + basic PE/script heuristics. Bundled real-time feeds are planned for Phase 1.</p>
           </article>
           <article class="card">
             <h3>Opt-in DPAPI quarantine vault</h3>

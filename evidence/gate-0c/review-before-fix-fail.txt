@@ -1,0 +1,166 @@
+✖ N8: >= 45 version pairs match identically in JS and Blood, < vs <= rules, exact product names, V99 rejected, Could not compare (3.5683ms)
+✖ PR5-Fix1: every baseline CVE in JS script and Blood default_db matches saved official records (1.3102ms)
+✖ PR5-Fix2: real Windows display names & all Firefox languages match in JS and Blood (non-tracked stay unmatched) (0.783ms)
+✖ PR5-Fix3: Git for Windows 2.45.1.windows.1 is treated as fixed for < 2.45.1 in JS and Blood (0.5398ms)
+✖ PR5-Fix4: GHSA follows Link rel=next pagination and NVD2 parser handles tracked Windows apps (0.4471ms)
+✖ PR5-Fix5: intel-feed.yml requires 404 for backfill & pins BLOODTEST_FEED_PUBKEY_HEX; persistent CVE download failure refuses publish (0.57ms)
+✖ PR5-Fix6: per-pubkey state, read-only verify warning, empty state rejected, future date warning, dashboard feed alert (294.9571ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 0
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 438.4912
+
+✖ failing tests:
+
+test at tests\gate0c-reliability.test.mjs:665:1
+✖ N8: >= 45 version pairs match identically in JS and Blood, < vs <= rules, exact product names, V99 rejected, Could not compare (3.5683ms)
+  AssertionError [ERR_ASSERTION]: JS mismatch on p51 (2.45.1.windows.1 lt 2.45.1 — Git for Windows fixed build equals upstream 2.45.1 (lt)): got vulnerable, want safe
+  + actual - expected
+  
+  + 'vulnerable'
+  - 'safe'
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:675:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'vulnerable',
+    expected: 'safe',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:861:1
+✖ PR5-Fix1: every baseline CVE in JS script and Blood default_db matches saved official records (1.3102ms)
+  AssertionError [ERR_ASSERTION]: JS BASELINE_ADVISORIES still contains wrong CVE CVE-2024-4577
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:894:14)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:925:1
+✖ PR5-Fix2: real Windows display names & all Firefox languages match in JS and Blood (non-tracked stay unmatched) (0.783ms)
+  AssertionError [ERR_ASSERTION]: JS mismatch for 'Mozilla Firefox (x64 de)'
+  + actual - expected
+  
+  + 'mozilla firefox (x64 de)'
+  - 'firefox'
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:943:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'mozilla firefox (x64 de)',
+    expected: 'firefox',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:974:1
+✖ PR5-Fix3: Git for Windows 2.45.1.windows.1 is treated as fixed for < 2.45.1 in JS and Blood (0.5398ms)
+  AssertionError [ERR_ASSERTION]: JS: 2.45.1.windows.1 < 2.45.1 must be safe
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:976:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1007:1
+✖ PR5-Fix4: GHSA follows Link rel=next pagination and NVD2 parser handles tracked Windows apps (0.4471ms)
+  AssertionError [ERR_ASSERTION]: fetch-cve-feed.mjs missing parseNextLink
+  + actual - expected
+  
+  + 'undefined'
+  - 'function'
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1008:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'undefined',
+    expected: 'function',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1079:1
+✖ PR5-Fix5: intel-feed.yml requires 404 for backfill & pins BLOODTEST_FEED_PUBKEY_HEX; persistent CVE download failure refuses publish (0.57ms)
+  AssertionError [ERR_ASSERTION]: intel-feed.yml must pin trusted key via BLOODTEST_FEED_PUBKEY_HEX
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1081:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'name: Threat Intel Feed Pipeline\n\non:\n  schedule:\n    - cron: "0 */2 * * *"\n  workflow_dispatch:\n\npermissions:\n  contents: write\n\njobs:\n  build-and-gate-feed:\n    name: Aggregate, Gate, Sign & Publish (.btfeed)\n    runs-on: ubuntu-latest\n    env:\n      BLOOD_VERSION: "0.0.28"\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          lfs: false\n\n      - uses: actions/setup-node@v4\n        with:\n          node-version: "22"\n\n      - name: Install Blood\n        run: |\n          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh -o /tmp/blood-install.sh\n          sh /tmp/blood-install.sh --version "$BLOOD_VERSION"\n          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"\n\n      - name: Download previous published feed (memory / anti-drop baseline)\n        env:\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        run: |\n          set -euo pipefail\n          mkdir -p target/prev\n          if gh release download intel-feed-latest \\\n            --pattern "community.btfeed" \\\n            --pattern "community.btfeed.pub" \\\n            --dir target/prev; then\n            echo "PREV_READY=1" >> "$GITHUB_ENV"\n          else\n            echo "PREV_READY=0" >> "$GITHUB_ENV"\n            echo "notice: no prior intel-feed-latest release found; running initial backfill"\n          fi\n\n      - name: Aggregate real-time CVE & IOC feeds (CISA KEV + cvelistV5 + GHSA + TweetFeed)\n        env:\n          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        run: |\n          set -euo pipefail\n          mkdir -p target\n          if [ "${PREV_READY:-0}" = "1" ] && [ -s target/prev/community.btfeed ] && [ -s target/prev/community.btfeed.pub ]; then\n            node scripts/fetch-cve-feed.mjs \\\n              --prev-feed target/prev/community.btfeed \\\n              --prev-pubkey target/prev/community.btfeed.pub \\\n              --out target/community.payload.txt \\\n              --meta target/community.meta.json\n          else\n            node scripts/fetch-cve-feed.mjs \\\n              --backfill \\\n              --out target/community.payload.txt \\\n              --meta target/community.meta.json\n          fi\n\n      - name: Build feed compiler & CLI, compile, Zero-FP gate, and Ed25519 sign (.btfeed)\n        env:\n          BLOODTEST_FEED_SEED_HEX: ${{ secrets.BLOODTEST_FEED_SEED_HEX }}\n        run: |\n          set -euo pipefail\n          if [ -z "${BLOODTEST_FEED_SEED_HEX:-}" ]; then\n            echo "error: BLOODTEST_FEED_SEED_HEX secret is missing; refusing to publish feed with an ephemeral key" >&2\n            exit 1\n          fi\n          blood load .\n          blood build bt_feedbuild.main -o target/bloodtest-feedbuild\n          blood build bt_cli.main -o target/bloodtest\n\n          FEED_VERSION=$(date -u +%Y%m%d%H)\n          FEED_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)\n\n          SEED_FILE=$(mktemp)\n          chmod 600 "$SEED_FILE"\n          trap \'rm -f "$SEED_FILE"\' EXIT\n          printf \'%s\' "$BLOODTEST_FEED_SEED_HEX" > "$SEED_FILE"\n\n          ./target/bloodtest-feedbuild \\\n            --payload target/community.payload.txt \\\n            --version "$FEED_VERSION" \\\n            --created "$FEED_CREATED" \\\n            --seed-file "$SEED_FILE" \\\n            --out target/community.btfeed | tee target/community.build.log\n\n          awk \'/^pubkey:/ {print $2}\' target/community.build.log > target/community.btfeed.pub\n          test -s target/community.btfeed.pub\n\n          ./target/bloodtest feed verify target/community.btfeed \\\n            --pubkey "$(cat target/community.btfeed.pub)" \\\n            --json | tee target/community.verify.json\n\n      - name: Upload signed feed artifacts\n        uses: actions/upload-artifact@v4\n        with:\n          name: community-btfeed\n          path: |\n            target/community.btfeed\n            target/community.btfeed.pub\n            target/community.meta.json\n            target/community.verify.json\n\n      - name: Publish rolling intel-feed-latest release\n        if: github.ref == \'refs/heads/main\'\n        env:\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        run: |\n          set -euo pipefail\n          TAG="intel-feed-latest"\n          TITLE="BloodTest Real-Time Threat Intel Feed (rolling)"\n          NOTES="Automated Ed25519-signed CVE, fix version, and IOC bundle updated every 2 hours from CISA KEV, CVEProject/cvelistV5, GitHub Advisory Database (GHSA), and TweetFeed. Zero telemetry — download statically and verify offline with \\`bloodtest feed verify\\` or \\`bloodtest feed sync\\`."\n          if gh release view "$TAG" >/dev/null 2>&1; then\n            gh release upload "$TAG" \\\n              target/community.btfeed \\\n              target/community.btfeed.pub \\\n              target/community.meta.json \\\n              --clobber\n            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"\n          else\n            gh release create "$TAG" \\\n              target/community.btfeed \\\n              target/community.btfeed.pub \\\n              target/community.meta.json \\\n              --title "$TITLE" \\\n              --notes "$NOTES" \\\n              --latest=false\n          fi\n',
+    expected: /BLOODTEST_FEED_PUBKEY_HEX/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1150:1
+✖ PR5-Fix6: per-pubkey state, read-only verify warning, empty state rejected, future date warning, dashboard feed alert (294.9571ms)
+  AssertionError [ERR_ASSERTION]: Publisher B v10 must NOT be blocked by Publisher A v500: error: verification failed (downgrade_rejected): feed version is older than the newest version already accepted on this PC
+  
+  
+  2 !== 0
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1170:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
