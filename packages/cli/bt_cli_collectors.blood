@@ -63,7 +63,10 @@ pub struct AppsCollection {
     pub items: Vec<bt_vuln.InstalledItem>,
 }
 
-priv fn collector_fault_value(raw: str, area: str) -> Option<str> {
+/// Reads optional test-only failure injection from `BLOODTEST_COLLECTOR_FAULT`
+/// (failure-only values: `timeout`, `not_supported`, `failed`, including `setting:<id>=...`).
+/// Fake-result presets are strictly disallowed in the shipped program.
+priv fn check_collector_fault_spec(raw: str, area: str) -> Option<(CollectStatus, str)> {
     if raw.is_empty() {
         return Option.None
     }
@@ -80,17 +83,6 @@ priv fn collector_fault_value(raw: str, area: str) -> Option<str> {
         let k = std.text.ascii_lower_str(pair[0u64..idx].trim())
         let v = std.text.ascii_lower_str(pair[idx + 1u64..pair.len()].trim())
         if k == target || (k == "all" && !target.starts_with("setting:")) {
-            return Option.Some(v)
-        }
-    }
-    Option.None
-}
-
-/// Reads optional test-only fault injection from `BLOODTEST_COLLECTOR_FAULT`
-/// (e.g. `settings=timeout`, `ports=failed`, `setting:win-uac=failed`, `all=not_supported`).
-priv fn check_collector_fault_spec(raw: str, area: str) -> Option<(CollectStatus, str)> {
-    match collector_fault_value(raw, area) {
-        Option.Some(v) => {
             if v == "timeout" || v == "timed_out" {
                 return Option.Some((CollectStatus.TimedOut, "Injected test timeout"))
             }
@@ -100,10 +92,9 @@ priv fn check_collector_fault_spec(raw: str, area: str) -> Option<(CollectStatus
             if v == "failed" || v == "fail" {
                 return Option.Some((CollectStatus.Failed, "Injected test collector failure"))
             }
-            Option.None
         }
-        Option.None => Option.None,
     }
+    Option.None
 }
 
 priv fn collector_fault_env() -> str needs { std.sys.Env } {
@@ -414,34 +405,6 @@ priv fn collect_windows_posture_status_with(
     fault_spec: str,
     profile: bt_hardening.HardeningProfile,
 ) -> PostureCollection needs { std.sys.Process } {
-    match collector_fault_value(fault_spec, "settings") {
-        Option.Some(v) if v == "defaults_home" || v == "defaults_home_uac_off" => {
-            let uac_st = if v == "defaults_home_uac_off" {
-                bt_hardening.CheckStatus.Fail
-            } else {
-                bt_hardening.CheckStatus.Pass
-            }
-            return PostureCollection {
-                status: CollectStatus.Checked,
-                reason: "",
-                snapshot: bt_hardening.OsPostureSnapshot {
-                    firewall_private_on: bt_hardening.CheckStatus.Pass,
-                    firewall_public_on: bt_hardening.CheckStatus.Pass,
-                    uac_enabled: uac_st,
-                    realtime_av_on: bt_hardening.CheckStatus.Pass,
-                    smbv1_disabled: bt_hardening.CheckStatus.Pass,
-                    rdp_disabled: bt_hardening.CheckStatus.Pass,
-                    rdp_nla_required: bt_hardening.CheckStatus.NotApplicable,
-                    wdigest_disabled: bt_hardening.CheckStatus.Pass,
-                    autorun_disabled: bt_hardening.CheckStatus.Pass,
-                    llmnr_disabled: bt_hardening.CheckStatus.Fail,
-                    powershell_scriptblock_log: bt_hardening.CheckStatus.Fail,
-                    secure_boot_on: bt_hardening.CheckStatus.Pass,
-                },
-            }
-        }
-        _ => {}
-    }
     match check_collector_fault_spec(fault_spec, "settings") {
         Option.Some((st, reason)) => {
             return PostureCollection { status: st, reason, snapshot: bt_hardening.unknown_snapshot() }
@@ -499,12 +462,6 @@ priv fn collect_windows_posture_status(profile: bt_hardening.HardeningProfile) -
 
 /// Collects local listening ports via read-only `netstat.exe -ano` using locale-independent parsing.
 priv fn collect_listening_ports_status_with(on_windows: bool, fault_spec: str) -> PortsCollection needs { std.sys.Process } {
-    match collector_fault_value(fault_spec, "ports") {
-        Option.Some(v) if v == "clean_empty" => {
-            return PortsCollection { status: CollectStatus.Checked, reason: "", ports: Vec.new<bt_exposure.ListeningPort>() }
-        }
-        _ => {}
-    }
     match check_collector_fault_spec(fault_spec, "ports") {
         Option.Some((st, reason)) => {
             return PortsCollection { status: st, reason, ports: Vec.new<bt_exposure.ListeningPort>() }
@@ -607,27 +564,6 @@ pub fn parse_autoruns_ps_output(text: str) -> AutorunsCollection {
 /// Collects Windows Run/RunOnce/Winlogon/AppInit/ScheduledTasks entries without relying on
 /// English `reg.exe` or `schtasks.exe` messages.
 priv fn collect_windows_autoruns_status_with(on_windows: bool, fault_spec: str) -> AutorunsCollection needs { std.sys.Process } {
-    match collector_fault_value(fault_spec, "autoruns") {
-        Option.Some(v) if v == "clean_empty" => {
-            return AutorunsCollection { status: CollectStatus.Checked, reason: "", entries: Vec.new<bt_autoruns.AutostartEntry>() }
-        }
-        Option.Some(v) if v == "partial_threat" => {
-            let entries = Vec.new<bt_autoruns.AutostartEntry>()
-            entries.push(bt_autoruns.AutostartEntry {
-                kind: bt_autoruns.PersistenceKind.RegistryRun,
-                location: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                name: "TempUpdater",
-                command: "powershell.exe -EncodedCommand SQBFAFgA -File C:\\Users\\demo\\AppData\\Local\\Temp\\updater.ps1",
-                signed_publisher: Option.None,
-            })
-            return AutorunsCollection {
-                status: CollectStatus.Failed,
-                reason: "One or more startup locations could not be read (Access denied)",
-                entries,
-            }
-        }
-        _ => {}
-    }
     match check_collector_fault_spec(fault_spec, "autoruns") {
         Option.Some((st, reason)) => {
             return AutorunsCollection { status: st, reason, entries: Vec.new<bt_autoruns.AutostartEntry>() }
@@ -698,26 +634,6 @@ pub fn parse_apps_ps_output(text: str) -> AppsCollection {
 /// Collects installed Windows desktop applications from HKLM/WOW6432Node/HKCU Uninstall keys
 /// via pure `.NET Registry` (locale-independent; distinguishes missing vs access denied).
 priv fn collect_windows_installed_apps_status_with(on_windows: bool, fault_spec: str) -> AppsCollection needs { std.sys.Process } {
-    match collector_fault_value(fault_spec, "apps") {
-        Option.Some(v) if v == "clean_empty" => {
-            return AppsCollection { status: CollectStatus.Checked, reason: "", items: Vec.new<bt_vuln.InstalledItem>() }
-        }
-        Option.Some(v) if v == "partial_vuln" => {
-            let items = Vec.new<bt_vuln.InstalledItem>()
-            items.push(bt_vuln.InstalledItem {
-                name: "7-Zip",
-                version: "23.01",
-                ecosystem: bt_vuln.Ecosystem.WindowsApp,
-                source: "windows_registry",
-            })
-            return AppsCollection {
-                status: CollectStatus.Failed,
-                reason: "One or more app registry roots could not be read (Access denied)",
-                items,
-            }
-        }
-        _ => {}
-    }
     match check_collector_fault_spec(fault_spec, "apps") {
         Option.Some((st, reason)) => {
             return AppsCollection { status: st, reason, items: Vec.new<bt_vuln.InstalledItem>() }
@@ -816,9 +732,16 @@ pub fn collect_lockfile_items(dir: str, depth: u32, mut out: Vec<bt_vuln.Install
     }
 }
 
-/// Evaluates all 4 main checkup areas and returns `(exit_code, output_text)` without fake scores (N1).
-priv fn run_health_checkup_with(on_windows: bool, fault_spec: str, profile: bt_hardening.HardeningProfile, feed_opt: Option<bt_intel.VerifiedBundle>, as_json: bool) -> (u8, str) needs { std.sys.Process, std.sys.Random } {
-    let pc = collect_windows_posture_status_with(on_windows, fault_spec, profile)
+/// Evaluates already-collected checkup snapshots and formats `(exit_code, output_text)` without fake scores (N1).
+pub fn evaluate_health_collections(
+    pc: PostureCollection,
+    portc: PortsCollection,
+    autoc: AutorunsCollection,
+    appsc: AppsCollection,
+    profile: bt_hardening.HardeningProfile,
+    feed_opt: Option<bt_intel.VerifiedBundle>,
+    as_json: bool,
+) -> (u8, str) needs { std.sys.Random } {
     let hard = bt_hardening.evaluate_posture(pc.snapshot, profile)
     let settings_ok = pc.status == CollectStatus.Checked && hard.complete
     let eff_set_st = if settings_ok {
@@ -836,11 +759,8 @@ priv fn run_health_checkup_with(on_windows: bool, fault_spec: str, profile: bt_h
         "One or more scored settings could not be read"
     }
 
-    let portc = collect_listening_ports_status_with(on_windows, fault_spec)
     let port_findings = bt_exposure.audit_listening_ports(portc.ports.view_of())
-    let autoc = collect_windows_autoruns_status_with(on_windows, fault_spec)
     let auto_findings = bt_autoruns.audit_autostarts(autoc.entries.view_of())
-    let appsc = collect_windows_installed_apps_status_with(on_windows, fault_spec)
     let key = random_or_fallback_key()
     let vdb = bt_vuln.default_db(key)
     match feed_opt {
@@ -981,6 +901,14 @@ priv fn run_health_checkup_with(on_windows: bool, fault_spec: str, profile: bt_h
         out.push_str("  Installed Apps: Not checked (${collect_status_name(appsc.status)}: ${appsc.reason})\n")
     }
     (exit_code, out.to_str() ?? "")
+}
+
+priv fn run_health_checkup_with(on_windows: bool, fault_spec: str, profile: bt_hardening.HardeningProfile, feed_opt: Option<bt_intel.VerifiedBundle>, as_json: bool) -> (u8, str) needs { std.sys.Process, std.sys.Random } {
+    let pc = collect_windows_posture_status_with(on_windows, fault_spec, profile)
+    let portc = collect_listening_ports_status_with(on_windows, fault_spec)
+    let autoc = collect_windows_autoruns_status_with(on_windows, fault_spec)
+    let appsc = collect_windows_installed_apps_status_with(on_windows, fault_spec)
+    evaluate_health_collections(pc, portc, autoc, appsc, profile, feed_opt, as_json)
 }
 
 priv fn run_health_checkup(profile: bt_hardening.HardeningProfile, feed_opt: Option<bt_intel.VerifiedBundle>, as_json: bool) -> (u8, str) needs { std.sys.Env, std.sys.Process, std.sys.Random } {

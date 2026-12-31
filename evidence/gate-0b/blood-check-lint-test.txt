@@ -23,5 +23,5 @@ bt_vuln.fuzz parse_semver and lockfile parsers (depth 0, Direct) vm
   pass cases=8
 bt_web.random URL bytes never trap check_url (depth 0, Direct) vm
   pass cases=8
-ok listed=0 picked=94 executed=94 passed=94 failed=0 skipped=0 refused=0
+ok listed=0 picked=95 executed=95 passed=95 failed=0 skipped=0 refused=0
 

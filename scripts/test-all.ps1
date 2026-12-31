@@ -23,18 +23,23 @@ New-Item -ItemType Directory -Force -Path target | Out-Null
 $tmpExe = Join-Path $env:TEMP "bloodtest.exe"
 $tmpDaemon = Join-Path $env:TEMP "bloodtest-daemon.exe"
 $tmpFb = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
+$tmpHarness = Join-Path $env:TEMP "bloodtest-test-harness.exe"
 if (Test-Path $tmpExe) { Remove-Item $tmpExe -Force }
 if (Test-Path $tmpDaemon) { Remove-Item $tmpDaemon -Force }
 if (Test-Path $tmpFb) { Remove-Item $tmpFb -Force }
+if (Test-Path $tmpHarness) { Remove-Item $tmpHarness -Force }
 blood build bt_cli.main -o $tmpExe
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 blood build bt_daemon.main -o $tmpDaemon
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 blood build bt_feedbuild.main -o $tmpFb
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+blood build bt_cli.harness.main -o $tmpHarness
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $env:BLOODTEST_BIN = $tmpExe
 $env:BLOODTEST_DAEMON_BIN = $tmpDaemon
 $env:BLOODTEST_FEEDBUILD_BIN = $tmpFb
+$env:BLOODTEST_HARNESS_BIN = $tmpHarness
 
 Write-Host "=== 4/9 R1 file-safety & DPAPI tests (1,000-file round-trip + crash survival) ==="
 node --test tests/safety-r1.test.mjs

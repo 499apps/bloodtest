@@ -81,8 +81,9 @@ jobs:
           blood build bt_cli.main -o target/bloodtest
           blood build bt_daemon.main -o target/bloodtest-daemon
           blood build bt_feedbuild.main -o target/bloodtest-feedbuild
+          blood build bt_cli.harness.main -o target/bloodtest-test-harness
           BLOODTEST_BIN="$PWD/target/bloodtest" BLOODTEST_DAEMON_BIN="$PWD/target/bloodtest-daemon" node --test tests/safety-r1.test.mjs
-          BLOODTEST_BIN="$PWD/target/bloodtest" BLOODTEST_DAEMON_BIN="$PWD/target/bloodtest-daemon" node --test tests/gate0b-reliability.test.mjs
+          BLOODTEST_BIN="$PWD/target/bloodtest" BLOODTEST_DAEMON_BIN="$PWD/target/bloodtest-daemon" BLOODTEST_HARNESS_BIN="$PWD/target/bloodtest-test-harness" node --test tests/gate0b-reliability.test.mjs
           BLOODTEST_BIN=target/bloodtest node --test tests/security-r2.test.mjs
           BLOODTEST_BIN=target/bloodtest BLOODTEST_FEEDBUILD_BIN=target/bloodtest-feedbuild node --test tests/cve-feed.test.mjs
           BLOODTEST_BIN=target/bloodtest node --test tests/backend.test.mjs
@@ -105,18 +106,23 @@ jobs:
           $c = Join-Path $env:TEMP "bloodtest.exe"
           $d = Join-Path $env:TEMP "bloodtest-daemon.exe"
           $f = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
+          $h = Join-Path $env:TEMP "bloodtest-test-harness.exe"
           blood build bt_cli.main -o $c
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood build bt_daemon.main -o $d
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood build bt_feedbuild.main -o $f
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood build bt_cli.harness.main -o $h
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item -Force $c target\bloodtest.exe
           Copy-Item -Force $d target\bloodtest-daemon.exe
           Copy-Item -Force $f target\bloodtest-feedbuild.exe
+          Copy-Item -Force $h target\bloodtest-test-harness.exe
           $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
           $env:BLOODTEST_DAEMON_BIN = (Resolve-Path target\bloodtest-daemon.exe).Path
           $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
+          $env:BLOODTEST_HARNESS_BIN = (Resolve-Path target\bloodtest-test-harness.exe).Path
           $failed = 0
           foreach ($suite in @(
             "tests/safety-r1.test.mjs",

@@ -86,7 +86,7 @@ priv fn format_result_text(res: bt_core.ScanResult) -> str {
     out.to_str() ?? ""
 }
 
-priv fn format_ports_output(
+pub fn format_ports_output(
     status: CollectStatus,
     reason: str,
     ports: [bt_exposure.ListeningPort],
@@ -176,7 +176,7 @@ priv fn format_ports_output(
     out.to_str() ?? ""
 }
 
-priv fn format_hardening_output(
+pub fn format_hardening_output(
     status: CollectStatus,
     reason: str,
     rep: bt_hardening.HardeningReport,
@@ -288,7 +288,7 @@ priv fn format_hardening_output(
     out.to_str() ?? ""
 }
 
-priv fn format_autoruns_output(
+pub fn format_autoruns_output(
     status: CollectStatus,
     reason: str,
     entries: [bt_autoruns.AutostartEntry],
@@ -373,7 +373,7 @@ priv fn format_autoruns_output(
     out.to_str() ?? ""
 }
 
-priv fn format_vulns_output(
+pub fn format_vulns_output(
     status: CollectStatus,
     reason: str,
     items: [bt_vuln.InstalledItem],

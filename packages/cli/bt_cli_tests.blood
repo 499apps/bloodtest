@@ -315,3 +315,41 @@ test "route_ui_request enforces R2 host, origin, session cookie, CSRF POST /api/
         assert nf.starts_with("HTTP/1.1 404 Not Found\r\n")
     }
 }
+
+test "healthy PC defaults flow through real parsers and evaluate_health_collections" {
+    provide { std.sys.Random.Fixed } {
+        let raw_ok = "FOUND|WIN-FW-PRIV|1\nFOUND|WIN-FW-PUB|1\nFOUND|WIN-UAC|1\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|4\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
+        let raw_uac_off = "FOUND|WIN-FW-PRIV|1\nFOUND|WIN-FW-PUB|1\nFOUND|WIN-UAC|0\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|4\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
+        let raw_ports = "Active Connections\n  Proto  Local Address          Foreign Address        State           PID\n  TCP    127.0.0.1:4991         0.0.0.0:0              LISTENING       4000\n"
+        let raw_auto = "KEY_OK|HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\nSCHED_OK\n"
+        let raw_apps = "ROOT_OK|HKLM\nROOT_OK|HKLM32\nROOT_OK|HKCU\n"
+
+        let ports_ok = match bt_exposure.parse_netstat_windows_checked(raw_ports) {
+            Result.Ok(p) => PortsCollection { status: CollectStatus.Checked, reason: "", ports: p },
+            Result.Err(msg) => PortsCollection { status: CollectStatus.Failed, reason: msg, ports: Vec.new<bt_exposure.ListeningPort>() },
+        }
+        let pc_home = parse_posture_ps_output(raw_ok, "", bt_hardening.HardeningProfile.HomeSafe)
+        let (c_home, j_home) = evaluate_health_collections(pc_home, ports_ok, parse_autoruns_ps_output(raw_auto), parse_apps_ps_output(raw_apps), bt_hardening.HardeningProfile.HomeSafe, Option.None, true)
+        assert c_home == 0u8
+        assert j_home.contains("\"health_score\":100")
+        assert j_home.contains("\"hardening_failed\":0")
+
+        let ports_s = match bt_exposure.parse_netstat_windows_checked(raw_ports) {
+            Result.Ok(p) => PortsCollection { status: CollectStatus.Checked, reason: "", ports: p },
+            Result.Err(msg) => PortsCollection { status: CollectStatus.Failed, reason: msg, ports: Vec.new<bt_exposure.ListeningPort>() },
+        }
+        let pc_strict = parse_posture_ps_output(raw_ok, "", bt_hardening.HardeningProfile.Strict)
+        let (c_strict, j_strict) = evaluate_health_collections(pc_strict, ports_s, parse_autoruns_ps_output(raw_auto), parse_apps_ps_output(raw_apps), bt_hardening.HardeningProfile.Strict, Option.None, true)
+        assert c_strict == 1u8
+        assert j_strict.contains("\"hardening_failed\":2")
+
+        let ports_u = match bt_exposure.parse_netstat_windows_checked(raw_ports) {
+            Result.Ok(p) => PortsCollection { status: CollectStatus.Checked, reason: "", ports: p },
+            Result.Err(msg) => PortsCollection { status: CollectStatus.Failed, reason: msg, ports: Vec.new<bt_exposure.ListeningPort>() },
+        }
+        let pc_uac = parse_posture_ps_output(raw_uac_off, "", bt_hardening.HardeningProfile.HomeSafe)
+        let (c_uac, j_uac) = evaluate_health_collections(pc_uac, ports_u, parse_autoruns_ps_output(raw_auto), parse_apps_ps_output(raw_apps), bt_hardening.HardeningProfile.HomeSafe, Option.None, true)
+        assert c_uac == 1u8
+        assert j_uac.contains("\"hardening_failed\":1")
+    }
+}

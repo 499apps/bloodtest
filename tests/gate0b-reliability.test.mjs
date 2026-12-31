@@ -33,6 +33,13 @@ function getBins() {
   };
 }
 
+function getHarnessBin() {
+  return findBinary("BLOODTEST_HARNESS_BIN", [
+    path.join(ROOT, "target", "bloodtest-test-harness.exe"),
+    path.join(ROOT, "target", "bloodtest-test-harness"),
+  ]);
+}
+
 function sha256(buf) {
   return crypto.createHash("sha256").update(buf).digest("hex");
 }
@@ -572,18 +579,41 @@ test("N4: scan reports skipped reasons separately, exit codes 0/1/2/3, and missi
 test("N5: single shared quarantine guard blocks OS paths, relative/case/8.3/symlink, sig timeout, and dashboard is read-only", async () => {
   const { cli, daemon } = getBins();
 
-  // Static check: neither CLI nor daemon calls bt_quarantine.quarantine_file* directly.
-  for (const dir of [path.join(ROOT, "packages", "cli"), path.join(ROOT, "packages", "daemon")]) {
+  // Static check: neither CLI nor daemon calls bt_quarantine.quarantine_file* directly,
+  // both call bt_keys.safe_quarantine_file_with_guard, neither constructs GuardCheck directly,
+  // and every guard argument comes strictly from bt_keys.check_may_quarantine_cached.
+  let cliGuardCalls = 0;
+  let daemonGuardCalls = 0;
+  for (const [label, dir] of [["cli", path.join(ROOT, "packages", "cli")], ["daemon", path.join(ROOT, "packages", "daemon")]]) {
     for (const file of fs.readdirSync(dir)) {
       if (!file.endsWith(".blood")) continue;
       const src = fs.readFileSync(path.join(dir, file), "utf8");
       assert.equal(
         /bt_quarantine\.quarantine_file/.test(src),
         false,
-        `${dir}/${file} must NOT call bt_quarantine.quarantine_file* directly; use bt_keys.safe_quarantine_file_stop_at`
+        `${dir}/${file} must NOT call bt_quarantine.quarantine_file* directly; use bt_keys.safe_quarantine_file_with_guard`
       );
+      assert.equal(
+        /GuardCheck\s*\{/.test(src),
+        false,
+        `${dir}/${file} must NOT construct GuardCheck directly; obtain it from bt_keys.check_may_quarantine_cached`
+      );
+      const cachedAssigned = new Set(
+        [...src.matchAll(/let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*bt_keys\.check_may_quarantine_cached\s*\(/g)].map((m) => m[1])
+      );
+      for (const m of src.matchAll(/bt_keys\.safe_quarantine_file_with_guard\s*\(\s*[^,]+,\s*([A-Za-z_][A-Za-z0-9_]*)\s*,/g)) {
+        const argVar = m[1];
+        assert.ok(
+          cachedAssigned.has(argVar),
+          `${dir}/${file} passed '${argVar}' to bt_keys.safe_quarantine_file_with_guard without obtaining it from bt_keys.check_may_quarantine_cached`
+        );
+        if (label === "cli") cliGuardCalls++;
+        else daemonGuardCalls++;
+      }
     }
   }
+  assert.ok(cliGuardCalls >= 1, "CLI must call bt_keys.safe_quarantine_file_with_guard");
+  assert.ok(daemonGuardCalls >= 1, "Daemon must call bt_keys.safe_quarantine_file_with_guard");
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-n5-guard-"));
   try {
@@ -1110,7 +1140,7 @@ test("Fix 4 (N1): single commands say 'Not checked' with null counts/score for n
 });
 
 test("Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 in Strict, 1 failed exit 1 with UAC off", async () => {
-  const { cli } = getBins();
+  const cli = getHarnessBin();
   const baseFault = "ports=clean_empty,autoruns=clean_empty,apps=clean_empty";
   const homeEnv = { ...process.env, BLOODTEST_COLLECTOR_FAULT: `settings=defaults_home,${baseFault}` };
   const uacOffEnv = { ...process.env, BLOODTEST_COLLECTOR_FAULT: `settings=defaults_home_uac_off,${baseFault}` };
@@ -1214,7 +1244,7 @@ test("Round 2 Fix 2: healthy defaults score 100 exit 0 in Home, 2 failed exit 1 
 });
 
 test("Round 2 Fix 3: incomplete areas show 'Not fully checked' + findings so far in health and dashboard; empty shows 'Not checked'", async () => {
-  const { cli } = getBins();
+  const cli = getHarnessBin();
   const faultEnv = {
     ...process.env,
     BLOODTEST_COLLECTOR_FAULT: "settings=defaults_home,ports=failed,autoruns=partial_threat,apps=partial_vuln",
@@ -1408,5 +1438,141 @@ test("Round 2 Fix 4: unreadable/damaged vault records exit 3 reported once, rest
   } finally {
     unlockAll();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Round 2 Fix 5: shipped bloodtest binary ignores fake-result BLOODTEST_COLLECTOR_FAULT values alone and together in CLI and dashboard", async () => {
+  const { cli } = getBins();
+
+  const fakeValues = [
+    "settings=defaults_home",
+    "settings=defaults_home_uac_off",
+    "ports=clean_empty",
+    "autoruns=clean_empty",
+    "autoruns=partial_threat",
+    "apps=clean_empty",
+    "apps=partial_vuln",
+    "settings=defaults_home,ports=clean_empty,autoruns=clean_empty,apps=clean_empty",
+  ];
+
+  // Static check: shipped bt_cli source files must not contain fake-result values or harness references.
+  const shippedFiles = [
+    "bt_cli.blood",
+    "bt_cli_collectors.blood",
+    "bt_cli_format.blood",
+    "bt_cli_web.blood",
+    "bt_cli_scan.blood",
+    "bt_cli_quarantine.blood",
+    "bt_cli_feed.blood",
+  ];
+  const forbiddenTokens = [
+    "defaults_home",
+    "defaults_home_uac_off",
+    "clean_empty",
+    "partial_threat",
+    "partial_vuln",
+    "bt_cli.harness",
+  ];
+  for (const name of shippedFiles) {
+    const src = fs.readFileSync(path.join(ROOT, "packages", "cli", name), "utf8");
+    for (const tok of forbiddenTokens) {
+      assert.equal(src.includes(tok), false, `Shipped packages/cli/${name} must NOT contain '${tok}'`);
+    }
+  }
+
+  // Binary check: compiled shipped binary must not contain fake-result preset tokens.
+  const binBytes = fs.readFileSync(cli);
+  for (const tok of ["defaults_home_uac_off", "partial_threat", "partial_vuln"]) {
+    assert.equal(binBytes.includes(Buffer.from(tok, "utf8")), false, `Shipped binary must NOT contain '${tok}'`);
+  }
+
+  const pickHealth = (status, h) => ({
+    status,
+    complete: h.complete,
+    health_score: h.health_score,
+    hardening_score: h.hardening_score,
+    hardening_failed: h.hardening_failed,
+    port_risks: h.port_risks,
+    autorun_risks: h.autorun_risks,
+    vulnerabilities: h.vulnerabilities,
+    areaStatuses: {
+      settings: h.areas?.settings?.status,
+      ports: h.areas?.ports?.status,
+      autoruns: h.areas?.autoruns?.status,
+      apps: h.areas?.apps?.status,
+    },
+  });
+
+  // Baseline CLI health with BLOODTEST_COLLECTOR_FAULT unset.
+  const baseEnv = { ...process.env };
+  delete baseEnv.BLOODTEST_COLLECTOR_FAULT;
+  const baseCli = spawnSync(cli, ["health", "--json"], { cwd: ROOT, env: baseEnv, encoding: "utf8", timeout: 45000 });
+  const baseHealth = pickHealth(baseCli.status, JSON.parse(baseCli.stdout));
+
+  // Every fake value alone and combined must produce identical CLI health result.
+  for (const spec of fakeValues) {
+    const env = { ...baseEnv, BLOODTEST_COLLECTOR_FAULT: spec };
+    const r = spawnSync(cli, ["health", "--json"], { cwd: ROOT, env, encoding: "utf8", timeout: 45000 });
+    const got = pickHealth(r.status, JSON.parse(r.stdout));
+    assert.deepEqual(got, baseHealth, `Shipped CLI health changed with BLOODTEST_COLLECTOR_FAULT='${spec}'`);
+  }
+
+  // Dashboard check helper.
+  const fetchDashHealth = async (faultSpec) => {
+    const port = await getFreePort();
+    const env = { ...baseEnv };
+    if (faultSpec) env.BLOODTEST_COLLECTOR_FAULT = faultSpec;
+    const uiProc = spawn(cli, ["ui", "--port", String(port), "--no-open"], {
+      cwd: ROOT,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let outBuf = "";
+    uiProc.stdout.on("data", (d) => { outBuf += String(d); });
+    uiProc.stderr.on("data", (d) => { outBuf += String(d); });
+    try {
+      const deadline = Date.now() + 10000;
+      let token = "";
+      while (Date.now() < deadline) {
+        const m = outBuf.match(/\?token=([0-9a-f]+)/);
+        if (m) { token = m[1]; break; }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.ok(token, `UI token missing: ${outBuf}`);
+      const hRes = await fetch(`http://127.0.0.1:${port}/api/health`, {
+        headers: { "X-BloodTest-Token": token },
+      });
+      assert.equal(hRes.status, 200);
+      const hj = await hRes.json();
+      const aRes = await fetch(`http://127.0.0.1:${port}/api/autoruns`, {
+        headers: { "X-BloodTest-Token": token },
+      });
+      const vRes = await fetch(`http://127.0.0.1:${port}/api/vulns`, {
+        headers: { "X-BloodTest-Token": token },
+      });
+      return {
+        health: pickHealth(200, hj),
+        autorunsText: await aRes.text(),
+        vulnsText: await vRes.text(),
+      };
+    } finally {
+      uiProc.kill("SIGKILL");
+      await new Promise((r) => uiProc.once("exit", r));
+    }
+  };
+
+  const dashBase = await fetchDashHealth("");
+  for (const spec of [
+    "settings=defaults_home,ports=clean_empty,autoruns=clean_empty,apps=clean_empty",
+    "settings=defaults_home_uac_off,autoruns=partial_threat,apps=partial_vuln",
+  ]) {
+    const dashGot = await fetchDashHealth(spec);
+    assert.deepEqual(dashGot.health, dashBase.health, `Shipped dashboard /api/health changed with BLOODTEST_COLLECTOR_FAULT='${spec}'`);
+    if (!dashBase.autorunsText.includes("TempUpdater")) {
+      assert.equal(dashGot.autorunsText.includes("TempUpdater"), false, `Shipped dashboard injected fake TempUpdater with '${spec}'`);
+    }
+    if (!dashBase.vulnsText.includes("CVE-2025-0411")) {
+      assert.equal(dashGot.vulnsText.includes("CVE-2025-0411"), false, `Shipped dashboard injected fake CVE-2025-0411 with '${spec}'`);
+    }
   }
 });
