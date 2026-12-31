@@ -1,0 +1,14 @@
+✔ README documents every command in bloodtest help (25.3234ms)
+✔ README documents every option for every command in bloodtest help (20.0348ms)
+✔ README does not show any bloodtest command missing from bloodtest help (22.8914ms)
+✔ README does not show any option missing from bloodtest help (19.541ms)
+✔ README documents all exit codes from bloodtest help (0, 1, 2, 3) (20.0712ms)
+✔ Self-check: comparator catches missing help commands/options and nonexistent README commands/options (0.6911ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 223.2797
