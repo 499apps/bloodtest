@@ -431,12 +431,14 @@ pub struct AuditReport {
 
 /// HashDoS-safe advisory index keyed by normalized canonical product name.
 pub struct AdvisoryDb {
+    pub sip_key: std.crypto.SipKey,
     pub by_product: std.SecureMap<str, Vec<Advisory>>,
 }
 
 /// Constructs an empty AdvisoryDb keyed with the caller-provided SipHash key.
 pub fn new_db(key: std.crypto.SipKey) -> AdvisoryDb {
     AdvisoryDb {
+        sip_key: key,
         by_product: std.SecureMap.with_key<str, Vec<Advisory>>(key),
     }
 }
@@ -1018,23 +1020,18 @@ pub fn audit_items_detailed(items: [InstalledItem], db: AdvisoryDb) -> AuditRepo
                     continue
                 }
                 // Collect CVEs that have at least one verified feed entry so feed ranges replace built-in ranges.
-                let feed_cves = Vec.new<str>()
+                let feed_cves = std.SecureMap.with_key<str, bool>(db.sip_key)
                 for i in 0u64..adv_list.len() {
                     let adv = adv_list[i]
                     let eco_match = adv.ecosystem == item.ecosystem
                         || adv.ecosystem == Ecosystem.System
                         || item.ecosystem == Ecosystem.System
-                    if eco_match && adv.from_feed {
-                        let dup = for fc in feed_cves {
-                            if fc == adv.cve_id { break true }
-                        } else { false }
-                        if !dup {
-                            feed_cves.push(adv.cve_id.clone())
-                        }
+                    if eco_match && adv.from_feed && !feed_cves.contains_str(adv.cve_id) {
+                        feed_cves.insert(adv.cve_id.clone(), true)
                     }
                 }
                 // Check ALL candidate ranges for a CVE before deciding; report each matching CVE once.
-                let reported_cves = Vec.new<str>()
+                let reported_cves = std.SecureMap.with_key<str, bool>(db.sip_key)
                 let len = adv_list.len()
                 for offset in 0u64..len {
                     let adv = adv_list[len - 1u64 - offset]
@@ -1044,23 +1041,15 @@ pub fn audit_items_detailed(items: [InstalledItem], db: AdvisoryDb) -> AuditRepo
                     if !eco_match {
                         continue
                     }
-                    if !adv.from_feed {
-                        let overridden = for fc in feed_cves {
-                            if fc == adv.cve_id { break true }
-                        } else { false }
-                        if overridden {
-                            continue
-                        }
+                    if !adv.from_feed && feed_cves.contains_str(adv.cve_id) {
+                        continue
                     }
-                    let already_reported = for rc in reported_cves {
-                        if rc == adv.cve_id { break true }
-                    } else { false }
-                    if already_reported {
+                    if reported_cves.contains_str(adv.cve_id) {
                         continue
                     }
                     match is_version_in_range(ver, adv.start_version, adv.start_rule, adv.target_version, adv.version_rule) {
                         Option.Some(true) => {
-                            reported_cves.push(adv.cve_id.clone())
+                            reported_cves.insert(adv.cve_id.clone(), true)
                             findings.push(VulnFinding {
                                 cve_id: adv.cve_id.clone(),
                                 item_name: item.name.clone(),

@@ -1924,6 +1924,24 @@ test("PR5-R3-4: Firefox ESR CVE-2024-9680 prefers NVD bounded ranges in merged f
     { cve_id: "CVE-2025-88801", product: "firefox-esr", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "128.3.5", fixed_before: "128.3.5", version_rule: "lt", cvss_x10: 80, cisa_kev: false, severity: "high", summary: "unclear B", fix_hint: "Upgrade", source: "cve5" },
   ]);
   assert.equal(unclear.unclear_multi_branch_cves, 1, `Expected unclear_multi_branch_cves=1, got ${JSON.stringify(unclear)}`);
+
+  // 4) Equivalent unbounded targets ("52.0" vs "52") collapse without unclear warning, AND
+  //    Pass 2 is idempotent for mixed-major cve5 + bounded NVD rows (e.g. CVE-2018-6120).
+  const equiv = feedMod.mergeAdvisoriesWithMemory([], [
+    { cve_id: "CVE-2017-5399", product: "firefox", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "52", fixed_before: "52", version_rule: "lt", cvss_x10: 75, cisa_kev: false, severity: "high", summary: "short", fix_hint: "Upgrade", source: "cve5" },
+    { cve_id: "CVE-2017-5399", product: "firefox", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "52.0", fixed_before: "52.0", version_rule: "lt", cvss_x10: 75, cisa_kev: false, severity: "high", summary: "long", fix_hint: "Upgrade", source: "nvd" },
+  ]);
+  assert.equal(equiv.unclear_multi_branch_cves, 0, `Equivalent 52/52.0 targets must collapse cleanly: ${JSON.stringify(equiv)}`);
+  assert.equal(equiv.advisories.length, 1);
+  assert.equal(equiv.advisories[0].target_version, "52.0");
+
+  const pass1 = feedMod.mergeAdvisoriesWithMemory([], [
+    { cve_id: "CVE-2018-6120", product: "chrome", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "66.0.3359.170", fixed_before: "66.0.3359.170", version_rule: "lt", cvss_x10: 70, cisa_kev: false, severity: "high", summary: "cve5 branch", fix_hint: "Upgrade", source: "cve5" },
+    { cve_id: "CVE-2018-6120", product: "chrome", ecosystem: "windows_app", start_version: "67.0", start_rule: "gte", target_version: "67.0.3396.62", fixed_before: "67.0.3396.62", version_rule: "lt", cvss_x10: 88, cisa_kev: false, severity: "high", summary: "nvd branch", fix_hint: "Upgrade", source: "nvd" },
+  ]);
+  const pass2 = feedMod.mergeAdvisoriesWithMemory(pass1.advisories, []);
+  assert.equal(pass1.advisories.length, 2, `Expected both distinct major branches kept on pass 1: ${JSON.stringify(pass1.advisories)}`);
+  assert.equal(pass2.advisories.length, 2, `Pass 2 must be idempotent and keep both major branches: ${JSON.stringify(pass2.advisories)}`);
 });
 
 test("PR5-R3-5: exact-version pruning never merges disjoint versions, gzip .btfeed.gz enforces unpacked size limit & signature before use, and old feeds remain readable", () => {

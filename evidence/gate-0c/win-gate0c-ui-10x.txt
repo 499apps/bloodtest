@@ -1,0 +1,266 @@
+# Windows CI 10x Consecutive Proof — tests/gate0c-ui.test.mjs
+# Run URL: https://github.com/499apps/bloodtest/actions/runs/53116745421
+# Commit (temp 10x loop): a7923c36066bfb71867096372b451ef6badddccd
+# Job: Blood (windows-latest) Core (ID 164482694931)
+# Result: 10/10 PASS (0 failures, 0 retries, no timeout change)
+
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	﻿2027-01-01T09:05:17.3332662Z ##[group]Run $ErrorActionPreference = "Stop"
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3333001Z ^[[36;1m$ErrorActionPreference = "Stop"^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3333243Z ^[[36;1m$env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3333566Z ^[[36;1m$env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3333866Z ^[[36;1m$sw = [System.Diagnostics.Stopwatch]::StartNew()^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3334065Z ^[[36;1mfor ($i = 1; $i -le 10; $i++) {^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3334279Z ^[[36;1m  Write-Host "=== [10x proof] gate0c-ui.test.mjs run $i/10 ==="^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3334544Z ^[[36;1m  node --test tests/gate0c-ui.test.mjs^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3334745Z ^[[36;1m  if ($LASTEXITCODE -ne 0) {^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3334990Z ^[[36;1m    Write-Host "=== [10x proof] FAILED on run $i/10 (exit=$LASTEXITCODE) ==="^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3335240Z ^[[36;1m    exit $LASTEXITCODE^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3335400Z ^[[36;1m  }^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3335523Z ^[[36;1m}^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3335671Z ^[[36;1m$sw.Stop()^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3335942Z ^[[36;1mWrite-Host ("  [timing] gate0c-ui.test.mjs (10x): {0:N2}s (exit=0)" -f $sw.Elapsed.TotalSeconds)^[[0m
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3387998Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3388239Z env:
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3388368Z   BLOOD_VERSION: 0.0.28
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3388493Z   TEMP: D:\bt-tmp
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3388607Z   TMP: D:\bt-tmp
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3388725Z   CommandPromptType: Native
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3388933Z   DevEnvDir: C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3389235Z   ExtensionSdkDir: C:\Program Files (x86)\Microsoft SDKs\Windows Kits\10\ExtensionSDKs
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3390518Z   EXTERNAL_INCLUDE: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include;C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\ATLMFC\include;C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\VS\include;C:\Program Files (x86)\Windows Kits\10\include\10.0.26100.0\ucrt;C:\Program Files (x86)\Windows Kits\10\\include\10.0.26100.0\\um;C:\Program Files (x86)\Windows Kits\10\\include\10.0.26100.0\\shared;C:\Program Files (x86)\Windows Kits\10\\include\10.0.26100.0\\winrt;C:\Program Files (x86)\Windows Kits\10\\include\10.0.26100.0\\cppwinrt;C:\Program Files (x86)\Windows Kits\NETFXSDK\4.8.1\include\um
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3392202Z   Framework40Version: v4.0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3392367Z   FrameworkDir: C:\Windows\Microsoft.NET\Framework64\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3392571Z   FrameworkDir64: C:\Windows\Microsoft.NET\Framework64\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3392747Z   FrameworkVersion: v4.0.30319
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3392886Z   FrameworkVersion64: v4.0.30319
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3393174Z   FSHARPINSTALLDIR: C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\FSharp\Tools
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3393502Z   HTMLHelpDir: C:\Program Files (x86)\HTML Help Workshop
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3394707Z   INCLUDE: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\include;C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\ATLMFC\include;C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\VS\include;C:\Program Files (x86)\Windows Kits\10\include\10.0.26100.0\ucrt;C:\Program Files (x86)\Windows Kits\10\\include\10.0.26100.0\\um;C:\Program Files (x86)\Windows Kits\10\\include\10.0.26100.0\\shared;C:\Program Files (x86)\Windows Kits\10\\include\10.0.26100.0\\winrt;C:\Program Files (x86)\Windows Kits\10\\include\10.0.26100.0\\cppwinrt;C:\Program Files (x86)\Windows Kits\NETFXSDK\4.8.1\include\um
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3396420Z   LIB: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\ATLMFC\lib\x64;C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\lib\x64;C:\Program Files (x86)\Windows Kits\NETFXSDK\4.8.1\lib\um\x64;C:\Program Files (x86)\Windows Kits\10\lib\10.0.26100.0\ucrt\x64;C:\Program Files (x86)\Windows Kits\10\\lib\10.0.26100.0\\um\x64
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3399496Z   LIBPATH: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\ATLMFC\lib\x64;C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\lib\x64;C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\lib\x86\store\references;C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0;C:\Program Files (x86)\Windows Kits\10\References\10.0.26100.0;C:\Windows\Microsoft.NET\Framework64\v4.0.30319
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3400449Z   llvmArm64: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\Llvm\ARM64\bin
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3400761Z   llvmX64: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\Llvm\x64\bin
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3401035Z   NETFXSDKDir: C:\Program Files (x86)\Windows Kits\NETFXSDK\4.8.1\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3408725Z   Path: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\VC\VCPackages;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\TestWindow;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\TeamFoundation\Team Explorer;C:\Program Files\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\bin\Roslyn;C:\Program Files (x86)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8.1 Tools\x64\;C:\Program Files (x86)\HTML Help Workshop;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\FSharp\Tools;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Team Tools\DiagnosticsHub\Collector;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\Extensions\Microsoft\CodeCoverage.Console;C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\\x64;C:\Program Files (x86)\Windows Kits\10\bin\\x64;C:\Program Files\Microsoft Visual Studio\18\Enterprise\\MSBuild\Current\Bin\amd64;C:\Windows\Microsoft.NET\Framework64\v4.0.30319;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\Tools\;C:\Program Files\MongoDB\Server\7.0\bin;C:\vcpkg;C:\tools\zstd;C:\hostedtoolcache\windows\stack\3.11.1\x64;C:\cabal\bin;C:\\ghcup\bin;C:\mingw64\bin;C:\Program Files\dotnet;C:\Program Files\MySQL\MySQL Server 8.4\bin;C:\Program Files\R\R-4.6.2\bin\x64;C:\SeleniumWebDrivers\GeckoDriver;C:\SeleniumWebDrivers\EdgeDriver\;C:\SeleniumWebDrivers\ChromeDriver;C:\Program Files (x86)\sbt\bin;C:\Program Files (x86)\GitHub CLI;C:\Program Files\Git\bin;C:\Program Files (x86)\pipx_bin;C:\npm\prefix;C:\hostedtoolcache\windows\go\1.26.12\x64\bin;C:\hostedtoolcache\windows\Python\3.12.10\x64\Scripts;C:\hostedtoolcache\windows\Python\3.12.10\x64;C:\hostedtoolcache\windows\Ruby\3.3.14\x64\bin;C:\Program Files\OpenSSL\bin;C:\tools\kotlinc\bin;C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64\bin;C:\Program Files\ImageMagick-7.1.2-Q16-HDRI;C:\Program Files\Microsoft SDKs\Azure\CLI2\wbin;C:\ProgramData\kind;C:\ProgramData\Chocolatey\bin;C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0\;C:\Windows\System32\OpenSSH\;C:\Program Files\WSL\;C:\Program Files\PowerShell\7\;C:\Program Files\Microsoft\Web Platform Installer\;C:\Program Files\Microsoft SQL Server\170\Tools\Binn\;C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\;C:\Program Files\dotnet\;C:\Program Files (x86)\Windows Kits\10\Windows Performance Toolkit\;C:\Program Files (x86)\WiX Toolset v3.14\bin;C:\Program Files\Microsoft SQL Server\130\DTS\Binn\;C:\Program Files\Microsoft SQL Server\140\DTS\Binn\;C:\Program Files\Microsoft SQL Server\150\DTS\Binn\;C:\Program Files\Microsoft SQL Server\160\DTS\Binn\;C:\Program Files\Microsoft SQL Server\170\DTS\Binn\;C:\ProgramData\chocolatey\lib\pulumi\tools\Pulumi\bin;C:\Program Files\CMake\bin;C:\Strawberry\c\bin;C:\Strawberry\perl\site\bin;C:\Strawberry\perl\bin;C:\ProgramData\chocolatey\lib\maven\apache-maven-3.9.16\bin;C:\Program Files\Microsoft Service Fabric\bin\Fabric\Fabric.Code;C:\Program Files\Microsoft SDKs\Service Fabric\Tools\ServiceFabricLocalClusterManager;C:\Program Files\LLVM\bin;C:\Program Files (x86)\LLVM\bin;C:\Program Files\nodejs\;C:\Program Files\Git\cmd;C:\Program Files\Git\ucrt64\bin;C:\Program Files\Git\usr\bin;C:\Program Files\GitHub CLI\;c:\tools\php;C:\Program Files\Amazon\AWSCLIV2\;C:\Program Files\Amazon\SessionManagerPlugin\bin\;C:\Program Files\Amazon\AWSSAMCLI\bin\;C:\Program Files\Microsoft SQL Server\130\Tools\Binn\;C:\Program Files\mongosh\;C:\Users\runneradmin\.dotnet\tools;C:\Users\runneradmin\.cargo\bin;C:\Users\runneradmin\AppData\Local\Microsoft\WindowsApps;C:\Program Files (x86)\Microsoft Visual Studio\Installer;C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\Llvm\x64\bin;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\VC\Linux\bin\ConnectionManagerExe;C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\vcpkg
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3417175Z   Platform: x64
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3417293Z   UCRTVersion: 10.0.26100.0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3417470Z   UniversalCRTSdkDir: C:\Program Files (x86)\Windows Kits\10\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3417658Z   use_x64_llvm: true
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3417861Z   VCIDEInstallDir: C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\IDE\VC\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3418155Z   VCINSTALLDIR: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3418422Z   VCPKG_ROOT: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\vcpkg
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3418736Z   VCToolsInstallDir: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.52.37025\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3419100Z   VCToolsRedistDir: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Redist\MSVC\14.52.37025\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3419368Z   VCToolsVersion: 14.52.37025
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3419509Z   VisualStudioVersion: 18.0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3419721Z   VS180COMNTOOLS: C:\Program Files\Microsoft Visual Studio\18\Enterprise\Common7\Tools\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3420048Z   VSCMD_ARG_app_plat: Desktop
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3420188Z   VSCMD_ARG_HOST_ARCH: x64
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3420317Z   VSCMD_ARG_TGT_ARCH: x64
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3420435Z   VSCMD_VER: 18.13.0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3420606Z   VSINSTALLDIR: C:\Program Files\Microsoft Visual Studio\18\Enterprise\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3420872Z   VSSDK150INSTALL: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VSSDK
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3421150Z   VSSDKINSTALL: C:\Program Files\Microsoft Visual Studio\18\Enterprise\VSSDK
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3421529Z   WindowsLibPath: C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0;C:\Program Files (x86)\Windows Kits\10\References\10.0.26100.0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3421891Z   WindowsSdkBinPath: C:\Program Files (x86)\Windows Kits\10\bin\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3422113Z   WindowsSdkDir: C:\Program Files (x86)\Windows Kits\10\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3422322Z   WindowsSDKLibVersion: 10.0.26100.0\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3422543Z   WindowsSdkVerBinPath: C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3422774Z   WindowsSDKVersion: 10.0.26100.0\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3423036Z   WindowsSDK_ExecutablePath_x64: C:\Program Files (x86)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8.1 Tools\x64\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3423419Z   WindowsSDK_ExecutablePath_x86: C:\Program Files (x86)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8.1 Tools\
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3423685Z   __DOTNET_ADD_64BIT: 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3423825Z   __DOTNET_PREFERRED_BITNESS: 64
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3428539Z   __VSCMD_PREINIT_PATH: C:\Program Files\MongoDB\Server\7.0\bin;C:\vcpkg;C:\tools\zstd;C:\hostedtoolcache\windows\stack\3.11.1\x64;C:\cabal\bin;C:\\ghcup\bin;C:\mingw64\bin;C:\Program Files\dotnet;C:\Program Files\MySQL\MySQL Server 8.4\bin;C:\Program Files\R\R-4.6.2\bin\x64;C:\SeleniumWebDrivers\GeckoDriver;C:\SeleniumWebDrivers\EdgeDriver\;C:\SeleniumWebDrivers\ChromeDriver;C:\Program Files (x86)\sbt\bin;C:\Program Files (x86)\GitHub CLI;C:\Program Files\Git\bin;C:\Program Files (x86)\pipx_bin;C:\npm\prefix;C:\hostedtoolcache\windows\go\1.26.12\x64\bin;C:\hostedtoolcache\windows\Python\3.12.10\x64\Scripts;C:\hostedtoolcache\windows\Python\3.12.10\x64;C:\hostedtoolcache\windows\Ruby\3.3.14\x64\bin;C:\Program Files\OpenSSL\bin;C:\tools\kotlinc\bin;C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64\bin;C:\Program Files\ImageMagick-7.1.2-Q16-HDRI;C:\Program Files\Microsoft SDKs\Azure\CLI2\wbin;C:\ProgramData\kind;C:\ProgramData\Chocolatey\bin;C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0\;C:\Windows\System32\OpenSSH\;C:\Program Files\WSL\;C:\Program Files\PowerShell\7\;C:\Program Files\Microsoft\Web Platform Installer\;C:\Program Files\Microsoft SQL Server\170\Tools\Binn\;C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\170\Tools\Binn\;C:\Program Files\dotnet\;C:\Program Files (x86)\Windows Kits\10\Windows Performance Toolkit\;C:\Program Files (x86)\WiX Toolset v3.14\bin;C:\Program Files\Microsoft SQL Server\130\DTS\Binn\;C:\Program Files\Microsoft SQL Server\140\DTS\Binn\;C:\Program Files\Microsoft SQL Server\150\DTS\Binn\;C:\Program Files\Microsoft SQL Server\160\DTS\Binn\;C:\Program Files\Microsoft SQL Server\170\DTS\Binn\;C:\ProgramData\chocolatey\lib\pulumi\tools\Pulumi\bin;C:\Program Files\CMake\bin;C:\Strawberry\c\bin;C:\Strawberry\perl\site\bin;C:\Strawberry\perl\bin;C:\ProgramData\chocolatey\lib\maven\apache-maven-3.9.16\bin;C:\Program Files\Microsoft Service Fabric\bin\Fabric\Fabric.Code;C:\Program Files\Microsoft SDKs\Service Fabric\Tools\ServiceFabricLocalClusterManager;C:\Program Files\LLVM\bin;C:\Program Files (x86)\LLVM\bin;C:\Program Files\nodejs\;C:\Program Files\Git\cmd;C:\Program Files\Git\ucrt64\bin;C:\Program Files\Git\usr\bin;C:\Program Files\GitHub CLI\;c:\tools\php;C:\Program Files (x86)\sbt\bin;C:\Program Files\Amazon\AWSCLIV2\;C:\Program Files\Amazon\SessionManagerPlugin\bin\;C:\Program Files\Amazon\AWSSAMCLI\bin\;C:\Program Files\Microsoft SQL Server\130\Tools\Binn\;C:\Program Files\mongosh\;C:\Users\runneradmin\.dotnet\tools;C:\Users\runneradmin\.cargo\bin;C:\Users\runneradmin\AppData\Local\Microsoft\WindowsApps;C:\Program Files (x86)\Microsoft Visual Studio\Installer
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.3433734Z ##[endgroup]
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.6230273Z === [10x proof] gate0c-ui.test.mjs run 1/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:17.6810537Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.3756389Z # [cdp] gate0c-ui-feed-warn: ready in 6596ms (dap=5718ms, port=60104, chrome=chrome.exe, tcp=total=103 (ESTAB=24 TIME_WAIT=55 CLOSE_WAIT=0 LISTEN=24 OTHER=0))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.7790500Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=6596, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.7986376Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.7991919Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.7992503Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.7992707Z   duration_ms: 7071.633
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.7992930Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.7993113Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8125019Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8125286Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8126064Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8126432Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8127075Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8128073Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8128296Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8128662Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8129085Z # duration_ms 7145.8852
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8252356Z === [10x proof] gate0c-ui.test.mjs run 2/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:24.8823103Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.3099088Z # [cdp] gate0c-ui-feed-warn: ready in 322ms (dap=212ms, port=64715, chrome=chrome.exe, tcp=total=116 (ESTAB=23 TIME_WAIT=69 CLOSE_WAIT=0 LISTEN=24 OTHER=0))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5235513Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=322, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5426866Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5432289Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5432812Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5433013Z   duration_ms: 615.1547
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5433216Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5433386Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5554074Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5554303Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5554981Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5555360Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5555938Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5557178Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5557491Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5557689Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5557899Z # duration_ms 687.7896
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.5650520Z === [10x proof] gate0c-ui.test.mjs run 3/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:25.6219738Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.0393381Z # [cdp] gate0c-ui-feed-warn: ready in 312ms (dap=228ms, port=58600, chrome=chrome.exe, tcp=total=130 (ESTAB=23 TIME_WAIT=83 CLOSE_WAIT=0 LISTEN=24 OTHER=0))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2508084Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=312, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2695008Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2700911Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2701652Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2701854Z   duration_ms: 601.9504
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2702050Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2702221Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2821445Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2821673Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2822216Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2822689Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2823070Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2824009Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2824197Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2824601Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2824953Z # duration_ms 674.3368
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.2918155Z === [10x proof] gate0c-ui.test.mjs run 4/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.3518353Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.8040809Z # [cdp] gate0c-ui-feed-warn: ready in 351ms (dap=211ms, port=61343, chrome=chrome.exe, tcp=total=146 (ESTAB=23 TIME_WAIT=98 CLOSE_WAIT=0 LISTEN=24 OTHER=1))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:26.9847047Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=351, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0036812Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0042758Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0043159Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0043297Z   duration_ms: 606.3791
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0043482Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0043593Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0162061Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0162288Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0163546Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0164054Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0164314Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0165313Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0165613Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0165878Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0166352Z # duration_ms 679.559
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0283993Z === [10x proof] gate0c-ui.test.mjs run 5/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.0867473Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.5685507Z # [cdp] gate0c-ui-feed-warn: ready in 384ms (dap=207ms, port=58321, chrome=chrome.exe, tcp=total=159 (ESTAB=22 TIME_WAIT=112 CLOSE_WAIT=0 LISTEN=24 OTHER=1))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7329463Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=384, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7513213Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7522106Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7523726Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7523920Z   duration_ms: 620.4411
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7524141Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7524316Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7642987Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7643324Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7643674Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7644335Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7644504Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7645625Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7645814Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7646080Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7646667Z # duration_ms 691.8389
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.7740422Z === [10x proof] gate0c-ui.test.mjs run 6/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:27.8270166Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.2302752Z # [cdp] gate0c-ui-feed-warn: ready in 308ms (dap=235ms, port=58905, chrome=chrome.exe, tcp=total=172 (ESTAB=22 TIME_WAIT=124 CLOSE_WAIT=0 LISTEN=24 OTHER=2))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4663683Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=308, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4851567Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4857544Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4858088Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4858299Z   duration_ms: 615.3685
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4858541Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4858727Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4969804Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4970058Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4971627Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4972253Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4972591Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4973633Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4973880Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4974228Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.4974659Z # duration_ms 683.6346
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.5065755Z === [10x proof] gate0c-ui.test.mjs run 7/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.5668154Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:28.9895855Z # [cdp] gate0c-ui-feed-warn: ready in 319ms (dap=218ms, port=65509, chrome=chrome.exe, tcp=total=187 (ESTAB=22 TIME_WAIT=138 CLOSE_WAIT=0 LISTEN=24 OTHER=3))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2090882Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=319, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2281547Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2300755Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2301256Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2301494Z   duration_ms: 617.5187
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2302793Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2303014Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2414806Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2415123Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2415914Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2416447Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2416730Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2417711Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2417985Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2418320Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2418907Z # duration_ms 689.0548
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.2511550Z === [10x proof] gate0c-ui.test.mjs run 8/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.3064728Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.7204908Z # [cdp] gate0c-ui-feed-warn: ready in 317ms (dap=206ms, port=52696, chrome=chrome.exe, tcp=total=202 (ESTAB=22 TIME_WAIT=153 CLOSE_WAIT=0 LISTEN=24 OTHER=3))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9344599Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=317, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9528328Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9534101Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9534556Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9534745Z   duration_ms: 602.5062
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9534959Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9535141Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9655215Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9655443Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9656100Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9656694Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9656961Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9657970Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9658195Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9658684Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9658991Z # duration_ms 672.8446
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:29.9750901Z === [10x proof] gate0c-ui.test.mjs run 9/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.0305622Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.4777533Z # [cdp] gate0c-ui-feed-warn: ready in 323ms (dap=240ms, port=59737, chrome=chrome.exe, tcp=total=214 (ESTAB=22 TIME_WAIT=167 CLOSE_WAIT=0 LISTEN=24 OTHER=1))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6524980Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=323, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6716080Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6721861Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6722344Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6722530Z   duration_ms: 596.5341
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6722795Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6722969Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6839691Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6839987Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6841009Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6841574Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6841794Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6842801Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6843044Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6843259Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6843993Z # duration_ms 667.8024
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.6939412Z === [10x proof] gate0c-ui.test.mjs run 10/10 ===
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:30.7519804Z TAP version 13
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.2093990Z # [cdp] gate0c-ui-feed-warn: ready in 355ms (dap=197ms, port=63788, chrome=chrome.exe, tcp=total=228 (ESTAB=22 TIME_WAIT=181 CLOSE_WAIT=0 LISTEN=24 OTHER=1))
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.3981069Z # [cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=355, failedRequests=0)
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4177727Z # Subtest: PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4183159Z ok 1 - PR5-Fix6 (UI): dashboard shows stale-feed warning banner when started with an old feed
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4183598Z   ---
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4183732Z   duration_ms: 618.9861
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4183868Z   type: 'test'
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4183982Z   ...
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4306055Z 1..1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4306325Z # tests 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4307011Z # suites 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4307634Z # pass 1
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4307963Z # fail 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4308971Z # cancelled 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4309187Z # skipped 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4309557Z # todo 0
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4310195Z # duration_ms 695.1421
+Blood (windows-latest) Core	Run Gate 0c UI tests alone (Windows Core)	2027-01-01T09:05:31.4444192Z   [timing] gate0c-ui.test.mjs (10x): 13.84s (exit=0)
