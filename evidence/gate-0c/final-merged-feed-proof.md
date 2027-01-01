@@ -1,63 +1,82 @@
 # Final Merged Feed Proof (Local Only — Not Published)
 
 - **Built from:** `tests/fixtures/live-feed-2026123119.btfeed` (signed with throwaway local key, never published or committed)
-- **Generated at:** `2027-01-01T09:18:05.046Z`
-- **CVE-2024-52006 rows present:** 12
+- **Generated at:** `2027-01-01T19:10:49.982Z`
+- **CVE-2024-52006 rows present:** 13
+
+## NVD-Range Preservation Audit (Round 4 Item 3)
+
+| Metric | Count |
+|---|---:|
+| Eligible NVD ranges tested (excl. withdrawn & `REVIEWED_REMOVALS`) | **89,795** |
+| Unpickable ranges | 0 |
+| Lost after merge | **0** |
+| Lost after exact-row pruning | **0** |
+| Lost after 1 routine update | **0** |
+
+### Round 4 Cited Version Regressions (Blood `harness audit-items` on Routine `.btfeed.gz`)
+
+| Check | Product / Version | Expected NVD CVEs | Flagged CVEs | Missing NVD CVEs | Missing Explicit |
+|---|---|---:|---:|---:|---|
+| `acrobat-24.002.20991` | `adobe-acrobat` `24.002.20991` | 99 | 197 | **0** | none |
+| `acrobat-23.008.20470` | `adobe-acrobat` `23.008.20470` | 132 | 231 | **0** | none |
+| `firefox-52.0.2` | `firefox` `52.0.2` | 1875 | 1898 | **0** | none |
 
 ## Size, Row Count, Download Time & Windows Performance
 
 | Metric | Full Merged Feed | After 1 Routine Update |
 |---|---:|---:|
-| Uncompressed `.btfeed` | 12.45 MiB (13,056,884 bytes) | 12.45 MiB (13,057,053 bytes) |
-| Gzip `.btfeed.gz` | 917.7 KiB (939,729 bytes) | 917.8 KiB (939,858 bytes) |
-| Advisory rows | 37,555 | 37,555 |
-| Unique CVEs | 16,713 | 16,713 |
-| KEV advisories | 205 | 205 |
-| `exact_rows_pruned` | 59,694 | 0 |
+| Uncompressed `.btfeed` | 12.67 MiB (13,284,379 bytes) | 12.67 MiB (13,284,548 bytes) |
+| Gzip `.btfeed.gz` | 927.3 KiB (949,584 bytes) | 927.4 KiB (949,677 bytes) |
+| Advisory rows | 38,182 | 38,182 |
+| Unique CVEs | 16,714 | 16,714 |
+| KEV advisories | 210 | 210 |
+| `exact_rows_pruned` | 59,722 | 0 |
 | `empty_ranges_dropped` | 12 | 0 |
+| `reconcile_empty_reverted` | 0 | 0 |
 | `unusable_fresh_records` | 0 | 0 |
-| `unclear_multi_branch_cves` | 420 | 420 |
+| `unclear_multi_branch_cves` | 1276 | 1276 |
 | `reviewed_removals_applied` | 1 | 0 |
 | `failed_record_downloads` | 0 | 0 |
 | Routine diff (removed / added) | — | 15 / 15 |
-| 5 Mbps download time (30s limit) | 1.50 s | **1.5 s** |
+| 5 Mbps download time (30s limit) | 1.52 s | **1.52 s** |
 
 ### Windows Runtime Measurements (`.btfeed.gz`)
 
-- `bloodtest feed verify`: **1094 ms**, peak working set **58.64 MiB**
-- `bloodtest-test-harness audit-items` (all 22 tracked apps incl. Chrome): **1018 ms**, peak working set **58.19 MiB**
+- `bloodtest feed verify`: **923 ms**, peak working set **57.96 MiB**
+- `bloodtest-test-harness audit-items` (all 22 tracked apps incl. Chrome): **870 ms**, peak working set **57.73 MiB**
 
 ## Per-App Advisory Counts (Tracked Windows Apps)
 
 | App | Source Total | Records Read | Rows Kept | Unique CVEs |
 |---|---:|---:|---:|---:|
-| `chrome` | 25934 | 25934 | 10500 | 8675 |
-| `firefox` | 11651 | 11651 | 8371 | 3443 |
+| `chrome` | 25934 | 25934 | 10504 | 8675 |
+| `firefox` | 11651 | 11651 | 8627 | 3443 |
 | `firefox-esr` | 3038 | 3038 | 782 | 690 |
-| `7-zip` | 117 | 117 | 53 | 41 |
-| `winrar` | 88 | 88 | 81 | 29 |
+| `7-zip` | 119 | 119 | 56 | 42 |
+| `winrar` | 88 | 88 | 82 | 29 |
 | `vlc` | 341 | 341 | 281 | 102 |
-| `adobe-acrobat` | 10992 | 10992 | 5359 | 1833 |
+| `adobe-acrobat` | 10992 | 10992 | 5704 | 1833 |
 | `notepad++` | 112 | 112 | 20 | 20 |
-| `git` | 212 | 212 | 688 | 59 |
+| `git` | 212 | 212 | 699 | 59 |
 | `vscode` | 387 | 387 | 204 | 115 |
 | `obs-studio` | 2 | 2 | 3 | 1 |
-| `libreoffice` | 213 | 213 | 163 | 70 |
-| `wireshark` | 2385 | 2385 | 5833 | 795 |
+| `libreoffice` | 213 | 213 | 168 | 70 |
+| `wireshark` | 2385 | 2385 | 5834 | 795 |
 | `putty` | 21 | 21 | 23 | 8 |
 | `filezilla` | 21 | 21 | 8 | 7 |
 | `zoom` | 126 | 126 | 44 | 42 |
 | `discord` | 6 | 6 | 2 | 2 |
 | `edge` | 2303 | 2303 | 67 | 66 |
 | `python` | 429 | 429 | 859 | 143 |
-| `nodejs` | 565 | 565 | 1326 | 188 |
+| `nodejs` | 565 | 565 | 1327 | 188 |
 | `openssl` | 1002 | 1002 | 810 | 271 |
 | `curl` | 509 | 509 | 1028 | 169 |
 
 ## Before / After Fix Matrix (Verified in Blood via `harness audit-items`)
 
-- **Full feed:** `28/28` PASS
-- **After 1 routine update:** `28/28` PASS
+- **Full feed:** `29/29` PASS
+- **After 1 routine update:** `29/29` PASS
 
 | App | CVE | Before Fix | Flagged? | After Fix | Flagged? | Full | Routine |
 |---|---|---|---|---|---|---|---|
@@ -71,10 +90,11 @@
 | `firefox-esr` | `CVE-2024-9680` | `128.3.0` | true | `128.3.1` | false | PASS | PASS |
 | `7-zip` | `CVE-2024-11477` | `24.06` | true | `24.07` | false | PASS | PASS |
 | `7-zip` | `CVE-2025-0411` | `24.08` | true | `24.09` | false | PASS | PASS |
+| `7-zip` | `CVE-2026-58052` | `26.02` | true | `26.03` | false | PASS | PASS |
 | `firefox` | `CVE-2019-11708` | `67.0.3` | true | `67.0.4` | false | PASS | PASS |
 | `winrar` | `CVE-2025-8088` | `7.12` | true | `7.13` | false | PASS | PASS |
 | `vlc` | `CVE-2016-5108` | `2.2.3` | true | `2.2.4` | false | PASS | PASS |
-| `adobe-acrobat` | `CVE-2021-28550` | `2017.011.30194` | true | `2017.11.30195` | false | PASS | PASS |
+| `adobe-acrobat` | `CVE-2021-28550` | `2021.001.20150` | true | `2021.1.20151` | false | PASS | PASS |
 | `notepad++` | `CVE-2025-15556` | `8.8.8` | true | `8.8.9` | false | PASS | PASS |
 | `vscode` | `CVE-2025-55319` | `1.103.0` | true | `1.104.0` | false | PASS | PASS |
 | `obs-studio` | `CVE-2024-13524` | `30.0.2` | true | `30.0.3` | false | PASS | PASS |

@@ -164,13 +164,23 @@ test "decode_feed_bytes handles gzip round-trip, rejects invalid gzip, and verif
     }
     assert gz_err == Option.Some(BundleError.InvalidGzip)
 
-    // Invalid column-13 source tag must fail closed with UnsupportedFeedFormat.
-    let bad_src = sign_bundle(seed, 10u64, "2026-12-31T00:00:00Z", "[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|x|y|lt|*|any|bogus\n")
-    let bs_err: Option<BundleError> = try {
-        let _v = verify_bundle(bad_src, trusted.view_of(), 1u64)?
-        Option.None
-    } catch {
-        e => Option.Some(e)
+    // Well-formed unknown column-13 source tag must be accepted and normalized to "unknown" for forward compatibility.
+    let unk_src = sign_bundle(seed, 10u64, "2026-12-31T00:00:00Z", "[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|x|y|lt|*|any|nvd,future_source_2027\n")
+    let unk_ver = verify_bundle(unk_src, trusted.view_of(), 1u64)?
+    assert unk_ver.format_version == 2u32
+    assert normalize_source_tag("future_source_2027") == "unknown"
+    assert normalize_source_tag("nvd") == "nvd"
+
+    // Damaged column-13 syntax (empty, trailing comma, double comma, whitespace/punctuation) must fail closed.
+    let dmg_cases = ["", "nvd,", "nvd,,cve5", "bad tag!"]
+    for dc in dmg_cases {
+        let bad_src = sign_bundle(seed, 11u64, "2026-12-31T00:00:00Z", "[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|x|y|lt|*|any|${dc}\n")
+        let bs_err: Option<BundleError> = try {
+            let _v = verify_bundle(bad_src, trusted.view_of(), 1u64)?
+            Option.None
+        } catch {
+            e => Option.Some(e)
+        }
+        assert bs_err == Option.Some(BundleError.UnsupportedFeedFormat)
     }
-    assert bs_err == Option.Some(BundleError.UnsupportedFeedFormat)
 }

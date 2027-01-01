@@ -200,22 +200,41 @@ priv fn is_trusted_key(candidate: [u8; 32], trusted: [[u8; 32]]) -> bool {
     false
 }
 
+/// Normalizes a column-13 source tag: unknown well-formed tags map to `"unknown"` for forward compatibility.
+pub fn normalize_source_tag(raw: str) -> str {
+    let s = std.text.ascii_lower_str(raw.trim())
+    if s == "nvd" || s == "cve5" || s == "ghsa" || s == "osv" || s == "baseline" || s == "legacy" || s == "unknown" {
+        s
+    } else {
+        "unknown"
+    }
+}
+
+priv fn is_source_tag_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 95u8 || b == 46u8 || b == 45u8
+}
+
+/// Validates column-13 structural syntax (`1..128` bytes, comma-separated `1..32` byte `[A-Za-z0-9_.-]+` tokens).
+/// Unknown well-formed tags are accepted so older clients remain compatible with future feed sources; damaged syntax fails closed.
 priv fn is_valid_sources_col(raw: str) -> bool {
     let trimmed = raw.trim()
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed.len() > 128u64 {
         return false
     }
     for tok in trimmed.split(",") {
-        let s = std.text.ascii_lower_str(tok.trim())
-        let ok = s == "nvd" || s == "cve5" || s == "ghsa" || s == "osv" || s == "baseline" || s == "legacy" || s == "unknown"
-        if !ok {
+        if tok.is_empty() || tok.len() > 32u64 {
             return false
+        }
+        for i in 0u64..tok.len() {
+            if !is_source_tag_byte(tok.byte(i)) {
+                return false
+            }
         }
     }
     true
 }
 
-/// Validates that all V2 `[ADVISORIES]` rows have 12 or 13 columns and valid start/end rules, bounds, and source tags.
+/// Validates that all V2 `[ADVISORIES]` rows have 12 or 13 columns, valid start/end rules & bounds, and structurally valid column 13.
 priv fn validate_payload_format(format_version: u32, payload: str) -> bool {
     if format_version != 2u32 {
         return true

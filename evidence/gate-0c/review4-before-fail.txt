@@ -1,0 +1,77 @@
+✖ PR5-R4-1: reconcileMultiBranchRanges never narrows or drops NVD ranges, splits only firefox-esr without NVD, keeps disagreeing rows, and reverts empty splits (15.4447ms)
+✖ PR5-R4-2: well-formed unknown column-13 source tags are accepted as 'unknown' while damaged column 13 fails closed (439.4602ms)
+✖ PR5-R4-3: zero NVD ranges lost after merge, exact-row pruning, and routine CVE.org-only update (saved official records) (0.4642ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 555.759
+
+✖ failing tests:
+
+test at tests\gate0c-reliability.test.mjs:2030:1
+✖ PR5-R4-1: reconcileMultiBranchRanges never narrows or drops NVD ranges, splits only firefox-esr without NVD, keeps disagreeing rows, and reverts empty splits (15.4447ms)
+  AssertionError [ERR_ASSERTION]: NVD < 26.03 row for CVE-2026-58052 was dropped: [{"cve_id":"CVE-2026-58052","product":"7-zip","ecosystem":"windows_app","start_version":"*","start_rule":"any","fixed_before":"26.01","target_version":"26.01","version_rule":"lte","cvss_x10":48,"cisa_kev":false,"severity":"medium","summary":"7-Zip for Windows through 26.01 fails to preserve the Mark-of-the-Web when extracting a crafted RAR5 archive, because its guard that suppresses an archive-supplied Zone.Identifier stream matches the e","fix_hint":"Upgrade 7-zip to > 26.01 or run: winget upgrade --id 7zip.7zip","sources":"cve5"}]
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:2038:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:2099:1
+✖ PR5-R4-2: well-formed unknown column-13 source tags are accepted as 'unknown' while damaged column 13 fails closed (439.4602ms)
+  AssertionError [ERR_ASSERTION]: feedbuild failed for unk-single: error: self-verify failed (unsupported_feed_format): this version of BloodTest cannot read this feed format or version rule; update BloodTest
+  
+  
+  
+  2 !== 0
+  
+      at signBundleWithFeedbuild (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:278:10)
+      at makeAndVerify (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:2106:21)
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:2124:28)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:2146:1
+✖ PR5-R4-3: zero NVD ranges lost after merge, exact-row pruning, and routine CVE.org-only update (saved official records) (0.4642ms)
+  AssertionError [ERR_ASSERTION]: Expected exported pickVersionInsideRange helper
+  + actual - expected
+  
+  + 'undefined'
+  - 'function'
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:2147:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'undefined',
+    expected: 'function',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

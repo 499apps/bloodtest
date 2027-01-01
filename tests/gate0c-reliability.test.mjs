@@ -2022,3 +2022,190 @@ test("PR5-R3-5: exact-version pruning never merges disjoint versions, gzip .btfe
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+// =====================================================================
+// PR #5 Round 4 Review Fixes (Items 1–3) — Before/After Proof Tests
+// =====================================================================
+
+test("PR5-R4-1: reconcileMultiBranchRanges never narrows or drops NVD ranges, splits only firefox-esr without NVD, keeps disagreeing rows, and reverts empty splits", () => {
+  // 1) 7-Zip CVE-2026-58052: CVE.org <= 26.01, NVD < 26.03 -> NVD must stay untouched, 26.02 warns, 26.03 safe.
+  const f58052 = loadOfficialBundle("CVE-2026-58052");
+  const m58052 = feedMod.mergeAdvisoriesWithMemory([], [
+    ...feedMod.parseNvd2Record(f58052.nvd),
+    ...feedMod.parseCve5Record(f58052.cve5),
+  ]);
+  const nvd58052 = m58052.advisories.find((r) => r.cve_id === "CVE-2026-58052" && r.product === "7-zip" && r.target_version === "26.03");
+  assert.ok(nvd58052, `NVD < 26.03 row for CVE-2026-58052 was dropped: ${JSON.stringify(m58052.advisories)}`);
+  assert.equal(nvd58052.start_rule, "any", `NVD < 26.03 row was narrowed: ${JSON.stringify(nvd58052)}`);
+  assert.equal(anyRowMatches(m58052.advisories, "CVE-2026-58052", "7-zip", "26.02"), true, "7-Zip 26.02 MUST warn for CVE-2026-58052");
+  assert.equal(anyRowMatches(m58052.advisories, "CVE-2026-58052", "7-zip", "26.03"), false, "7-Zip 26.03 must NOT warn for CVE-2026-58052");
+  assert.equal(m58052.unclear_multi_branch_cves, 1, `Disagreeing unbounded 7-Zip rows must be counted: ${JSON.stringify(m58052)}`);
+
+  // 2) Adobe Acrobat CVE-2025-64899: CVE.org <= 20.005.30803, NVD < 25.001.20997 + Classic ranges -> NVD stays start_rule=any.
+  const f64899 = loadOfficialBundle("CVE-2025-64899");
+  const m64899 = feedMod.mergeAdvisoriesWithMemory([], [
+    ...feedMod.parseNvd2Record(f64899.nvd),
+    ...feedMod.parseNvd2Record(f64899.nvd, "adobe-acrobat"),
+    ...feedMod.parseCve5Record(f64899.cve5),
+  ]);
+  const nvd64899 = m64899.advisories.find((r) => r.cve_id === "CVE-2025-64899" && r.product === "adobe-acrobat" && r.target_version === "25.001.20997");
+  assert.ok(nvd64899, `NVD < 25.001.20997 row missing: ${JSON.stringify(m64899.advisories)}`);
+  assert.equal(nvd64899.start_rule, "any", `NVD < 25.001.20997 MUST NOT be narrowed to 25.0: ${JSON.stringify(nvd64899)}`);
+  assert.equal(anyRowMatches(m64899.advisories, "CVE-2025-64899", "adobe-acrobat", "24.002.20991"), true, "Acrobat Reader DC 24.002.20991 MUST warn for CVE-2025-64899");
+  assert.equal(anyRowMatches(m64899.advisories, "CVE-2025-64899", "adobe-acrobat", "23.008.20470"), true, "Acrobat 23.008.20470 MUST warn for CVE-2025-64899");
+
+  // 3) Regular firefox (non-ESR) with two unbounded rows keeps both untouched and counts unclear.
+  const ffMerge = feedMod.mergeAdvisoriesWithMemory([], [
+    { cve_id: "CVE-2017-50001", product: "firefox", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "52.0.3", fixed_before: "52.0.3", version_rule: "lt", cvss_x10: 75, cisa_kev: false, severity: "high", summary: "ff52", fix_hint: "Upgrade", source: "cve5" },
+    { cve_id: "CVE-2017-50001", product: "firefox", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "53.0", fixed_before: "53.0", version_rule: "lt", cvss_x10: 75, cisa_kev: false, severity: "high", summary: "ff53", fix_hint: "Upgrade", source: "nvd" },
+  ]);
+  assert.equal(ffMerge.advisories.length, 2, `Both firefox rows must be kept: ${JSON.stringify(ffMerge.advisories)}`);
+  assert.ok(ffMerge.advisories.every((r) => r.start_rule === "any"), `Neither firefox row may be narrowed: ${JSON.stringify(ffMerge.advisories)}`);
+  assert.equal(anyRowMatches(ffMerge.advisories, "CVE-2017-50001", "firefox", "52.0.2"), true);
+  assert.equal(ffMerge.unclear_multi_branch_cves, 1);
+
+  // 4) Firefox ESR CVE-2024-9680 still warns on 115.16.0/128.3.0 and NOT on 115.16.1/128.3.1 (both merged and CVE.org-only).
+  const f9680 = loadOfficialBundle("CVE-2024-9680");
+  for (const [label, rows] of [
+    ["merged", [...feedMod.parseNvd2Record(f9680.nvd), ...feedMod.parseCve5Record(f9680.cve5)]],
+    ["cve5-only", feedMod.parseCve5Record(f9680.cve5)],
+  ]) {
+    const m = feedMod.mergeAdvisoriesWithMemory([], rows);
+    assert.equal(anyRowMatches(m.advisories, "CVE-2024-9680", "firefox-esr", "115.16.0"), true, `${label}: 115.16.0 must warn`);
+    assert.equal(anyRowMatches(m.advisories, "CVE-2024-9680", "firefox-esr", "115.16.1"), false, `${label}: 115.16.1 must NOT warn`);
+    assert.equal(anyRowMatches(m.advisories, "CVE-2024-9680", "firefox-esr", "128.3.0"), true, `${label}: 128.3.0 must warn`);
+    assert.equal(anyRowMatches(m.advisories, "CVE-2024-9680", "firefox-esr", "128.3.1"), false, `${label}: 128.3.1 must NOT warn`);
+  }
+
+  // 5) Firefox ESR when NVD has an unbounded row must NOT narrow or remove the NVD row.
+  const esrNvd = feedMod.mergeAdvisoriesWithMemory([], [
+    { cve_id: "CVE-2025-99002", product: "firefox-esr", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "115.16.1", fixed_before: "115.16.1", version_rule: "lt", cvss_x10: 80, cisa_kev: false, severity: "high", summary: "esr cve5", fix_hint: "Upgrade", source: "cve5" },
+    { cve_id: "CVE-2025-99002", product: "firefox-esr", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "128.3.1", fixed_before: "128.3.1", version_rule: "lt", cvss_x10: 80, cisa_kev: false, severity: "high", summary: "esr nvd", fix_hint: "Upgrade", source: "nvd" },
+  ]);
+  const esrNvdRow = esrNvd.advisories.find((r) => r.target_version === "128.3.1");
+  assert.ok(esrNvdRow, "ESR NVD row must stay present");
+  assert.equal(esrNvdRow.start_rule, "any", `ESR NVD row must NOT be narrowed when NVD is present: ${JSON.stringify(esrNvdRow)}`);
+
+  // 6) Safeguard (1d): if a firefox-esr CVE.org-only split would synthesize an empty range
+  //    (e.g. < 26.01 and < 26.03 -> >= 26.3.0 && < 26.03 is empty!), keep original row and count reconcile_empty_reverted.
+  const emptySplit = feedMod.mergeAdvisoriesWithMemory([], [
+    { cve_id: "CVE-2026-99003", product: "firefox-esr", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "26.01", fixed_before: "26.01", version_rule: "lt", cvss_x10: 70, cisa_kev: false, severity: "high", summary: "a", fix_hint: "Upgrade", source: "cve5" },
+    { cve_id: "CVE-2026-99003", product: "firefox-esr", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "26.03", fixed_before: "26.03", version_rule: "lt", cvss_x10: 70, cisa_kev: false, severity: "high", summary: "b", fix_hint: "Upgrade", source: "cve5" },
+  ]);
+  assert.equal(emptySplit.reconcile_empty_reverted, 1, `Expected reconcile_empty_reverted=1, got ${JSON.stringify(emptySplit)}`);
+  assert.equal(emptySplit.advisories.length, 2, `Original row must be kept instead of dropped: ${JSON.stringify(emptySplit.advisories)}`);
+  assert.equal(anyRowMatches(emptySplit.advisories, "CVE-2026-99003", "firefox-esr", "26.02"), true);
+});
+
+test("PR5-R4-2: well-formed unknown column-13 source tags are accepted as 'unknown' while damaged column 13 fails closed", () => {
+  const { cli, feedbuild } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-r4-2-"));
+  try {
+    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const makeAndVerify = (name, col13) => {
+      const payload = `[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|7-Zip MotW|Upgrade|lt|*|any|${col13}\n`;
+      const built = signBundleWithFeedbuild(feedbuild, tmpDir, {
+        name,
+        payload,
+        version: 2027010120,
+        created: nowIso,
+        seedHex: "66".repeat(32),
+      });
+      const r = spawnSync(cli, ["feed", "verify", built.feedPath, "--pubkey", built.pubkey, "--state-file", path.join(tmpDir, `${name}.state`), "--json"], {
+        cwd: ROOT, encoding: "utf8",
+      });
+      return { built, r };
+    };
+
+    // Well-formed unknown source tags must be accepted by BOTH Blood CLI and JS parser.
+    for (const [name, col13, expectedJs] of [
+      ["unk-single", "future_source_2027", "unknown"],
+      ["unk-mixed", "nvd,vendor_advisory_v2", "nvd,unknown"],
+    ]) {
+      const { built, r } = makeAndVerify(name, col13);
+      assert.equal(r.status, 0, `Well-formed unknown source tag '${col13}' must verify (exit 0): ${r.stdout}${r.stderr}`);
+      const parsed = feedMod.verifyAndParseBtfeed(fs.readFileSync(built.feedPath), built.pubkey);
+      assert.equal(parsed.advisories[0].sources, expectedJs);
+    }
+
+    // Damaged column 13 must fail closed in BOTH Blood CLI (even with valid Ed25519 signature) and JS parser.
+    const nodeSignV2 = (col13) => {
+      const seed = Buffer.from("66".repeat(32), "hex");
+      const pkcs8 = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
+      const privKey = crypto.createPrivateKey({ key: pkcs8, format: "der", type: "pkcs8" });
+      const spki = crypto.createPublicKey(privKey).export({ format: "der", type: "spki" });
+      const pubHex = spki.subarray(spki.length - 32).toString("hex");
+      const payload = `[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|7-Zip MotW|Upgrade|lt|*|any|${col13}\n`;
+      const signingMsg = `BLOODTEST-FEED-V2\nversion:2027010120\ncreated:${nowIso}\npubkey:${pubHex}\n---\n${payload}`;
+      const sigHex = crypto.sign(null, Buffer.from(signingMsg, "utf8"), privKey).toString("hex");
+      const bundle = `BLOODTEST-FEED-V2\nversion:2027010120\ncreated:${nowIso}\npubkey:${pubHex}\nsig:${sigHex}\n---\n${payload}`;
+      return { bundle, pubHex };
+    };
+    for (const [name, col13] of [
+      ["dmg-empty", ""],
+      ["dmg-trailing-comma", "nvd,"],
+      ["dmg-double-comma", "nvd,,cve5"],
+      ["dmg-space-bang", "bad tag!"],
+    ]) {
+      const { bundle, pubHex } = nodeSignV2(col13);
+      const fp = path.join(tmpDir, `${name}.btfeed`);
+      fs.writeFileSync(fp, bundle, "utf8");
+      const r = spawnSync(cli, ["feed", "verify", fp, "--pubkey", pubHex, "--state-file", path.join(tmpDir, `${name}.state`), "--json"], {
+        cwd: ROOT, encoding: "utf8",
+      });
+      assert.equal(r.status, 2, `Damaged source column '${col13}' must fail closed (exit 2): ${r.stdout}${r.stderr}`);
+      assert.throws(() => feedMod.verifyAndParseBtfeed(Buffer.from(bundle, "utf8"), pubHex));
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("PR5-R4-3: zero NVD ranges lost after merge, exact-row pruning, and routine CVE.org-only update (saved official records)", () => {
+  assert.equal(typeof feedMod.pickVersionInsideRange, "function", "Expected exported pickVersionInsideRange helper");
+  const ids = ["CVE-2026-58052", "CVE-2025-64899", "CVE-2024-9680", "CVE-2024-32004", "CVE-2024-7965"];
+  const rawNvd = [];
+  const rawCve5 = [];
+  for (const id of ids) {
+    const b = loadOfficialBundle(id);
+    if (b.nvd) {
+      rawNvd.push(...feedMod.parseNvd2Record(b.nvd));
+      if (id === "CVE-2025-64899") rawNvd.push(...feedMod.parseNvd2Record(b.nvd, "adobe-acrobat"));
+    }
+    if (b.cve5) rawCve5.push(...feedMod.parseCve5Record(b.cve5));
+  }
+  assert.ok(rawNvd.length >= 10, `Expected >=10 NVD ranges from saved records, got ${rawNvd.length}`);
+
+  const mergedFull = feedMod.mergeAdvisoriesWithMemory([], [...rawNvd, ...rawCve5]);
+  const mergedRoutine = feedMod.mergeAdvisoriesWithMemory(mergedFull.advisories, rawCve5);
+
+  const lostFull = [];
+  const lostRoutine = [];
+  for (const nr of rawNvd) {
+    const probe = feedMod.pickVersionInsideRange(nr);
+    assert.ok(probe, `pickVersionInsideRange returned null for ${JSON.stringify(nr)}`);
+    assert.equal(
+      feedMod.isVersionInRange(probe, nr.start_version, nr.start_rule, nr.target_version, nr.version_rule),
+      true,
+      `Picked probe ${probe} is not inside its own NVD range ${JSON.stringify(nr)}`
+    );
+    const inFull = mergedFull.advisories.some(
+      (r) =>
+        r.cve_id === nr.cve_id &&
+        r.product === nr.product &&
+        r.ecosystem === nr.ecosystem &&
+        feedMod.isVersionInRange(probe, r.start_version, r.start_rule, r.target_version, r.version_rule)
+    );
+    const inRoutine = mergedRoutine.advisories.some(
+      (r) =>
+        r.cve_id === nr.cve_id &&
+        r.product === nr.product &&
+        r.ecosystem === nr.ecosystem &&
+        feedMod.isVersionInRange(probe, r.start_version, r.start_rule, r.target_version, r.version_rule)
+    );
+    if (!inFull) lostFull.push({ cve: nr.cve_id, product: nr.product, probe, range: `${nr.start_rule} ${nr.start_version} .. ${nr.version_rule} ${nr.target_version}` });
+    if (!inRoutine) lostRoutine.push({ cve: nr.cve_id, product: nr.product, probe, range: `${nr.start_rule} ${nr.start_version} .. ${nr.version_rule} ${nr.target_version}` });
+  }
+  assert.deepEqual(lostFull, [], `NVD ranges lost after full merge/prune: ${JSON.stringify(lostFull)}`);
+  assert.deepEqual(lostRoutine, [], `NVD ranges lost after routine CVE.org-only update: ${JSON.stringify(lostRoutine)}`);
+});
