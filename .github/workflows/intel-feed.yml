@@ -87,7 +87,8 @@ jobs:
             gh release download intel-feed-latest \
               --pattern "community.btfeed" \
               --pattern "community.meta.json" \
-              --dir target/prev
+              --dir target/prev \
+              --clobber
             if [ ! -s target/prev/community.btfeed ]; then
               echo "error: downloaded target/prev/community.btfeed is missing or empty" >&2
               exit 1

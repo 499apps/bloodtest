@@ -1,0 +1,12 @@
+✔ fetch-cve-feed unit helpers sanitize fields, parse semver, KEV, CVE 5.0, OSV, GHSA, and TweetFeed (17.8119ms)
+✔ end-to-end offline CVE pipeline: fetch-cve-feed -> feedbuild -> verify -> audit-vulns (and fail-closed wrong key) (658.148ms)
+✔ intel-feed.yml download step behaves correctly against faithful fake gh across all 5 cases (3319.5259ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4117.589
+
