@@ -260,3 +260,100 @@ test("ci.yml invariants: Plan, CI Gate, exact cache keys (no restore-keys), no p
   const linuxBlock = linuxNext ? ciSrc.slice(linuxStart, linuxStart + 1 + linuxNext.index) : ciSrc.slice(linuxStart);
   assert.equal(/^\s*needs:/m.test(linuxBlock), false, "Linux job must run in parallel immediately without waiting on Plan");
 });
+
+function validateCiTestFileCoverage(ciYamlSrc, testFiles) {
+  const jobsIdx = ciYamlSrc.search(/^jobs:\s*$/m);
+  if (jobsIdx === -1) {
+    return { ok: false, missing: testFiles.map((file) => ({ os: "all", file })), checkedFiles: testFiles };
+  }
+  const jobsSection = ciYamlSrc.slice(jobsIdx);
+  const jobHeaderRe = /^  ([a-zA-Z0-9_-]+):\s*$/gm;
+  const headers = [...jobsSection.matchAll(jobHeaderRe)];
+  const buckets = { linux: [], macos: [], windows: [] };
+
+  for (let i = 0; i < headers.length; i++) {
+    const id = headers[i][1];
+    const start = headers[i].index;
+    const end = i + 1 < headers.length ? headers[i + 1].index : jobsSection.length;
+    const block = jobsSection
+      .slice(start, end)
+      .split(/\r?\n/)
+      .filter((line) => !/^\s*#/.test(line))
+      .join("\n");
+    if (id === "plan" || id === "ci-gate") continue;
+    const runsOnMatch = block.match(/^\s{4}runs-on:\s*([^\r\n]+)/m);
+    if (!runsOnMatch) continue;
+    const runsOn = runsOnMatch[1].trim().toLowerCase();
+    if (runsOn.includes("ubuntu")) buckets.linux.push(block);
+    else if (runsOn.includes("macos")) buckets.macos.push(block);
+    else if (runsOn.includes("windows")) buckets.windows.push(block);
+  }
+
+  const missing = [];
+  for (const osName of ["linux", "macos", "windows"]) {
+    const combined = buckets[osName].join("\n");
+    for (const file of testFiles) {
+      const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(`(?<![A-Za-z0-9_./-])${escaped}(?![A-Za-z0-9_./-])`);
+      if (!re.test(combined)) {
+        missing.push({ os: osName, file });
+      }
+    }
+  }
+  return { ok: missing.length === 0, missing, checkedFiles: testFiles };
+}
+
+test("ci.yml runs every tests/*.test.mjs file on Linux, macOS, and Windows", () => {
+  const ciSrc = fs.readFileSync(path.join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+  const diskTestFiles = fs
+    .readdirSync(path.join(ROOT, "tests"))
+    .filter((name) => name.endsWith(".test.mjs"))
+    .sort()
+    .map((name) => `tests/${name}`);
+  assert.ok(diskTestFiles.length > 0, "Expected at least one tests/*.test.mjs file");
+
+  const res = validateCiTestFileCoverage(ciSrc, diskTestFiles);
+  assert.deepEqual(
+    res.missing,
+    [],
+    `Test file(s) missing from CI jobs:\n${res.missing.map((m) => `  - ${m.os}: ${m.file}`).join("\n")}`
+  );
+
+  // Self-check: removing a file from Linux, macOS, or Windows must fail.
+  const synth = `
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: node tests/a.test.mjs tests/b.test.mjs
+  macos-node:
+    runs-on: macos-15
+    steps:
+      - run: node tests/a.test.mjs tests/b.test.mjs
+  windows-core:
+    runs-on: windows-latest
+    steps:
+      - run: node tests/a.test.mjs
+  windows-extra:
+    runs-on: windows-latest
+    steps:
+      - run: node tests/b.test.mjs
+  ci-gate:
+    runs-on: ubuntu-latest
+`;
+  assert.equal(validateCiTestFileCoverage(synth, ["tests/a.test.mjs", "tests/b.test.mjs"]).ok, true);
+  assert.deepEqual(
+    validateCiTestFileCoverage(synth.replace(" tests/b.test.mjs", ""), ["tests/a.test.mjs", "tests/b.test.mjs"]).missing,
+    [{ os: "linux", file: "tests/b.test.mjs" }]
+  );
+  assert.deepEqual(
+    validateCiTestFileCoverage(synth.replace("macos-15\n    steps:\n      - run: node tests/a.test.mjs tests/b.test.mjs", "macos-15\n    steps:\n      - run: node tests/a.test.mjs"), ["tests/a.test.mjs", "tests/b.test.mjs"]).missing,
+    [{ os: "macos", file: "tests/b.test.mjs" }]
+  );
+  assert.deepEqual(
+    validateCiTestFileCoverage(synth.replace("node tests/b.test.mjs", "node --version"), ["tests/a.test.mjs", "tests/b.test.mjs"]).missing,
+    [{ os: "windows", file: "tests/b.test.mjs" }]
+  );
+});

@@ -79,10 +79,10 @@ test "default_db advisory integrity and CVE-2025-0411 vs CVE-2024-11477 KEV stat
     items.push(InstalledItem { name: "7-zip", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
     items.push(InstalledItem { name: "winrar", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
     items.push(InstalledItem { name: "vlc", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
-    items.push(InstalledItem { name: "adobe-acrobat", version: "0.0.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
-    items.push(InstalledItem { name: "openssl", version: "0.0.1", ecosystem: Ecosystem.System, source: "test" })
+    items.push(InstalledItem { name: "adobe-acrobat", version: "25.001.20000", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "openssl", version: "3.0.6", ecosystem: Ecosystem.System, source: "test" })
     items.push(InstalledItem { name: "express", version: "0.0.1", ecosystem: Ecosystem.Npm, source: "test" })
-    items.push(InstalledItem { name: "cryptography", version: "0.0.1", ecosystem: Ecosystem.PyPi, source: "test" })
+    items.push(InstalledItem { name: "cryptography", version: "41.0.2", ecosystem: Ecosystem.PyPi, source: "test" })
     items.push(InstalledItem { name: "h2", version: "0.0.1", ecosystem: Ecosystem.Cargo, source: "test" })
 
     let findings = audit_items(items.view_of(), db)
@@ -120,6 +120,22 @@ test "normalize_product recognizes extended Windows apps" {
     assert normalize_product("Discord") == "discord"
     assert normalize_product("Microsoft Edge") == "edge"
     assert normalize_product("curl 8.11.0") == "curl"
+    assert normalize_product("Mozilla Firefox (x64 de)") == "firefox"
+    assert normalize_product("Mozilla Firefox (x64 es-ES)") == "firefox"
+    assert normalize_product("Notepad++ (64-bit x64)") == "notepad++"
+    assert normalize_product("7-Zip 23.01 (x64 edition)") == "7-zip"
+    assert normalize_product("Microsoft Visual Studio Code (User)") == "vscode"
+    assert normalize_product("Adobe Acrobat DC (64-bit)") == "adobe-acrobat"
+    assert normalize_product("OpenSSL 3.0.6 Light (64-bit)") == "openssl"
+    assert normalize_product("Git 2.45.1.windows.1") == "git"
+
+    let Option.Some(git_win) = parse_full_version("2.45.1.windows.1") else { assert false; return }
+    let Option.Some(git_win2) = parse_full_version("2.45.1.windows.2") else { assert false; return }
+    let Option.Some(git_fix) = parse_full_version("2.45.1") else { assert false; return }
+    assert !is_version_affected(git_win, git_fix, VersionRule.FixedBefore)
+    assert is_version_affected(git_win, git_fix, VersionRule.AffectedUpTo)
+    assert is_version_affected(git_win, git_win2, VersionRule.FixedBefore)
+    assert parse_full_version("2.45.1.windows.foo").is_none()
 }
 
 test "newer feed advisory overrides built-in CVE without duplicating findings" {
@@ -128,7 +144,11 @@ test "newer feed advisory overrides built-in CVE without duplicating findings" {
         cve_id: "CVE-2025-0411",
         product: "7-zip",
         ecosystem: Ecosystem.WindowsApp,
-        fixed_before: SemVer { major: 25u64, minor: 0u64, patch: 0u64 },
+        start_version: "*",
+        start_rule: StartRule.Any,
+        target_version: "25.0.0",
+        version_rule: VersionRule.FixedBefore,
+        from_feed: true,
         cvss_x10: 91u32,
         cisa_kev: true,
         severity: bt_core.Severity.Critical,
@@ -148,4 +168,77 @@ test "newer feed advisory overrides built-in CVE without duplicating findings" {
     assert findings[0u64].fixed_version == "25.0.0"
     assert findings[0u64].cvss_x10 == 91u32
     assert findings[0u64].summary == "Updated override summary"
+}
+
+test "ranged multi-branch matching: Git 2.44.1 safe, OpenSSL 1.1.1 safe, Firefox ESR" {
+    let db = default_db(test_key())
+    let items = Vec.new<InstalledItem>()
+    items.push(InstalledItem { name: "Git", version: "2.44.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "Git", version: "2.44.0", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "Git", version: "2.45.1.windows.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "OpenSSL 1.1.1w (64-bit)", version: "1.1.1", ecosystem: Ecosystem.System, source: "test" })
+    items.push(InstalledItem { name: "OpenSSL 3.0.6 Light (64-bit)", version: "3.0.6", ecosystem: Ecosystem.System, source: "test" })
+    items.push(InstalledItem { name: "Mozilla Firefox ESR (x64 en-US)", version: "128.3.1", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    items.push(InstalledItem { name: "Mozilla Firefox ESR (x64 en-US)", version: "128.2.0", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    let findings = audit_items(items.view_of(), db)
+    let found_git_2441 = false
+    let found_git_2440 = false
+    let found_git_2451 = false
+    let found_ossl_111 = false
+    let found_ossl_306 = false
+    let found_esr_12831 = false
+    let found_esr_12820 = false
+    for f in findings {
+        if f.cve_id == "CVE-2024-32002" && f.installed_version == "2.44.1" { found_git_2441 = true }
+        if f.cve_id == "CVE-2024-32002" && f.installed_version == "2.44.0" { found_git_2440 = true }
+        if f.cve_id == "CVE-2024-32002" && f.installed_version == "2.45.1.windows.1" { found_git_2451 = true }
+        if f.cve_id == "CVE-2022-3602" && f.installed_version == "1.1.1" { found_ossl_111 = true }
+        if f.cve_id == "CVE-2022-3602" && f.installed_version == "3.0.6" { found_ossl_306 = true }
+        if f.cve_id == "CVE-2024-9680" && f.installed_version == "128.3.1" { found_esr_12831 = true }
+        if f.cve_id == "CVE-2024-9680" && f.installed_version == "128.2.0" { found_esr_12820 = true }
+    }
+    assert !found_git_2441
+    assert found_git_2440
+    assert !found_git_2451
+    assert !found_ossl_111
+    assert found_ossl_306
+    assert !found_esr_12831
+    assert found_esr_12820
+}
+
+test "N8 full multi-part version comparison, prerelease, lt vs lte, exact aliases, and uncomparable" {
+    let Option.Some(c1) = parse_full_version("128.0.6613.36") else { assert false; return }
+    let Option.Some(c2) = parse_full_version("128.0.6613.84") else { assert false; return }
+    assert is_version_affected(c1, c2, VersionRule.FixedBefore)
+    assert !is_version_affected(c2, c2, VersionRule.FixedBefore)
+    assert is_version_affected(c2, c2, VersionRule.AffectedUpTo)
+
+    let Option.Some(p5a) = parse_full_version("1.2.3.4.5") else { assert false; return }
+    let Option.Some(p5b) = parse_full_version("1.2.3.4.6") else { assert false; return }
+    assert compare_full_versions(p5a, p5b) < 0i32
+
+    let Option.Some(pre1) = parse_full_version("1.0.0-alpha.2") else { assert false; return }
+    let Option.Some(pre2) = parse_full_version("1.0.0-alpha.10") else { assert false; return }
+    let Option.Some(rel) = parse_full_version("1.0.0") else { assert false; return }
+    assert compare_full_versions(pre1, pre2) < 0i32
+    assert compare_full_versions(pre2, rel) < 0i32
+
+    assert parse_full_version("unknown").is_none()
+    assert parse_full_version("1.2.x").is_none()
+    assert parse_full_version("1.0..2").is_none()
+
+    // Negative exact alias checks.
+    assert normalize_product("Git LFS") != "git"
+    assert normalize_product("Zoom Outlook Plugin") != "zoom"
+    assert normalize_product("FileZilla Server") != "filezilla"
+    assert normalize_product("Microsoft Edge WebView2 Runtime") != "edge"
+    assert normalize_product("Python Launcher") != "python"
+
+    let db = default_db(test_key())
+    let items = Vec.new<InstalledItem>()
+    items.push(InstalledItem { name: "Google Chrome", version: "not-a-version", ecosystem: Ecosystem.WindowsApp, source: "test" })
+    let rep = audit_items_detailed(items.view_of(), db)
+    assert rep.findings.is_empty()
+    assert rep.uncomparable.len() == 1u64
+    assert rep.uncomparable[0u64].item_name == "Google Chrome"
 }

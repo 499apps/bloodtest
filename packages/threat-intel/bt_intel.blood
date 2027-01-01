@@ -1,28 +1,83 @@
 namespace bt_intel
 
+/// Maximum uncompressed `.btfeed` size accepted (64 MiB).
+pub const MAX_FEED_UNPACKED_BYTES: u64 = 67108864u64
+
 /// Failure reasons returned by fail-closed `.btfeed` verification.
 @derive(Copy, Eq, Show)
 pub enum BundleError {
     MalformedHeader,
+    UnsupportedFeedFormat,
     InvalidHex,
     UntrustedKey,
     InvalidSignature,
     DowngradeRejected,
+    FeedTooLarge,
+    InvalidGzip,
 }
 
-/// Stable error message for CLI/JSON reporting.
+/// Stable error code for CLI/JSON reporting.
 pub fn bundle_error_name(e: BundleError) -> str {
     match e {
         BundleError.MalformedHeader => "malformed_header",
+        BundleError.UnsupportedFeedFormat => "unsupported_feed_format",
         BundleError.InvalidHex => "invalid_hex",
         BundleError.UntrustedKey => "untrusted_key",
         BundleError.InvalidSignature => "invalid_signature",
         BundleError.DowngradeRejected => "downgrade_rejected",
+        BundleError.FeedTooLarge => "feed_too_large",
+        BundleError.InvalidGzip => "invalid_gzip",
+    }
+}
+
+/// Plain-English explanation for CLI/JSON error output.
+pub fn bundle_error_message(e: BundleError) -> str {
+    match e {
+        BundleError.MalformedHeader => "feed header is malformed or incomplete",
+        BundleError.UnsupportedFeedFormat => "this version of BloodTest cannot read this feed format or version rule; update BloodTest",
+        BundleError.InvalidHex => "feed contains invalid hexadecimal key or signature data",
+        BundleError.UntrustedKey => "feed was not signed by a trusted public key",
+        BundleError.InvalidSignature => "feed signature is invalid (file may be tampered or corrupted)",
+        BundleError.DowngradeRejected => "feed version is older than the newest version already accepted on this PC",
+        BundleError.FeedTooLarge => "feed exceeds the 64 MiB unpacked size limit",
+        BundleError.InvalidGzip => "compressed .btfeed.gz data is damaged or invalid",
+    }
+}
+
+/// Returns true when raw bytes start with the gzip magic header (`0x1f 0x8b`).
+pub fn is_gzip_bytes(raw: [u8]) -> bool {
+    raw.len() >= 2u64 && raw[0u64] == 0x1fu8 && raw[1u64] == 0x8bu8
+}
+
+/// Safely decodes raw `.btfeed` or gzip-compressed `.btfeed.gz` bytes with a strict 64 MiB unpacked cap.
+pub fn decode_feed_bytes(raw: [u8]) -> str fails { BundleError } {
+    let text_bytes: Vec<u8> = if is_gzip_bytes(raw) {
+        try {
+            std.compress.gzip.decompress(raw, MAX_FEED_UNPACKED_BYTES)?
+        } catch {
+            std.compress.gzip.Error.OutputTooLarge => { fail BundleError.FeedTooLarge }
+            _ => { fail BundleError.InvalidGzip }
+        }
+    } else {
+        if raw.len() > MAX_FEED_UNPACKED_BYTES {
+            fail BundleError.FeedTooLarge
+        }
+        let copy = Vec.with_capacity<u8>(raw.len())
+        for b in raw {
+            copy.push(b)
+        }
+        copy
+    }
+    try {
+        std.text.from_utf8(text_bytes)?
+    } catch {
+        std.Malformed { .. } => { fail BundleError.MalformedHeader }
     }
 }
 
 /// Cryptographically verified `.btfeed` bundle ready to load into engines.
 pub struct VerifiedBundle {
+    pub format_version: u32,
     pub version: u64,
     pub created: str,
     pub pubkey_hex: str,
@@ -76,9 +131,18 @@ pub fn decode_hex_64(hex_str: str) -> Option<[u8; 64]> {
     Option.Some(out)
 }
 
-priv fn canonical_signed_message(version: u64, created: str, payload: str) -> str {
+priv fn format_magic(format_version: u32) -> str {
+    if format_version == 1u32 {
+        return "BLOODTEST-FEED-V1"
+    }
+    "BLOODTEST-FEED-V2"
+}
+
+priv fn canonical_signed_message(format_version: u32, version: u64, created: str, payload: str) -> str {
+    let magic = format_magic(format_version)
     let buf = std.bytes.Bytes.with_capacity(64u64 + created.len() + payload.len())
-    buf.push_str("BLOODTEST-FEED-V1\nversion:")
+    buf.push_str(magic)
+    buf.push_str("\nversion:")
     buf.push_u64(version)
     buf.push_str("\ncreated:")
     buf.push_str(created)
@@ -87,14 +151,15 @@ priv fn canonical_signed_message(version: u64, created: str, payload: str) -> st
     buf.to_str() ?? ""
 }
 
-/// Signs a `.btfeed` payload with an Ed25519 seed (32 bytes) and returns the canonical text bundle.
-pub fn sign_bundle(seed: [u8; 32], version: u64, created: str, payload: str) -> str {
+priv fn sign_bundle_format(format_version: u32, seed: [u8; 32], version: u64, created: str, payload: str) -> str {
+    let magic = format_magic(format_version)
     let pubkey = std.crypto.ed25519_public(seed)
-    let msg = canonical_signed_message(version, created, payload)
+    let msg = canonical_signed_message(format_version, version, created, payload)
     let msg_bytes = std.bytes.of_str(msg)
     let sig = std.crypto.ed25519_sign_bytes(seed, msg_bytes.view_of())
     let out = std.bytes.Bytes.with_capacity(256u64 + created.len() + payload.len())
-    out.push_str("BLOODTEST-FEED-V1\nversion:")
+    out.push_str(magic)
+    out.push_str("\nversion:")
     out.push_u64(version)
     out.push_str("\ncreated:")
     out.push_str(created)
@@ -105,6 +170,16 @@ pub fn sign_bundle(seed: [u8; 32], version: u64, created: str, payload: str) -> 
     out.push_str("\n---\n")
     out.push_str(payload)
     out.to_str() ?? ""
+}
+
+/// Signs a `.btfeed` V2 payload (12- or 13-column `[ADVISORIES]` with start+end ranges and optional source tags) with Ed25519.
+pub fn sign_bundle(seed: [u8; 32], version: u64, created: str, payload: str) -> str {
+    sign_bundle_format(2u32, seed, version, created, payload)
+}
+
+/// Signs a legacy `.btfeed` V1 payload (kept strictly for backward-compatibility tests).
+pub fn sign_bundle_v1(seed: [u8; 32], version: u64, created: str, payload: str) -> str {
+    sign_bundle_format(1u32, seed, version, created, payload)
 }
 
 priv fn bytes_eq_32(a: [u8; 32], b: [u8; 32]) -> bool {
@@ -125,11 +200,86 @@ priv fn is_trusted_key(candidate: [u8; 32], trusted: [[u8; 32]]) -> bool {
     false
 }
 
+/// Normalizes a column-13 source tag: unknown well-formed tags map to `"unknown"` for forward compatibility.
+pub fn normalize_source_tag(raw: str) -> str {
+    let s = std.text.ascii_lower_str(raw.trim())
+    if s == "nvd" || s == "cve5" || s == "ghsa" || s == "osv" || s == "baseline" || s == "legacy" || s == "unknown" {
+        s
+    } else {
+        "unknown"
+    }
+}
+
+priv fn is_source_tag_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 95u8 || b == 46u8 || b == 45u8
+}
+
+/// Validates column-13 structural syntax (`1..128` bytes, comma-separated `1..32` byte `[A-Za-z0-9_.-]+` tokens).
+/// Unknown well-formed tags are accepted so older clients remain compatible with future feed sources; damaged syntax fails closed.
+priv fn is_valid_sources_col(raw: str) -> bool {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() || trimmed.len() > 128u64 {
+        return false
+    }
+    for tok in trimmed.split(",") {
+        if tok.is_empty() || tok.len() > 32u64 {
+            return false
+        }
+        for i in 0u64..tok.len() {
+            if !is_source_tag_byte(tok.byte(i)) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// Validates that all V2 `[ADVISORIES]` rows have 12 or 13 columns, valid start/end rules & bounds, and structurally valid column 13.
+priv fn validate_payload_format(format_version: u32, payload: str) -> bool {
+    if format_version != 2u32 {
+        return true
+    }
+    let section = ""
+    for line in payload.lines() {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("#") {
+            continue
+        }
+        if trimmed == "[HASHES]" || trimmed == "[PATTERNS]" || trimmed == "[DOMAINS]" || trimmed == "[ADVISORIES]" {
+            section = trimmed.clone()
+            continue
+        }
+        if section == "[ADVISORIES]" {
+            let parts = trimmed.split("|")
+            if parts.len() != 12u64 && parts.len() != 13u64 {
+                return false
+            }
+            if bt_vuln.parse_full_version(parts[3u64]).is_none() {
+                return false
+            }
+            if bt_vuln.parse_version_rule(parts[9u64]).is_none() {
+                return false
+            }
+            let Option.Some(sr) = bt_vuln.parse_start_rule(parts[11u64]) else {
+                return false
+            }
+            if sr != bt_vuln.StartRule.Any && bt_vuln.parse_full_version(parts[10u64]).is_none() {
+                return false
+            }
+            if parts.len() == 13u64 && !is_valid_sources_col(parts[12u64]) {
+                return false
+            }
+        }
+    }
+    true
+}
+
 /// Verifies a `.btfeed` bundle fail-closed:
-/// 1. Validates header fields and exact `---` separator.
+/// 1. Validates format header (`BLOODTEST-FEED-V1` or `BLOODTEST-FEED-V2`); rejects unknown `BLOODTEST-FEED-*` with `UnsupportedFeedFormat`.
 /// 2. Rejects version downgrades (`version < min_version`).
 /// 3. Confirms `pubkey` is in `trusted_pubkeys`.
 /// 4. Verifies the Ed25519 signature over the canonical header + payload.
+/// 5. For V2 bundles, validates that every `[ADVISORIES]` row specifies a supported rule (`lt` or `lte`).
 pub fn verify_bundle(bundle_text: str, trusted_pubkeys: [[u8; 32]], min_version: u64) -> VerifiedBundle fails { BundleError } {
     let sep_marker = "\n---\n"
     let sep_opt: Option<u64> = try {
@@ -142,9 +292,20 @@ pub fn verify_bundle(bundle_text: str, trusted_pubkeys: [[u8; 32]], min_version:
     let payload = bundle_text[sep_idx + sep_marker.len()..bundle_text.len()].clone()
 
     let lines = header_text.lines()
-    if lines.len() < 5u64 || lines[0u64].trim() != "BLOODTEST-FEED-V1" {
+    if lines.len() < 5u64 {
         fail BundleError.MalformedHeader
     }
+    let magic = lines[0u64].trim()
+    let format_version: u32 = if magic == "BLOODTEST-FEED-V1" {
+        1u32
+    } else if magic == "BLOODTEST-FEED-V2" {
+        2u32
+    } else if magic.starts_with("BLOODTEST-FEED-") {
+        fail BundleError.UnsupportedFeedFormat
+    } else {
+        fail BundleError.MalformedHeader
+    }
+
     let ver_opt: Option<u64> = Option.None
     let created_opt: Option<str> = Option.None
     let pub_hex_opt: Option<str> = Option.None
@@ -182,11 +343,15 @@ pub fn verify_bundle(bundle_text: str, trusted_pubkeys: [[u8; 32]], min_version:
     if !is_trusted_key(pubkey, trusted_pubkeys) {
         fail BundleError.UntrustedKey
     }
-    let msg = canonical_signed_message(version, created, payload)
+    let msg = canonical_signed_message(format_version, version, created, payload)
     let msg_bytes = std.bytes.of_str(msg)
     match std.crypto.ed25519_verify_bytes(pubkey, msg_bytes.view_of(), sig) {
         std.crypto.SignatureCheck.Valid => {
+            if !validate_payload_format(format_version, payload) {
+                fail BundleError.UnsupportedFeedFormat
+            }
             VerifiedBundle {
+                format_version,
                 version,
                 created,
                 pubkey_hex: pub_hex,
@@ -245,6 +410,7 @@ priv fn parse_u32_or(s: str, fallback: u32) -> u32 {
 }
 
 /// Loads all verified sections from `bundle` into the live signature, web, and vuln DBs.
+/// Supports both V1 (9-column `[ADVISORIES]`, implicit `lt`) and V2 (10-column `[ADVISORIES]`, explicit `lt`/`lte`).
 pub fn apply_bundle(
     bundle: VerifiedBundle,
     mut sig_db: bt_sigs.SignatureDb,
@@ -307,25 +473,42 @@ pub fn apply_bundle(
             })
             domains_added = domains_added + 1u64
         } else if section == "[ADVISORIES]" && parts.len() >= 9u64 {
-            let ver_opt = bt_vuln.parse_semver(parts[3u64].trim())
-            match ver_opt {
-                Option.Some(fixed_before) => {
-                    let kev_s = std.text.ascii_lower_str(parts[5u64].trim())
-                    let is_kev = kev_s == "true" || kev_s == "1" || kev_s == "yes"
-                    bt_vuln.add_advisory(mut vuln_db, bt_vuln.Advisory {
-                        cve_id: parts[0u64].trim().clone(),
-                        product: parts[1u64].trim().clone(),
-                        ecosystem: parse_ecosystem(parts[2u64]),
-                        fixed_before,
-                        cvss_x10: parse_u32_or(parts[4u64], 70u32),
-                        cisa_kev: is_kev,
-                        severity: parse_severity(parts[6u64]),
-                        summary: parts[7u64].trim().clone(),
-                        fix_hint: parts[8u64].trim().clone(),
-                    })
-                    advisories_added = advisories_added + 1u64
+            let target_s = parts[3u64].trim().clone()
+            let rule_opt: Option<bt_vuln.VersionRule> = if parts.len() >= 10u64 {
+                bt_vuln.parse_version_rule(parts[9u64])
+            } else {
+                Option.Some(bt_vuln.VersionRule.FixedBefore)
+            }
+            let (start_s, start_rule_opt): (str, Option<bt_vuln.StartRule>) = if parts.len() >= 12u64 {
+                (parts[10u64].trim().clone(), bt_vuln.parse_start_rule(parts[11u64]))
+            } else {
+                ("*", Option.Some(bt_vuln.StartRule.Any))
+            }
+            match (bt_vuln.parse_full_version(target_s), rule_opt, start_rule_opt) {
+                (Option.Some(_tv), Option.Some(version_rule), Option.Some(start_rule)) => {
+                    let start_ok = start_rule == bt_vuln.StartRule.Any || bt_vuln.parse_full_version(start_s).is_some()
+                    if start_ok {
+                        let kev_s = std.text.ascii_lower_str(parts[5u64].trim())
+                        let is_kev = kev_s == "true" || kev_s == "1" || kev_s == "yes"
+                        bt_vuln.add_advisory(mut vuln_db, bt_vuln.Advisory {
+                            cve_id: parts[0u64].trim().clone(),
+                            product: parts[1u64].trim().clone(),
+                            ecosystem: parse_ecosystem(parts[2u64]),
+                            start_version: start_s,
+                            start_rule,
+                            target_version: target_s,
+                            version_rule,
+                            from_feed: true,
+                            cvss_x10: parse_u32_or(parts[4u64], 70u32),
+                            cisa_kev: is_kev,
+                            severity: parse_severity(parts[6u64]),
+                            summary: parts[7u64].trim().clone(),
+                            fix_hint: parts[8u64].trim().clone(),
+                        })
+                        advisories_added = advisories_added + 1u64
+                    }
                 }
-                Option.None => {}
+                _ => {}
             }
         }
     }
@@ -337,7 +520,7 @@ pub fn apply_bundle(
     }
 }
 
-/// Clean representative sample community feed payload (RFC 2606 `.invalid` domains only).
+/// Clean representative sample community feed payload (V2 12-column advisories for compat, RFC 2606 `.invalid` domains).
 pub fn sample_community_payload() -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
     out.push_str("[HASHES]\n")
@@ -347,6 +530,6 @@ pub fn sample_community_payload() -> str {
     out.push_str("[DOMAINS]\n")
     out.push_str("scam-feed.test.invalid|scam|high|85|signed feed scam domain (RFC 2606 test)\n")
     out.push_str("[ADVISORIES]\n")
-    out.push_str("CVE-2024-99999|sample-demo-app|windows_app|2.0.0|88|false|high|Demo advisory from signed feed|Upgrade sample-demo-app to >= 2.0.0\n")
+    out.push_str("CVE-2024-99999|sample-demo-app|windows_app|2.0.0|88|false|high|Demo advisory from signed feed|Upgrade sample-demo-app to >= 2.0.0|lt|*|any\n")
     out.to_str() ?? ""
 }

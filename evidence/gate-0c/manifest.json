@@ -1,0 +1,79 @@
+{
+  "gate": "gate-0c",
+  "title": "Server resilience (N6), Threat feed memory & anti-downgrade (N7), Full version comparison & exact product matching (N8)",
+  "base_commit": "d2fc610",
+  "branch": "gate0c/server-feed-versions",
+  "utc_date": "2026-12-31",
+  "environment": "Windows 11 local workstation (paired with 3-OS GitHub Actions CI: ubuntu-latest, macos-15, windows-latest + N2 shards)",
+  "commands": [
+    "node --test tests/gate0c-reliability.test.mjs (against unmodified d2fc610 binaries)",
+    "node --test --test-name-pattern \"PR5-Fix|N8:\" tests/gate0c-reliability.test.mjs (against unmodified cf1fa01 binaries)",
+    "node --test --test-name-pattern \"PR5-R2-\" tests/gate0c-reliability.test.mjs (against unmodified pre-fix bt-pref binaries)",
+    "node --test --test-name-pattern \"PR5-R2-\" tests/gate0c-reliability.test.mjs (against fixed binaries)",
+    "node scripts/fetch-cve-feed.mjs --prev-feed tests/fixtures/live-feed-2026123119.btfeed --prev-pubkey tests/fixtures/live-feed-2026123119.btfeed.pub --refresh-apps --out $env:TEMP\\bt-full-refresh.payload.txt --meta evidence/gate-0c/backfill-real-meta.json (temp payload deleted, not published)",
+    "Git Bash 100x file-first gh api -i release check (evidence/gate-0c/release-check-100x.txt)",
+    "pwsh -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\test-all.ps1"
+  ],
+  "proof_files": [
+    "evidence/gate-0c/before-fix-fail.txt",
+    "evidence/gate-0c/after-fix-pass.txt",
+    "evidence/gate-0c/review-before-fix-fail.txt",
+    "evidence/gate-0c/review-after-fix-pass.txt",
+    "evidence/gate-0c/review2-before-fix-fail.txt",
+    "evidence/gate-0c/review2-after-fix-pass.txt",
+    "evidence/gate-0c/release-check-100x.txt",
+    "evidence/gate-0c/backfill-real-meta.json",
+    "evidence/gate-0c/backfill-per-app-counts.md",
+    "evidence/gate-0c/NOT-VERIFIED.md",
+    "docs/BASELINE-CVES.md",
+    "tests/fixtures/live-feed-2026123119.btfeed",
+    "tests/fixtures/official-cves/",
+    "tests/fixtures/version-pairs-n8.json",
+    "tests/gate0c-reliability.test.mjs"
+  ],
+  "items": {
+    "N6": {
+      "files": [
+        "packages/cli/bt_cli_web.blood",
+        "packages/cli/bt_cli_tests.blood"
+      ],
+      "before_fix": "N6b returned ECONNRESET on all 5 excess clients instead of HTTP 503; accept exited on first error; send_all used single-shot std.sys.Net.send.",
+      "after_fix": "6/6 Gate 0c tests pass: 5.9 MB slow reader intact with SHA-256 parity (N6a), HTTP 503 Retry-After: 1 on full queue (N6b), 1,000 dropped connections leave server healthy (N6c), retryable vs fatal accept/send classification unit tests."
+    },
+    "N7": {
+      "files": [
+        "scripts/fetch-cve-feed.mjs",
+        ".github/workflows/intel-feed.yml",
+        "packages/cli/bt_cli_collectors.blood",
+        "packages/cli/bt_cli_feed.blood",
+        "packages/cli/bt_cli_web.blood",
+        "packages/cli/bt_cli.blood",
+        "packages/webui/bt_webui.blood",
+        "docs/FEED-SIGNING.md",
+        "docs/BASELINE-CVES.md"
+      ],
+      "before_fix": "N7a dropped prior advisories missing from today's delta; N7b lacked stale warning, anti-downgrade state, and used 10s outer timeout. PR #5 review: 7 wrong baseline CVEs; GHSA pagination stopped at page 1; backfill didn't require HTTP 404 or pin BLOODTEST_FEED_PUBKEY_HEX; CVE download failures ignored; single global feed state blocked multi-key feeds; read-only feed verify failed exit 2; empty state treated as v0; future date silent; dashboard lacked feed warning.",
+      "after_fix": "Verified --prev-feed memory, REVIEWED_REMOVALS (7 wrong CVEs incl. CVE-2024-4181 dropped from live feed), fresh official replacement (even lower version: CVE-2024-11477 24.07 replaces 24.9.0), fail-closed tamper / source failure / >10% drop refusal, full unbounded CIRCL history on existing feed (103,791 range rows / 16,692 unique CVEs / 231 KEV, records_read == source_total for all 22 apps, 0 failed downloads; NOT published), cvelistV5 delta cursor continuation (153 entries / 2,014 records, no silent 25 cap), file-first gh api -i release check (100/100 HTTP 200, 0 SIGPIPE 141), per-pubkey <64-hex>=<version> anti-downgrade state, read-only verify exit 0 warning, empty/damaged state exit 2 with repair steps, 7-day stale & future-dated warnings, dashboard #feed-warn banner (7-line /api/health hook in bt_cli_web.blood; zero N6 transport changes), 30s curl / 45s outer download timeout, pinned BLOODTEST_FEED_PUBKEY_HEX."
+    },
+    "N8": {
+      "files": [
+        "packages/engine-vuln/bt_vuln.blood",
+        "packages/engine-vuln/bt_vuln_tests.blood",
+        "packages/threat-intel/bt_intel.blood",
+        "packages/threat-intel/bt_intel_tests.blood",
+        "packages/cli/bt_cli_format.blood",
+        "packages/cli/bt_cli.blood",
+        "packages/cli/bt_cli_web.blood",
+        "packages/cli/bt_cli_collectors.blood",
+        "packages/cli/bt_cli_harness.blood",
+        "packages/webui/bt_webui.blood",
+        "scripts/fetch-cve-feed.mjs",
+        "tests/fixtures/version-pairs-n8.json",
+        "tests/fixtures/official-cves/",
+        "tests/fixtures/official-cves/multi-branch/"
+      ],
+      "before_fix": "3-part truncation in both Blood and JS; lte conflated with lt; prefix matching misidentified Git LFS/Zoom Outlook Plugin/FileZilla Server/WebView2/Python Launcher; unparseable versions skipped as clean. PR #5 Round 1: Git 2.45.1.windows.1 compared older than 2.45.1; real Windows display names failed to match. PR #5 Round 2: missing lower range bounds caused false warnings on Git 2.44.1 (CVE-2024-32002) and OpenSSL 1.1.1 (CVE-2022-3602).",
+      "after_fix": "V2 12-column start+end range format (V1 9-column readable) + StartRule/is_version_in_range matching identically in JS and Blood across all 8 multi-branch official CVE fixtures (Python, Node.js, OpenSSL 1.1.1 safe, Git 2.44.1 safe & 2.45.1.windows.1 safe, LibreOffice, Wireshark, Firefox ESR, Adobe Acrobat); built-in default_db carries 12 verified CVEs / 21 official branch ranges; PR5-R2-1..PR5-R2-6 pass 6/6; docs-sync passes 6/6; Blood tests pass 105/105."
+    }
+  }
+}

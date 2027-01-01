@@ -17,7 +17,7 @@ BloodTest is strictly **local-first and zero-telemetry**. It does not collect an
    - **Works today:** Vault keys are protected at rest via DPAPI (`CurrentUser`, piped over stdin and never passed in command-line arguments or temp files) or `0600` files, and are never logged.
    - **Planned:** Volatile memory zeroing via `std.crypto.Secret` is not yet used by the current `[u8; 32]` vault-key paths.
 4. **Supply-Chain Integrity**:
-   - **Works today:** Threat-intel bundles (`.btfeed`) are verified offline with Ed25519 signatures (`bt_intel`, `bloodtest feed verify`, and HTTPS-only `bloodtest feed sync` with a 10-second timeout; `CMD_TIMEOUT_NS` stops `curl` after 10 s).
+   - **Works today:** Threat-intel bundles (`.btfeed` / gzip `.btfeed.gz` V2 13-column ranged advisories with source attribution, V2 12-column and V1 backward compatibility, 64 MiB unpacked decompression cap, and `REVIEWED_REMOVALS`) are decoded and verified offline with Ed25519 signatures before use (`bt_intel`, `bloodtest feed verify`, and HTTPS-only `bloodtest feed sync` with a 30-second `curl` timeout / `--max-filesize 67108864` / 45-second outer timeout via `FEED_DOWNLOAD_TIMEOUT_NS`).
    - **Planned (Phase 1):** Merkle proofs and automated staged rollback updaters.
 5. **Blood `0.x` Pre-Alpha Cryptography Notice**:
    - Per upstream Blood documentation, `std.crypto`, `pkg/tls`, and related cryptographic primitives in Blood `0.x` are early pre-alpha and unaudited. Before shipping production encrypted quarantine vaults or TUF updaters, cryptographic backends must be audited or delegated to vetted native libraries (e.g., OS CNG/DPAPI, AWS-LC, audited libsodium/ring via explicit `ffi`).

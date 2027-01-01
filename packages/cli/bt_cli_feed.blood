@@ -1,12 +1,280 @@
 namespace bt_cli
 
+priv const FEED_STALE_DAYS: i64 = 7i64
+priv const FEED_FUTURE_SKEW_NS: i64 = 3600000000000i64
+priv const NS_PER_DAY: i64 = 86400000000000i64
+
 priv enum FeedLoadResult {
     None,
     Loaded(bt_intel.VerifiedBundle),
     Failed,
 }
 
-priv fn load_verified_feed_from_args(args: [str], min_version: u64) -> FeedLoadResult needs { std.sys.Fs, std.sys.Stdio } {
+priv struct FeedAgeInfo {
+    pub stale: bool,
+    pub future_dated: bool,
+    pub age_days: i64,
+    pub warning: str,
+}
+
+priv struct FeedStateEntry {
+    pub pubkey_hex: str,
+    pub version: u64,
+}
+
+priv struct FeedStateData {
+    pub entries: Vec<FeedStateEntry>,
+    pub legacy_version: u64,
+}
+
+priv fn parent_dir_of(p: str) -> str {
+    let norm = p.trim()
+    let last_sep: Option<u64> = Option.None
+    for i in 0u64..norm.len() {
+        let pos = norm.len() - 1u64 - i
+        let b = norm.byte(pos)
+        if b == 47u8 || b == 92u8 {
+            last_sep = Option.Some(pos)
+            break
+        }
+    }
+    match last_sep {
+        Option.Some(si) => {
+            if si == 0u64 { "." } else { norm[0u64..si].clone() }
+        }
+        Option.None => ".",
+    }
+}
+
+priv fn resolve_feed_state_path(args: [str], feed_path: str) -> str needs { std.sys.Env } {
+    match parse_named_flag(args, "--state-file") {
+        Option.Some(sp) => {
+            if !sp.trim().is_empty() {
+                return sp.trim().clone()
+            }
+        }
+        Option.None => {}
+    }
+    let env_sp = std.sys.Env.var("BLOODTEST_FEED_STATE") ?? ""
+    if !env_sp.trim().is_empty() {
+        return env_sp.trim().clone()
+    }
+    let dir = parent_dir_of(feed_path)
+    std.path.join(dir, "bloodtest-feed.state")
+}
+
+priv fn is_hex_64(s: str) -> bool {
+    if s.len() != 64u64 {
+        return false
+    }
+    for i in 0u64..64u64 {
+        let b = s.byte(i)
+        let ok = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 70u8) || (b >= 97u8 && b <= 102u8)
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn feed_state_repair_msg(state_path: str, detail: str) -> str {
+    "feed state file '${state_path}' is ${detail}; delete '${state_path}' (or restore it from backup) and re-run with --min-version <known-good-version>"
+}
+
+/// Reads per-pubkey accepted feed versions from `state_path` (`<64-hex-pubkey>=<version>`).
+/// Backward-compatible with legacy single-integer state files.
+/// Fails closed if the file exists and is empty, unreadable, or damaged.
+priv fn read_feed_state_data(state_path: str) -> Result<FeedStateData, str> needs { std.sys.Fs } {
+    let exists_res: Result<bool, str> = try {
+        Result.Ok(std.sys.Fs.exists(state_path)?)
+    } catch {
+        std.sys.IoError { .. } => Result.Err("failed to check feed state file '${state_path}'")
+    }
+    let exists = match exists_res {
+        Result.Ok(b) => b,
+        Result.Err(msg) => { return Result.Err(msg) }
+    }
+    let entries = Vec.new<FeedStateEntry>()
+    if !exists {
+        return Result.Ok(FeedStateData { entries, legacy_version: 0u64 })
+    }
+    let txt_res: Result<str, str> = try {
+        Result.Ok(std.sys.Fs.read_text(state_path)?)
+    } catch {
+        std.sys.IoError { .. } => Result.Err("failed to read feed state file '${state_path}'")
+        std.Malformed { .. } => Result.Err(feed_state_repair_msg(state_path, "not valid UTF-8 / damaged"))
+    }
+    let raw = match txt_res {
+        Result.Ok(t) => t,
+        Result.Err(msg) => { return Result.Err(msg) }
+    }
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return Result.Err(feed_state_repair_msg(state_path, "empty or damaged"))
+    }
+    // Check legacy single-integer state format (no '=').
+    let has_eq: Option<u64> = try {
+        Option.Some(trimmed.find("=")?)
+    } catch {
+        std.NotFound => Option.None
+    }
+    if has_eq.is_none() {
+        let legacy_opt: Option<u64> = try {
+            Option.Some(std.num.parse_u64(trimmed)?)
+        } catch {
+            std.Malformed { .. } => Option.None
+            std.Overflow => Option.None
+        }
+        return match legacy_opt {
+            Option.Some(v) => Result.Ok(FeedStateData { entries, legacy_version: v }),
+            Option.None => Result.Err(feed_state_repair_msg(state_path, "damaged (expected '<64-hex-pubkey>=<version>' lines)")),
+        }
+    }
+    for raw_line in trimmed.lines() {
+        let line = raw_line.trim()
+        if line.is_empty() || line.starts_with("#") {
+            continue
+        }
+        let eq_opt: Option<u64> = try {
+            Option.Some(line.find("=")?)
+        } catch {
+            std.NotFound => Option.None
+        }
+        let Option.Some(eq_i) = eq_opt else {
+            return Result.Err(feed_state_repair_msg(state_path, "damaged (invalid line)"))
+        }
+        let pk_part = std.text.ascii_lower_str(line[0u64..eq_i].trim())
+        let ver_part = line[eq_i + 1u64..line.len()].trim()
+        if !is_hex_64(pk_part) {
+            return Result.Err(feed_state_repair_msg(state_path, "damaged (invalid publisher key)"))
+        }
+        let ver_opt: Option<u64> = try {
+            Option.Some(std.num.parse_u64(ver_part)?)
+        } catch {
+            std.Malformed { .. } => Option.None
+            std.Overflow => Option.None
+        }
+        let Option.Some(ver) = ver_opt else {
+            return Result.Err(feed_state_repair_msg(state_path, "damaged (invalid version number)"))
+        }
+        let updated = false
+        for i in 0u64..entries.len() {
+            if entries[i].pubkey_hex == pk_part {
+                if ver > entries[i].version {
+                    entries[i] = FeedStateEntry { pubkey_hex: pk_part.clone(), version: ver }
+                }
+                updated = true
+                break
+            }
+        }
+        if !updated {
+            entries.push(FeedStateEntry { pubkey_hex: pk_part, version: ver })
+        }
+    }
+    Result.Ok(FeedStateData { entries, legacy_version: 0u64 })
+}
+
+priv fn min_version_for_pubkey(state: FeedStateData, pubkey_hex: str) -> u64 {
+    let want = std.text.ascii_lower_str(pubkey_hex.trim())
+    for e in state.entries {
+        if e.pubkey_hex == want {
+            return e.version
+        }
+    }
+    state.legacy_version
+}
+
+priv fn write_feed_state_durable(state_path: str, existing: FeedStateData, pubkey_hex: str, version: u64) -> bool needs { std.sys.Fs } {
+    let want = std.text.ascii_lower_str(pubkey_hex.trim())
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    let wrote_want = false
+    for e in existing.entries {
+        if e.pubkey_hex == want {
+            let v = if version > e.version { version } else { e.version }
+            out.push_str("${want}=${v}\n")
+            wrote_want = true
+        } else {
+            out.push_str("${e.pubkey_hex}=${e.version}\n")
+        }
+    }
+    if !wrote_want {
+        out.push_str("${want}=${version}\n")
+    }
+    try {
+        std.sys.Fs.write_durable(state_path, out.view_of(), std.os.SyncMode.Stable)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn check_feed_age(created_rfc3339: str) -> FeedAgeInfo needs { std.sys.Clock } {
+    let now_ns = std.time.wall_ns()
+    let ts_opt: Option<std.time.Timestamp> = try {
+        Option.Some(std.time.parse_rfc3339(created_rfc3339.trim())?)
+    } catch {
+        std.Malformed { .. } => Option.None
+    }
+    let Option.Some(created_ts) = ts_opt else {
+        return FeedAgeInfo {
+            stale: true,
+            future_dated: false,
+            age_days: -1i64,
+            warning: "Feed timestamp '${created_rfc3339}' could not be parsed; treat feed as stale and run bloodtest feed sync.",
+        }
+    }
+    if created_ts.ns > now_ns + FEED_FUTURE_SKEW_NS {
+        return FeedAgeInfo {
+            stale: false,
+            future_dated: true,
+            age_days: 0i64,
+            warning: "Feed timestamp '${created_rfc3339}' is in the future; check your system clock or verify the feed source.",
+        }
+    }
+    if now_ns <= created_ts.ns {
+        return FeedAgeInfo { stale: false, future_dated: false, age_days: 0i64, warning: "" }
+    }
+    let diff_ns = now_ns - created_ts.ns
+    let age_days = diff_ns / NS_PER_DAY
+    if age_days > FEED_STALE_DAYS {
+        return FeedAgeInfo {
+            stale: true,
+            future_dated: false,
+            age_days,
+            warning: "Feed is ${age_days} days old (stale > ${FEED_STALE_DAYS} days); update it with bloodtest feed sync.",
+        }
+    }
+    FeedAgeInfo { stale: false, future_dated: false, age_days, warning: "" }
+}
+
+priv fn format_feed_status_json(feed_opt: Option<bt_intel.VerifiedBundle>) -> str needs { std.sys.Clock } {
+    match feed_opt {
+        Option.None => "{\"loaded\":false,\"version\":null,\"created\":\"\",\"stale\":false,\"future_dated\":false,\"age_days\":null,\"warning\":\"\"}",
+        Option.Some(vb) => {
+            let age = check_feed_age(vb.created)
+            "{\"loaded\":true,\"version\":${vb.version},\"created\":\"${json_escape(vb.created)}\",\"stale\":${if age.stale { "true" } else { "false" }},\"future_dated\":${if age.future_dated { "true" } else { "false" }},\"age_days\":${age.age_days},\"warning\":\"${json_escape(age.warning)}\"}"
+        }
+    }
+}
+
+/// Injects `"feed":{...}` into an HTTP JSON `/api/health` response body without altering N6 server code.
+priv fn inject_feed_into_health_response(move resp: Vec<u8>, feed_opt: Option<bt_intel.VerifiedBundle>) -> Vec<u8> needs { std.sys.Clock } {
+    let raw = std.text.from_utf8_lossy(resp.view_of())
+    let sep_opt: Option<u64> = try {
+        Option.Some(raw.find("\r\n\r\n")?)
+    } catch {
+        std.NotFound => Option.None
+    }
+    let Option.Some(sep_i) = sep_opt else { return resp }
+    let body = raw[sep_i + 4u64..raw.len()].trim()
+    if !body.starts_with("{") || !body.ends_with("}") {
+        return resp
+    }
+    let feed_json = format_feed_status_json(feed_opt)
+    let inner = body[0u64..body.len() - 1u64]
+    let new_body = "${inner},\"feed\":${feed_json}}\n"
+    bt_webui.http_response("200 OK", "application/json", new_body)
+}
+
+priv fn load_verified_feed_from_args(args: [str], min_version: u64) -> FeedLoadResult needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
     let feed_opt = parse_named_flag(args, "--feed")
     let pub_opt = parse_named_flag(args, "--pubkey")
     match (feed_opt, pub_opt) {
@@ -15,29 +283,52 @@ priv fn load_verified_feed_from_args(args: [str], min_version: u64) -> FeedLoadR
                 let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
                 return FeedLoadResult.Failed
             }
-            let feed_txt = try {
-                std.sys.Fs.read_text(feed_path)?
-            } catch {
-                std.sys.IoError { .. } => {
-                    let _ok = write_out_quiet("error: failed to read feed '${feed_path}'\n")
+            let state_path = resolve_feed_state_path(args, feed_path)
+            let state_data = match read_feed_state_data(state_path) {
+                Result.Ok(sd) => sd,
+                Result.Err(msg) => {
+                    let _ok = write_out_quiet("error: ${msg}\n")
                     return FeedLoadResult.Failed
                 }
-                std.Malformed { .. } => {
-                    let _ok = write_out_quiet("error: feed '${feed_path}' is not valid UTF-8\n")
+            }
+            let persisted = min_version_for_pubkey(state_data, pub_hex)
+            let eff_min = std.num.max(min_version, persisted)
+            let raw_bytes = try {
+                std.sys.Fs.read_regular_bounded(feed_path, bt_intel.MAX_FEED_UNPACKED_BYTES)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    let _ok = write_out_quiet("error: failed to read feed '${feed_path}' (missing, unreadable, or exceeds 64 MiB limit)\n")
+                    return FeedLoadResult.Failed
+                }
+            }
+            let feed_txt = try {
+                bt_intel.decode_feed_bytes(raw_bytes.view_of())?
+            } catch {
+                e => {
+                    let _ok = write_out_quiet("error: feed verification failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)}\n")
                     return FeedLoadResult.Failed
                 }
             }
             let trusted = Vec.new<[u8; 32]>()
             trusted.push(pk)
-            try {
-                let verified = bt_intel.verify_bundle(feed_txt, trusted.view_of(), min_version)?
-                FeedLoadResult.Loaded(verified)
+            let verified = try {
+                bt_intel.verify_bundle(feed_txt, trusted.view_of(), eff_min)?
             } catch {
                 e => {
-                    let _ok = write_out_quiet("error: feed verification failed: ${bt_intel.bundle_error_name(e)}\n")
-                    FeedLoadResult.Failed
+                    let _ok = write_out_quiet("error: feed verification failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)}\n")
+                    return FeedLoadResult.Failed
                 }
             }
+            if verified.version > persisted {
+                if !write_feed_state_durable(state_path, state_data, verified.pubkey_hex, verified.version) {
+                    std.sys.Stdio.eprintln("warning: feed verified, but version was not saved to '${state_path}' (read-only or no write permission); pass --state-file <writable-path> to persist anti-downgrade state.")
+                }
+            }
+            let age = check_feed_age(verified.created)
+            if !age.warning.is_empty() {
+                std.sys.Stdio.eprintln("warning: ${age.warning}")
+            }
+            FeedLoadResult.Loaded(verified)
         }
         (Option.Some(_), Option.None) | (Option.None, Option.Some(_)) => {
             let _ok = write_out_quiet("error: --feed and --pubkey must be specified together\n")
@@ -47,9 +338,9 @@ priv fn load_verified_feed_from_args(args: [str], min_version: u64) -> FeedLoadR
     }
 }
 
-priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.Random, std.sys.Process, std.sys.Stdio } {
+priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Stdio } {
     if args.len() < 2u64 {
-        let _ok = write_out_quiet("error: feed requires subcommand: test-sign <out> | verify <file> --pubkey <64-hex> [--json] | sync --url <https-url> --out <file> --pubkey <64-hex> [--min-version <N>]\n")
+        let _ok = write_out_quiet("error: feed requires subcommand: test-sign <out> [--version <N>] [--created <rfc3339>] | verify <file> --pubkey <64-hex> [--state-file <p>] [--json] | sync --url <https-url> --out <file> --pubkey <64-hex> [--min-version <N>] [--state-file <p>] [--json]\n")
         return 2u8
     }
     let sub = args[1u64]
@@ -74,17 +365,52 @@ priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.R
             let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
             return 2u8
         }
-        let min_ver = parse_u64_flag(args, "--min-version", 0u64)
+        let state_path = resolve_feed_state_path(args, out_path)
+        let state_data = match read_feed_state_data(state_path) {
+            Result.Ok(sd) => sd,
+            Result.Err(msg) => {
+                let _ok = write_out_quiet("error: ${msg}\n")
+                return 2u8
+            }
+        }
+        let persisted = min_version_for_pubkey(state_data, pub_hex)
+        let explicit_min = parse_u64_flag(args, "--min-version", 0u64)
+        let min_ver = std.num.max(explicit_min, persisted)
+        let tmp_dl = "${out_path}.download.tmp"
         let curl_args = Vec.new<str>()
         curl_args.push("-fsSL")
         curl_args.push("--proto")
         curl_args.push("=https")
         curl_args.push("--max-time")
         curl_args.push("30")
+        curl_args.push("--max-filesize")
+        curl_args.push("67108864")
+        curl_args.push("-o")
+        curl_args.push(tmp_dl.clone())
         curl_args.push(feed_url.clone())
-        let Option.Some(feed_txt) = run_readonly_cmd("curl", move curl_args) else {
-            let _ok = write_out_quiet("error: failed to download static feed from '${feed_url}'\n")
+        let dl_ok = run_readonly_cmd_with_timeout("curl", move curl_args, FEED_DOWNLOAD_TIMEOUT_NS).is_some()
+        if !dl_ok {
+            let _rm = try { std.sys.Fs.remove(tmp_dl)?; true } catch { std.sys.IoError { .. } => false }
+            let _ok = write_out_quiet("error: failed to download static feed from '${feed_url}' (previous feed preserved)\n")
             return 2u8
+        }
+        let raw_bytes_opt: Option<std.bytes.Bytes> = try {
+            Option.Some(std.sys.Fs.read_regular_bounded(tmp_dl, bt_intel.MAX_FEED_UNPACKED_BYTES)?)
+        } catch {
+            std.sys.IoError { .. } => Option.None
+        }
+        let _rm_dl = try { std.sys.Fs.remove(tmp_dl)?; true } catch { std.sys.IoError { .. } => false }
+        let Option.Some(raw_bytes) = raw_bytes_opt else {
+            let _ok = write_out_quiet("error: downloaded feed could not be read or exceeded size limit (previous feed preserved)\n")
+            return 2u8
+        }
+        let feed_txt = try {
+            bt_intel.decode_feed_bytes(raw_bytes.view_of())?
+        } catch {
+            e => {
+                let _ok = write_out_quiet("error: downloaded feed verification failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)} (previous feed preserved)\n")
+                return 2u8
+            }
         }
         let trusted = Vec.new<[u8; 32]>()
         trusted.push(pk)
@@ -92,7 +418,7 @@ priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.R
             bt_intel.verify_bundle(feed_txt, trusted.view_of(), min_ver)?
         } catch {
             e => {
-                let _ok = write_out_quiet("error: downloaded feed verification failed (fail-closed): ${bt_intel.bundle_error_name(e)}\n")
+                let _ok = write_out_quiet("error: downloaded feed verification failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)} (previous feed preserved)\n")
                 return 2u8
             }
         }
@@ -102,7 +428,11 @@ priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.R
         let t_vuln = bt_vuln.new_db(key)
         let stats = bt_intel.apply_bundle(verified, mut t_sig, mut t_web, mut t_vuln)
         let wrote = try {
-            std.sys.Fs.write_durable(out_path, std.bytes.of_str(feed_txt).view_of(), std.os.SyncMode.Stable)?
+            if out_path.ends_with(".gz") && bt_intel.is_gzip_bytes(raw_bytes.view_of()) {
+                std.sys.Fs.write_durable(out_path, raw_bytes.view_of(), std.os.SyncMode.Stable)?
+            } else {
+                std.sys.Fs.write_durable(out_path, std.bytes.of_str(feed_txt).view_of(), std.os.SyncMode.Stable)?
+            }
             true
         } catch {
             std.sys.IoError { .. } => false
@@ -111,10 +441,18 @@ priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.R
             let _ok = write_out_quiet("error: failed to write verified feed to '${out_path}'\n")
             return 2u8
         }
+        if verified.version > persisted {
+            if !write_feed_state_durable(state_path, state_data, verified.pubkey_hex, verified.version) {
+                let _ok = write_out_quiet("error: verified feed saved, but failed to update feed state file '${state_path}'\n")
+                return 2u8
+            }
+        }
+        let age = check_feed_age(verified.created)
         let msg = if as_json {
-            "{\"synced\":true,\"out\":\"${json_escape(out_path)}\",\"version\":${verified.version},\"created\":\"${json_escape(verified.created)}\",\"pubkey\":\"${verified.pubkey_hex}\",\"hashes\":${stats.hashes_added},\"patterns\":${stats.patterns_added},\"domains\":${stats.domains_added},\"advisories\":${stats.advisories_added}}\n"
+            "{\"synced\":true,\"out\":\"${json_escape(out_path)}\",\"version\":${verified.version},\"format_version\":${verified.format_version},\"created\":\"${json_escape(verified.created)}\",\"pubkey\":\"${verified.pubkey_hex}\",\"stale\":${if age.stale { "true" } else { "false" }},\"future_dated\":${if age.future_dated { "true" } else { "false" }},\"age_days\":${age.age_days},\"warning\":\"${json_escape(age.warning)}\",\"hashes\":${stats.hashes_added},\"patterns\":${stats.patterns_added},\"domains\":${stats.domains_added},\"advisories\":${stats.advisories_added}}\n"
         } else {
-            "synced: ${out_path} (version=${verified.version} created=${verified.created} hashes=${stats.hashes_added} patterns=${stats.patterns_added} domains=${stats.domains_added} advisories=${stats.advisories_added})\n"
+            let warn_line = if !age.warning.is_empty() { "warning: ${age.warning}\n" } else { "" }
+            "synced: ${out_path} (version=${verified.version} format=V${verified.format_version} created=${verified.created} stale=${age.stale} future_dated=${age.future_dated} hashes=${stats.hashes_added} patterns=${stats.patterns_added} domains=${stats.domains_added} advisories=${stats.advisories_added})\n${warn_line}"
         }
         if !write_out_quiet(msg) { return 2u8 }
         return 0u8
@@ -143,7 +481,9 @@ priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.R
             seed[i] = rnd[i]
         }
         let pubkey = std.crypto.ed25519_public(seed)
-        let bundle = bt_intel.sign_bundle(seed, 1u64, "2026-12-30T00:00:00Z", bt_intel.sample_community_payload())
+        let ver = parse_u64_flag(args, "--version", 1u64)
+        let created = parse_named_flag(args, "--created") ?? "2026-12-30T00:00:00Z"
+        let bundle = bt_intel.sign_bundle(seed, ver, created, bt_intel.sample_community_payload())
         let wrote = try {
             std.sys.Fs.write(file_path, std.bytes.of_str(bundle))?
             true
@@ -167,37 +507,63 @@ priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.R
             let _ok = write_out_quiet("error: invalid --pubkey (expected 64 hex chars)\n")
             return 2u8
         }
-        let feed_txt = try {
-            std.sys.Fs.read_text(file_path)?
-        } catch {
-            std.sys.IoError { .. } => {
-                let _ok = write_out_quiet("error: failed to read '${file_path}'\n")
+        let state_path = resolve_feed_state_path(args, file_path)
+        let state_data = match read_feed_state_data(state_path) {
+            Result.Ok(sd) => sd,
+            Result.Err(msg) => {
+                let _ok = write_out_quiet("error: ${msg}\n")
                 return 2u8
             }
-            std.Malformed { .. } => {
-                let _ok = write_out_quiet("error: '${file_path}' is not valid UTF-8\n")
+        }
+        let persisted = min_version_for_pubkey(state_data, pub_hex)
+        let explicit_min = parse_u64_flag(args, "--min-version", 0u64)
+        let eff_min = std.num.max(explicit_min, persisted)
+        let raw_bytes = try {
+            std.sys.Fs.read_regular_bounded(file_path, bt_intel.MAX_FEED_UNPACKED_BYTES)?
+        } catch {
+            std.sys.IoError { .. } => {
+                let _ok = write_out_quiet("error: failed to read '${file_path}' (missing, unreadable, or exceeds 64 MiB limit)\n")
+                return 2u8
+            }
+        }
+        let feed_txt = try {
+            bt_intel.decode_feed_bytes(raw_bytes.view_of())?
+        } catch {
+            e => {
+                let _ok = write_out_quiet("error: verification failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)}\n")
                 return 2u8
             }
         }
         let trusted = Vec.new<[u8; 32]>()
         trusted.push(pk)
         let verified = try {
-            bt_intel.verify_bundle(feed_txt, trusted.view_of(), 0u64)?
+            bt_intel.verify_bundle(feed_txt, trusted.view_of(), eff_min)?
         } catch {
             e => {
-                let _ok = write_out_quiet("error: verification failed: ${bt_intel.bundle_error_name(e)}\n")
+                let _ok = write_out_quiet("error: verification failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)}\n")
                 return 2u8
             }
         }
+        let state_saved = true
+        let state_warning = ""
+        if verified.version > persisted {
+            if !write_feed_state_durable(state_path, state_data, verified.pubkey_hex, verified.version) {
+                state_saved = false
+                state_warning = "Feed verified, but version was not saved to '${state_path}' (read-only or no write permission); pass --state-file <writable-path> to persist anti-downgrade state."
+            }
+        }
+        let age = check_feed_age(verified.created)
         let key = random_or_fallback_key()
         let t_sig = bt_sigs.new_db(key)
         let t_web = bt_web.new_db(key)
         let t_vuln = bt_vuln.new_db(key)
         let stats = bt_intel.apply_bundle(verified, mut t_sig, mut t_web, mut t_vuln)
         let msg = if as_json {
-            "{\"verified\":true,\"version\":${verified.version},\"created\":\"${json_escape(verified.created)}\",\"pubkey\":\"${verified.pubkey_hex}\",\"hashes\":${stats.hashes_added},\"patterns\":${stats.patterns_added},\"domains\":${stats.domains_added},\"advisories\":${stats.advisories_added}}\n"
+            "{\"verified\":true,\"version\":${verified.version},\"format_version\":${verified.format_version},\"created\":\"${json_escape(verified.created)}\",\"pubkey\":\"${verified.pubkey_hex}\",\"stale\":${if age.stale { "true" } else { "false" }},\"future_dated\":${if age.future_dated { "true" } else { "false" }},\"age_days\":${age.age_days},\"warning\":\"${json_escape(age.warning)}\",\"state_saved\":${if state_saved { "true" } else { "false" }},\"state_warning\":\"${json_escape(state_warning)}\",\"hashes\":${stats.hashes_added},\"patterns\":${stats.patterns_added},\"domains\":${stats.domains_added},\"advisories\":${stats.advisories_added}}\n"
         } else {
-            "verified: version=${verified.version} created=${verified.created} pubkey=${verified.pubkey_hex} hashes=${stats.hashes_added} patterns=${stats.patterns_added} domains=${stats.domains_added} advisories=${stats.advisories_added}\n"
+            let warn_line = if !age.warning.is_empty() { "warning: ${age.warning}\n" } else { "" }
+            let state_line = if !state_warning.is_empty() { "warning: ${state_warning}\n" } else { "" }
+            "verified: version=${verified.version} format=V${verified.format_version} created=${verified.created} pubkey=${verified.pubkey_hex} stale=${age.stale} future_dated=${age.future_dated} state_saved=${state_saved} hashes=${stats.hashes_added} patterns=${stats.patterns_added} domains=${stats.domains_added} advisories=${stats.advisories_added}\n${warn_line}${state_line}"
         }
         if !write_out_quiet(msg) { return 2u8 }
         return 0u8

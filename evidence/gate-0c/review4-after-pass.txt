@@ -1,0 +1,11 @@
+✔ PR5-R4-1: reconcileMultiBranchRanges never narrows or drops NVD ranges, splits only firefox-esr without NVD, keeps disagreeing rows, and reverts empty splits (19.531ms)
+✔ PR5-R4-2: well-formed unknown column-13 source tags are accepted as 'unknown' while damaged column 13 fails closed (143.02ms)
+✔ PR5-R4-3: zero NVD ranges lost after merge, exact-row pruning, and routine CVE.org-only update (saved official records) (6.3979ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 280.004

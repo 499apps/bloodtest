@@ -148,12 +148,13 @@ jobs:
           node scripts/run-node-tests-parallel.mjs \
             tests/docs-sync.test.mjs \
             tests/ci-incremental.test.mjs \
+            tests/gate0c-reliability.test.mjs \
             tests/safety-r1.test.mjs \
             tests/gate0b-n2-race.test.mjs \
             tests/security-r2.test.mjs \
             tests/cve-feed.test.mjs \
             tests/backend.test.mjs \
-            --sequential tests/gate0b-reliability.test.mjs tests/ui-ux.test.mjs
+            --sequential tests/gate0b-reliability.test.mjs tests/gate0c-ui.test.mjs tests/ui-ux.test.mjs
 
   macos-blood:
     name: Blood (macos-15) Blood Tests
@@ -258,12 +259,13 @@ jobs:
           node scripts/run-node-tests-parallel.mjs \
             tests/docs-sync.test.mjs \
             tests/ci-incremental.test.mjs \
+            tests/gate0c-reliability.test.mjs \
             tests/safety-r1.test.mjs \
             tests/gate0b-n2-race.test.mjs \
             tests/security-r2.test.mjs \
             tests/cve-feed.test.mjs \
             tests/backend.test.mjs \
-            --sequential tests/gate0b-reliability.test.mjs tests/ui-ux.test.mjs
+            --sequential tests/gate0b-reliability.test.mjs tests/gate0c-ui.test.mjs tests/ui-ux.test.mjs
 
   windows-core:
     name: Blood (windows-latest) Core
@@ -363,6 +365,19 @@ jobs:
             tests/cve-feed.test.mjs `
             tests/backend.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Gate 0c UI tests alone (Windows Core)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
+          $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          node --test tests/gate0c-ui.test.mjs
+          $ec = $LASTEXITCODE
+          $sw.Stop()
+          Write-Host ("  [timing] gate0c-ui.test.mjs: {0:N2}s (exit={1})" -f $sw.Elapsed.TotalSeconds, $ec)
+          if ($ec -ne 0) { exit $ec }
 
   windows-gate0b:
     name: Blood (windows-latest) Gate 0b Part ${{ matrix.part }}/2
@@ -474,9 +489,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, rounds: 16, extra: "UI/UX" }
-          - { shard: 2, rounds: 16, extra: "R1 Safety" }
-          - { shard: 3, rounds: 18, extra: "N2" }
+          - { shard: 1, rounds: 19, extra: "UI/UX" }
+          - { shard: 2, rounds: 18, extra: "R1 Safety" }
+          - { shard: 3, rounds: 13, extra: "Gate 0c" }
     steps:
       - name: Checkout (LF endings, no symlinks)
         uses: actions/checkout@v4
@@ -524,7 +539,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Build CLI only (Windows N2 shard)
+      - name: Build needed binaries (Windows N2 shard)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -546,6 +561,19 @@ jobs:
             Copy-Item -Force $d target\bloodtest-daemon.exe
             $dsw.Stop()
             Write-Host ("  [timing] build bt_daemon.main (shard 2): {0:N2}s" -f $dsw.Elapsed.TotalSeconds)
+          }
+          if ("${{ matrix.shard }}" -eq "3") {
+            $fsw = [System.Diagnostics.Stopwatch]::StartNew()
+            $f = Join-Path $env:TEMP "bloodtest-feedbuild.exe"
+            blood build bt_feedbuild.main -o $f
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Copy-Item -Force $f target\bloodtest-feedbuild.exe
+            $h = Join-Path $env:TEMP "bloodtest-test-harness.exe"
+            blood build bt_cli.harness.main -o $h
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Copy-Item -Force $h target\bloodtest-test-harness.exe
+            $fsw.Stop()
+            Write-Host ("  [timing] build feedbuild + test-harness (shard 3): {0:N2}s" -f $fsw.Elapsed.TotalSeconds)
           }
 
       - name: Run N2 shard ${{ matrix.shard }}/3 (${{ matrix.rounds }} rounds)
@@ -587,6 +615,21 @@ jobs:
           $ec = $LASTEXITCODE
           $sw.Stop()
           Write-Host ("  [timing] safety-r1.test.mjs: {0:N2}s (exit={1})" -f $sw.Elapsed.TotalSeconds, $ec)
+          if ($ec -ne 0) { exit $ec }
+
+      - name: Run Gate 0c reliability tests alone (Windows N2 shard 3)
+        if: matrix.shard == 3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
+          $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
+          $env:BLOODTEST_HARNESS_BIN = (Resolve-Path target\bloodtest-test-harness.exe).Path
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          node --test tests/gate0c-reliability.test.mjs
+          $ec = $LASTEXITCODE
+          $sw.Stop()
+          Write-Host ("  [timing] gate0c-reliability.test.mjs: {0:N2}s (exit={1})" -f $sw.Elapsed.TotalSeconds, $ec)
           if ($ec -ne 0) { exit $ec }
 
   ci-gate:

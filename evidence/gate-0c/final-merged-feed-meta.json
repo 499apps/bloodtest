@@ -1,0 +1,805 @@
+{
+  "generated_at": "2027-01-01T19:10:49.982Z",
+  "live_fixture": "tests/fixtures/live-feed-2026123119.btfeed",
+  "sizes": {
+    "full_btfeed_bytes": 13284379,
+    "full_btfeed_gz_bytes": 949584,
+    "routine_btfeed_bytes": 13284548,
+    "routine_btfeed_gz_bytes": 949677,
+    "download_time_5mbps_sec": 1.52
+  },
+  "nvd_preservation_audit": {
+    "nvd_ranges_tested": 89795,
+    "unpickable_ranges": 0,
+    "lost_after_merge": 0,
+    "lost_after_prune": 0,
+    "lost_after_routine": 0
+  },
+  "r4_regression_checks": [
+    {
+      "label": "acrobat-24.002.20991",
+      "displayName": "Adobe Acrobat Reader DC (64-bit)",
+      "product": "adobe-acrobat",
+      "version": "24.002.20991",
+      "expected_nvd_cves": 99,
+      "flagged_cves": 197,
+      "missing_count": 0,
+      "missing_explicit": []
+    },
+    {
+      "label": "acrobat-23.008.20470",
+      "displayName": "Adobe Acrobat DC (64-bit)",
+      "product": "adobe-acrobat",
+      "version": "23.008.20470",
+      "expected_nvd_cves": 132,
+      "flagged_cves": 231,
+      "missing_count": 0,
+      "missing_explicit": []
+    },
+    {
+      "label": "firefox-52.0.2",
+      "displayName": "Mozilla Firefox (x64 en-US)",
+      "product": "firefox",
+      "version": "52.0.2",
+      "expected_nvd_cves": 1875,
+      "flagged_cves": 1898,
+      "missing_count": 0,
+      "missing_explicit": []
+    }
+  ],
+  "full_meta_summary": {
+    "version": 2027010119,
+    "counts": {
+      "hashes": 41,
+      "patterns": 1,
+      "domains": 63,
+      "advisories": 38182,
+      "unique_cves": 16714,
+      "kev_advisories": 210
+    },
+    "previous_advisories": 131,
+    "withdrawn_removed": 131,
+    "reviewed_removals_applied": 1,
+    "empty_ranges_dropped": 12,
+    "reconcile_empty_reverted": 0,
+    "exact_rows_pruned": 59722,
+    "unusable_fresh_records": 0,
+    "unclear_multi_branch_cves": 1276,
+    "failed_record_downloads": 0,
+    "per_app_counts": {
+      "chrome": 10504,
+      "firefox": 8627,
+      "firefox-esr": 782,
+      "7-zip": 56,
+      "winrar": 82,
+      "vlc": 281,
+      "adobe-acrobat": 5704,
+      "notepad++": 20,
+      "git": 699,
+      "vscode": 204,
+      "obs-studio": 3,
+      "libreoffice": 168,
+      "wireshark": 5834,
+      "putty": 23,
+      "filezilla": 8,
+      "zoom": 44,
+      "discord": 2,
+      "edge": 67,
+      "python": 859,
+      "nodejs": 1327,
+      "openssl": 810,
+      "curl": 1028
+    },
+    "app_history_stats": {
+      "chrome": {
+        "endpoints": [
+          "google/chrome"
+        ],
+        "source_total": 25934,
+        "records_read": 25934,
+        "records_rejected": 46,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 15,
+        "records_no_version_range": 3222,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 53044,
+        "entries_kept": 10504,
+        "unique_cves_kept": 8675,
+        "drop_explanation": "46 rejected; 15 without matching tracked CPE/edition bounds; 3222 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 8675 unique CVEs (10504 branch range rows)"
+      },
+      "firefox": {
+        "endpoints": [
+          "mozilla/firefox"
+        ],
+        "source_total": 11651,
+        "records_read": 11651,
+        "records_rejected": 4,
+        "records_distro_only": 2686,
+        "records_unmatched_cpe": 65,
+        "records_no_version_range": 3070,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 41215,
+        "entries_kept": 8627,
+        "unique_cves_kept": 3443,
+        "drop_explanation": "4 rejected; 2686 Linux distro-only (rpm/dpkg/deb/apk); 65 without matching tracked CPE/edition bounds; 3070 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 3443 unique CVEs (8627 branch range rows)"
+      },
+      "firefox-esr": {
+        "endpoints": [
+          "mozilla/firefox_esr"
+        ],
+        "source_total": 3038,
+        "records_read": 3038,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 735,
+        "records_no_version_range": 962,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 2789,
+        "entries_kept": 782,
+        "unique_cves_kept": 690,
+        "drop_explanation": "735 without matching tracked CPE/edition bounds; 962 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 690 unique CVEs (782 branch range rows)"
+      },
+      "7-zip": {
+        "endpoints": [
+          "7-zip/7-zip"
+        ],
+        "source_total": 119,
+        "records_read": 119,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 30,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 135,
+        "entries_kept": 56,
+        "unique_cves_kept": 42,
+        "drop_explanation": "30 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 42 unique CVEs (56 branch range rows)"
+      },
+      "winrar": {
+        "endpoints": [
+          "rarlab/winrar"
+        ],
+        "source_total": 88,
+        "records_read": 88,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 1,
+        "records_no_version_range": 50,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 103,
+        "entries_kept": 82,
+        "unique_cves_kept": 29,
+        "drop_explanation": "1 without matching tracked CPE/edition bounds; 50 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 29 unique CVEs (82 branch range rows)"
+      },
+      "vlc": {
+        "endpoints": [
+          "videolan/vlc_media_player"
+        ],
+        "source_total": 341,
+        "records_read": 341,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 11,
+        "records_no_version_range": 224,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 1403,
+        "entries_kept": 281,
+        "unique_cves_kept": 102,
+        "drop_explanation": "11 without matching tracked CPE/edition bounds; 224 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 102 unique CVEs (281 branch range rows)"
+      },
+      "adobe-acrobat": {
+        "endpoints": [
+          "adobe/acrobat_dc",
+          "adobe/acrobat_reader_dc"
+        ],
+        "source_total": 10992,
+        "records_read": 10992,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 1378,
+        "records_duplicate_endpoint": 7328,
+        "ranges_extracted": 9807,
+        "entries_kept": 5704,
+        "unique_cves_kept": 1833,
+        "drop_explanation": "7328 duplicate across mirror endpoints; 1378 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 1833 unique CVEs (5704 branch range rows)"
+      },
+      "notepad++": {
+        "endpoints": [
+          "notepad-plus-plus/notepad-plus-plus",
+          "notepad-plus-plus/notepad%5C%2B%5C%2B"
+        ],
+        "source_total": 112,
+        "records_read": 112,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 86,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 28,
+        "entries_kept": 20,
+        "unique_cves_kept": 20,
+        "drop_explanation": "86 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 20 unique CVEs (20 branch range rows)"
+      },
+      "git": {
+        "endpoints": [
+          "git-scm/git",
+          "git/git"
+        ],
+        "source_total": 212,
+        "records_read": 212,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 60,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 1938,
+        "entries_kept": 699,
+        "unique_cves_kept": 59,
+        "drop_explanation": "60 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 59 unique CVEs (699 branch range rows)"
+      },
+      "vscode": {
+        "endpoints": [
+          "microsoft/visual_studio_code"
+        ],
+        "source_total": 387,
+        "records_read": 387,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 20,
+        "records_no_version_range": 58,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 309,
+        "entries_kept": 204,
+        "unique_cves_kept": 115,
+        "drop_explanation": "20 without matching tracked CPE/edition bounds; 58 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 115 unique CVEs (204 branch range rows)"
+      },
+      "obs-studio": {
+        "endpoints": [
+          "obsproject/obs%20studio"
+        ],
+        "source_total": 2,
+        "records_read": 2,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 0,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 6,
+        "entries_kept": 3,
+        "unique_cves_kept": 1,
+        "drop_explanation": "CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 1 unique CVEs (3 branch range rows)"
+      },
+      "libreoffice": {
+        "endpoints": [
+          "libreoffice/libreoffice"
+        ],
+        "source_total": 213,
+        "records_read": 213,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 1,
+        "records_no_version_range": 82,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 280,
+        "entries_kept": 168,
+        "unique_cves_kept": 70,
+        "drop_explanation": "1 without matching tracked CPE/edition bounds; 82 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 70 unique CVEs (168 branch range rows)"
+      },
+      "wireshark": {
+        "endpoints": [
+          "wireshark/wireshark"
+        ],
+        "source_total": 2385,
+        "records_read": 2385,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 1196,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 6802,
+        "entries_kept": 5834,
+        "unique_cves_kept": 795,
+        "drop_explanation": "1196 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 795 unique CVEs (5834 branch range rows)"
+      },
+      "putty": {
+        "endpoints": [
+          "simon_tatham/putty"
+        ],
+        "source_total": 21,
+        "records_read": 21,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 14,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 90,
+        "entries_kept": 23,
+        "unique_cves_kept": 8,
+        "drop_explanation": "14 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 8 unique CVEs (23 branch range rows)"
+      },
+      "filezilla": {
+        "endpoints": [
+          "filezilla-project/filezilla_client"
+        ],
+        "source_total": 21,
+        "records_read": 21,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 6,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 15,
+        "entries_kept": 8,
+        "unique_cves_kept": 7,
+        "drop_explanation": "6 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 7 unique CVEs (8 branch range rows)"
+      },
+      "zoom": {
+        "endpoints": [
+          "zoom/workplace"
+        ],
+        "source_total": 126,
+        "records_read": 126,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 76,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 85,
+        "entries_kept": 44,
+        "unique_cves_kept": 42,
+        "drop_explanation": "76 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 42 unique CVEs (44 branch range rows)"
+      },
+      "discord": {
+        "endpoints": [
+          "discord/discord"
+        ],
+        "source_total": 6,
+        "records_read": 6,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 2,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 4,
+        "entries_kept": 2,
+        "unique_cves_kept": 2,
+        "drop_explanation": "2 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 2 unique CVEs (2 branch range rows)"
+      },
+      "edge": {
+        "endpoints": [
+          "microsoft/edge"
+        ],
+        "source_total": 2303,
+        "records_read": 2303,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 700,
+        "records_no_version_range": 1519,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 87,
+        "entries_kept": 67,
+        "unique_cves_kept": 66,
+        "drop_explanation": "700 without matching tracked CPE/edition bounds; 1519 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 66 unique CVEs (67 branch range rows)"
+      },
+      "python": {
+        "endpoints": [
+          "python/python"
+        ],
+        "source_total": 429,
+        "records_read": 429,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 282,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 1216,
+        "entries_kept": 859,
+        "unique_cves_kept": 143,
+        "drop_explanation": "282 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 143 unique CVEs (859 branch range rows)"
+      },
+      "nodejs": {
+        "endpoints": [
+          "nodejs/node.js"
+        ],
+        "source_total": 565,
+        "records_read": 565,
+        "records_rejected": 0,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 202,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 1684,
+        "entries_kept": 1327,
+        "unique_cves_kept": 188,
+        "drop_explanation": "202 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 188 unique CVEs (1327 branch range rows)"
+      },
+      "openssl": {
+        "endpoints": [
+          "openssl/openssl"
+        ],
+        "source_total": 1002,
+        "records_read": 1002,
+        "records_rejected": 0,
+        "records_distro_only": 2,
+        "records_unmatched_cpe": 67,
+        "records_no_version_range": 442,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 2179,
+        "entries_kept": 810,
+        "unique_cves_kept": 271,
+        "drop_explanation": "2 Linux distro-only (rpm/dpkg/deb/apk); 67 without matching tracked CPE/edition bounds; 442 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 271 unique CVEs (810 branch range rows)"
+      },
+      "curl": {
+        "endpoints": [
+          "haxx/curl"
+        ],
+        "source_total": 509,
+        "records_read": 509,
+        "records_rejected": 2,
+        "records_distro_only": 0,
+        "records_unmatched_cpe": 0,
+        "records_no_version_range": 184,
+        "records_duplicate_endpoint": 0,
+        "ranges_extracted": 9319,
+        "entries_kept": 1028,
+        "unique_cves_kept": 169,
+        "drop_explanation": "2 rejected; 184 lacking structured version ranges; CIRCL returns up to 3 mirrors per CVE (fkie_nvd/nvd/cvelistv5), deduped to 169 unique CVEs (1028 branch range rows)"
+      }
+    },
+    "warnings": []
+  },
+  "routine_meta_summary": {
+    "version": 2027010120,
+    "counts": {
+      "hashes": 41,
+      "patterns": 1,
+      "domains": 63,
+      "advisories": 38182,
+      "unique_cves": 16714,
+      "kev_advisories": 210
+    },
+    "previous_advisories": 38182,
+    "withdrawn_removed": 0,
+    "reviewed_removals_applied": 0,
+    "empty_ranges_dropped": 0,
+    "reconcile_empty_reverted": 0,
+    "exact_rows_pruned": 0,
+    "unusable_fresh_records": 0,
+    "unclear_multi_branch_cves": 1276,
+    "failed_record_downloads": 0,
+    "cvelistv5_entries_processed": 0,
+    "warnings": [],
+    "diff_removed_count": 15,
+    "diff_added_count": 15
+  },
+  "windows_perf": {
+    "feed_verify_gz_ms": 923,
+    "feed_verify_gz_peak_mib": 57.96,
+    "audit_items_all_apps_ms": 870,
+    "audit_items_all_apps_peak_mib": 57.73
+  },
+  "full_probe_pass": "29/29",
+  "routine_probe_pass": "29/29",
+  "probes": [
+    {
+      "canon": "chrome",
+      "cve": "CVE-2024-7965",
+      "before": "127.0.6533.120",
+      "after": "128.0.6613.84",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "chrome",
+      "cve": "CVE-2024-4671",
+      "before": "124.0.6367.78",
+      "after": "124.0.6367.201",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "chrome",
+      "cve": "CVE-2026-153096",
+      "before": "159.0.8154.106",
+      "after": "159.0.8154.107",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "git",
+      "cve": "CVE-2024-32004",
+      "before": "2.43.0",
+      "after": "2.43.4",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "git",
+      "cve": "CVE-2024-52006",
+      "before": "2.47.1",
+      "after": "2.47.2",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "git",
+      "cve": "CVE-2024-32002",
+      "before": "2.45.0",
+      "after": "2.45.1.windows.1",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "firefox-esr",
+      "cve": "CVE-2024-9680",
+      "before": "115.16.0",
+      "after": "115.16.1",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "firefox-esr",
+      "cve": "CVE-2024-9680",
+      "before": "128.3.0",
+      "after": "128.3.1",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "7-zip",
+      "cve": "CVE-2024-11477",
+      "before": "24.06",
+      "after": "24.07",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "7-zip",
+      "cve": "CVE-2025-0411",
+      "before": "24.08",
+      "after": "24.09",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "7-zip",
+      "cve": "CVE-2026-58052",
+      "before": "26.02",
+      "after": "26.03",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "firefox",
+      "cve": "CVE-2019-11708",
+      "before": "67.0.3",
+      "after": "67.0.4",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "winrar",
+      "cve": "CVE-2025-8088",
+      "before": "7.12",
+      "after": "7.13",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "vlc",
+      "cve": "CVE-2016-5108",
+      "before": "2.2.3",
+      "after": "2.2.4",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "adobe-acrobat",
+      "cve": "CVE-2021-28550",
+      "before": "2021.001.20150",
+      "after": "2021.1.20151",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "notepad++",
+      "cve": "CVE-2025-15556",
+      "before": "8.8.8",
+      "after": "8.8.9",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "vscode",
+      "cve": "CVE-2025-55319",
+      "before": "1.103.0",
+      "after": "1.104.0",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "obs-studio",
+      "cve": "CVE-2024-13524",
+      "before": "30.0.2",
+      "after": "30.0.3",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "libreoffice",
+      "cve": "CVE-2014-0247",
+      "before": "4.2.4",
+      "after": "4.2.5",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "wireshark",
+      "cve": "CVE-2006-3628",
+      "before": "0.10",
+      "after": "0.11",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "putty",
+      "cve": "CVE-2016-2563",
+      "before": "0.66",
+      "after": "0.67",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "filezilla",
+      "cve": "CVE-2023-53959",
+      "before": "3.63.1",
+      "after": "3.63.2",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "zoom",
+      "cve": "CVE-2025-62484",
+      "before": "6.5.9",
+      "after": "6.5.10",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "discord",
+      "cve": "CVE-2024-23739",
+      "before": "0.0.291",
+      "after": "0.0.292",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "edge",
+      "cve": "CVE-2022-4135",
+      "before": "107.0.1418.61",
+      "after": "107.0.1418.62",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "python",
+      "cve": "CVE-2008-5031",
+      "before": "2.2.3",
+      "after": "2.2.4",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "nodejs",
+      "cve": "CVE-2026-111497",
+      "before": "22.23.3",
+      "after": "22.23.4",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "openssl",
+      "cve": "CVE-2003-0545",
+      "before": "0.9.7",
+      "after": "0.9.8",
+      "eco": "system",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    },
+    {
+      "canon": "curl",
+      "cve": "CVE-2016-4606",
+      "before": "7.49.0",
+      "after": "7.49.1",
+      "eco": "windows_app",
+      "before_got": true,
+      "before_ok": true,
+      "after_got": false,
+      "after_ok": true
+    }
+  ]
+}

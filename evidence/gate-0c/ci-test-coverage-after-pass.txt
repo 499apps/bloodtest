@@ -1,0 +1,14 @@
+✔ Gate 0b shard guard: every test in gate0b-reliability.test.mjs is in exactly one part (3.9371ms)
+✔ Gate 0b shard guard catches unassigned, duplicate, stale, and bare test() additions (0.5628ms)
+✔ ci-plan fingerprint includes all files by default and excludes only the reviewed list (2.4544ms)
+✔ ci-plan marker verification, force-full triggers, and CI Gate enforcement (5.3991ms)
+✔ ci.yml invariants: Plan, CI Gate, exact cache keys (no restore-keys), no paths filter, Gate 0b split (1.0678ms)
+✔ ci.yml runs every tests/*.test.mjs file on Linux, macOS, and Windows (3.109ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 151.1937

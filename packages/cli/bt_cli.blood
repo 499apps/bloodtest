@@ -66,23 +66,23 @@ priv fn help_text() -> str {
     let out = std.bytes.Bytes.with_capacity(1024u64)
     out.push_str("BloodTest ${VERSION} — free, open-source, zero-telemetry PC security checkup (Blood)\n")
     out.push_str("Usage:\n")
-    out.push_str("  bloodtest ui [--port 4991] [--demo] [--feed <file> --pubkey <64-hex>] [--max-requests N]\n")
+    out.push_str("  bloodtest ui [--port 4991] [--vault <dir>] [--demo] [--feed <file> --pubkey <64-hex>] [--max-requests N]\n")
     out.push_str("  bloodtest health [--profile home|strict] [--feed <file> --pubkey <64-hex>] [--json]\n")
     out.push_str("  bloodtest audit-hardening [--profile home|strict] [--json]\n")
     out.push_str("  bloodtest audit-ports [--json]\n")
     out.push_str("  bloodtest audit-autoruns [--json]\n")
-    out.push_str("  bloodtest audit-vulns [--path <project_dir>] [--feed <file> --pubkey <64-hex>] [--json]\n")
+    out.push_str("  bloodtest audit-vulns [--path <project_dir>] [--feed <file> --pubkey <64-hex>] [--state-file <p>] [--json]\n")
     out.push_str("  bloodtest audit-adw [--json]\n")
     out.push_str("  bloodtest audit-rootkit [--json]\n")
     out.push_str("  bloodtest check-scam \"<message>\" [--json]\n")
     out.push_str("  bloodtest audit-vpn <wireguard.conf> [--json]   (experimental/paused)\n")
     out.push_str("  bloodtest scan <path> [--quarantine [--yes]] [--vault <dir>] [--feed <file> --pubkey <64-hex>] [--json]\n")
     out.push_str("  bloodtest quarantine list [--vault <dir>] [--json]\n")
-    out.push_str("  bloodtest quarantine restore <id> [--to <path>] [--vault <dir>]\n")
+    out.push_str("  bloodtest quarantine restore <id> [--all --to-dir <dir>] [--to <path>] [--overwrite] [--vault <dir>] [--json]\n")
     out.push_str("  bloodtest quarantine purge <id> [--vault <dir>]\n")
-    out.push_str("  bloodtest feed test-sign <out.btfeed>\n")
-    out.push_str("  bloodtest feed verify <file.btfeed> --pubkey <64-hex> [--json]\n")
-    out.push_str("  bloodtest feed sync --url <https-url> --out <file.btfeed> --pubkey <64-hex> [--min-version <N>]\n")
+    out.push_str("  bloodtest feed test-sign <out.btfeed> [--version <N>] [--created <rfc3339>]\n")
+    out.push_str("  bloodtest feed verify <file.btfeed> --pubkey <64-hex> [--state-file <p>] [--json]\n")
+    out.push_str("  bloodtest feed sync --url <https-url> --out <file.btfeed> --pubkey <64-hex> [--min-version <N>] [--state-file <p>] [--json]\n")
     out.push_str("  bloodtest check-url <url> [--feed <file> --pubkey <64-hex>] [--json]\n")
     out.push_str("  bloodtest version\n")
     out.push_str("  bloodtest help\n")
@@ -189,10 +189,11 @@ pub fn main() -> u8 {
                 }
                 FeedLoadResult.Failed => { return 2u8 }
             }
-            let findings = bt_vuln.audit_items(items.view_of(), db)
-            if !write_out_quiet(format_vulns_output(coll_status, coll_reason, items.view_of(), findings.view_of(), as_json)) { return 2u8 }
-            if !findings.is_empty() { return 1u8 }
-            return if coll_status == CollectStatus.Checked { 0u8 } else { 3u8 }
+            let report = bt_vuln.audit_items_detailed(items.view_of(), db)
+            if !write_out_quiet(format_vulns_output_detailed(coll_status, coll_reason, items.view_of(), report.findings.view_of(), report.uncomparable.view_of(), as_json)) { return 2u8 }
+            if !report.findings.is_empty() { return 1u8 }
+            if coll_status != CollectStatus.Checked || !report.uncomparable.is_empty() { return 3u8 }
+            return 0u8
         }
         if cmd == "audit-adw" {
             let out_txt = build_adw_json()

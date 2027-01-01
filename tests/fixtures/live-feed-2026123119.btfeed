@@ -1,0 +1,209 @@
+BLOODTEST-FEED-V1
+version:2026123119
+created:2026-12-31T19:19:34Z
+pubkey:776c5f44fda170e8b92b145019861e098e923ba92a9e4d3c290d869d7c1ebffd
+sig:e9c4a5eb863f9980ec8be15d505c592bdef1cf2ccc292d66e46b9c4347092ba0e4a36811445214ca9305e2913491cf680b8409636ca972560d25be5b74d41708
+---
+[HASHES]
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855|malware|info|0|FEED-SAMPLE-EMPTY|Sample.Marker|demo feed marker
+071589537c2c47ad97b0f75e0d7a0ddb5092afdcb3b4c83ed25a11a9cc679530|malware|high|90|TF-071589537C|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+073759f7440e32066a9c7dad7625eff33ea89a61aa95cee87210237de3c51a44|malware|high|90|TF-073759F744|TweetFeed.#ValleyRAT|SHA-256 IOC reported by infosec researchers
+07b96848fffb4b96fb96f6dc77170a0628de9e649934d2dc83be34a53c8f7db6|malware|high|90|TF-07B96848FF|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+101669c827580c78886d23aa71fa7d9deebf6c2b3bf64880c07fd13b9bf830d8|malware|high|90|TF-101669C827|TweetFeed.#ValleyRAT|SHA-256 IOC reported by infosec researchers
+175d1d4632e07f542adc3ede5fac6b322ce6fe33f85deedcee2cce0ed43a8b90|malware|high|90|TF-175D1D4632|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+198c8a53f51aabb477ce171f8da857373ef72b148905fb32fd5effe6a6959df3|malware|high|90|TF-198C8A53F5|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+1d33562bf60cabc50262c7f56baa2a61b19b0067fafbef6e0835495e677b8428|malware|high|90|TF-1D33562BF6|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+20ef67d997e583cd983631531f268b6d8319ed12cde3018c5180521cdf3fc448|malware|high|90|TF-20EF67D997|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+30e142235ddc066f24a6633b9fc6100bff97e2a1498d7c2701ce8cc30d5c444b|malware|high|90|TF-30E142235D|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+36458464ecfa0a70e7fca948d96d21b9f88d5b8f49ce9798d53713a1957afd02|malware|high|90|TF-36458464EC|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+38ff97017060e39cf1f6fac9777953b5ddef658efa8e577bacf48a4f31724a22|malware|high|90|TF-38FF970170|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+3dc5d096bff0f4a09894113a439e92cb16845a96a25d5be35831e1fbeb9ccb7c|malware|high|90|TF-3DC5D096BF|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+3fa96c347bfabb51406e63b1ec1fa2b26569a0ea124cffc8394a444e12a4acce|malware|high|90|TF-3FA96C347B|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+46e6e32834e91af2808be03a42e291a9800964d95d69aad9e84033cd3dc8167e|malware|high|90|TF-46E6E32834|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+4966e86f659af93b362e0b44fd266002217d359db97816b7c0b03da60c14984a|malware|high|90|TF-4966E86F65|TweetFeed.#ValleyRAT|SHA-256 IOC reported by infosec researchers
+597fd54280935c564362a5a6903759b41e99e1f75386be2fab9941ffbf28700a|malware|high|90|TF-597FD54280|TweetFeed.#ValleyRAT|SHA-256 IOC reported by infosec researchers
+6c52744b0316f598f8abe9b8bd330a8d6e51eb10bc577e5a410b7375f9d7fd08|malware|high|90|TF-6C52744B03|TweetFeed.#APT|SHA-256 IOC reported by infosec researchers
+75cafe3b6243408a47f460c667f6529002428880d4ac134ee941ade16b78f684|malware|high|90|TF-75CAFE3B62|TweetFeed.#ValleyRAT|SHA-256 IOC reported by infosec researchers
+7ba646190bdf376bbf866300793d45d40fcbc3f47e937688bf9531f4c59c26ef|malware|high|90|TF-7BA646190B|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+8455c5e44bf146890d2bf0d41c64b5c0b28d8580d7fe411a4b328d23b4e2ca6e|malware|high|90|TF-8455C5E44B|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+87e471abefb42b412f63a3e9adaceba79169283e220f4d61dd52100cacb53e53|malware|high|90|TF-87E471ABEF|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+931381376ffbb24d6e5cc1e7628c8315272df0f31490d995821404404696f133|malware|high|90|TF-931381376F|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+9b69202a11a5268eab904e057952e6e14076906db648386d73b9276334644070|malware|high|90|TF-9B69202A11|TweetFeed.#malware,#phishing|SHA-256 IOC reported by infosec researchers
+9e9190c3be6fdd2777150a2574a59f3e1e4ea492f90bdd76a6c7bf3559099181|malware|high|90|TF-9E9190C3BE|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+a150614db8802e3700db945c42f7e9c2fb03cfdcbea7854b0b072a2e35a11b77|malware|high|90|TF-A150614DB8|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+a393a228dd39a41dab7165b4909237fc38e2f71fdcd8696469e21be9df9c3ecf|malware|high|90|TF-A393A228DD|TweetFeed.#ValleyRAT|SHA-256 IOC reported by infosec researchers
+b842226070d2007e09efe5d3a9665fda909f2e134a347d99d9825b0c5f89b223|malware|high|90|TF-B842226070|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+b92a2d4394c6c97343aff2733ba9d857b5ba09ea053c853ac1c0b6cedce35d83|malware|high|90|TF-B92A2D4394|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+bc5063aed622f7b29610ef379cfaea0c8fbcbc3d9da55f70d0126843a6253862|malware|high|90|TF-BC5063AED6|TweetFeed.#ValleyRAT|SHA-256 IOC reported by infosec researchers
+c2443da79ca6bd91f5b4b18187bda74e08c78bcbc18bba9063d3fca8893fb518|malware|high|90|TF-C2443DA79C|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+c6d16e40085969f57a95106320016474babf932c8abc227db20ed9f177c4cc27|malware|high|90|TF-C6D16E4008|TweetFeed.malware|SHA-256 IOC reported by infosec researchers
+ef3bdc5780033bf3274a45d68f1c2b32e2ca5ca85bc4dbeac3d29d90a07175b9|malware|high|90|TF-EF3BDC5780|TweetFeed.#malware,#phishing|SHA-256 IOC reported by infosec researchers
+[PATTERNS]
+FEED-PAT-001|Test.FeedPattern|malware|high|80|42 4c ?? 54 53 54|matched signed feed hex pattern
+[DOMAINS]
+scam-feed.test.invalid|scam|high|85|signed feed scam domain (RFC 2606 test)
+2026.12.24.zip|malware|high|85|Live IOC reported via TweetFeed
+aaassssss9999999884472.tos-cn-shanghai.volces.com|malware|high|85|Live IOC reported via TweetFeed
+allegro-lokalnie.611912.cc|phishing|high|85|Live IOC reported via TweetFeed
+anti-miners.dev|malware|high|85|Live IOC reported via TweetFeed
+ants.gouv.fr|malware|high|85|Live IOC reported via TweetFeed
+atlantianpress.com|phishing|high|85|Live IOC reported via TweetFeed
+backgrounddownload.com|phishing|high|85|Live IOC reported via TweetFeed
+base-filter.com|malware|high|85|Live IOC reported via TweetFeed
+brunchwithviv.com|malware|high|85|Live IOC reported via TweetFeed
+cdn-gitserver.cc|malware|high|85|Live IOC reported via TweetFeed
+cdn-giuwin.net|malware|high|85|Live IOC reported via TweetFeed
+chk5549-20261214-11530.zip|malware|high|85|Live IOC reported via TweetFeed
+classificationboard.com|malware|high|85|Live IOC reported via TweetFeed
+discord.com|malware|high|85|Live IOC reported via TweetFeed
+doctoratecenter.com|malware|high|85|Live IOC reported via TweetFeed
+ehay.item.dis-labs.com|phishing|high|85|Live IOC reported via TweetFeed
+ethbeat.org|malware|high|85|Live IOC reported via TweetFeed
+hasanjamali.ir|phishing|high|85|Live IOC reported via TweetFeed
+japanese.biz.id|malware|high|85|Live IOC reported via TweetFeed
+lolipop-jp.servisnaya-lavka.ru|phishing|high|85|Live IOC reported via TweetFeed
+mythicalsgames.com|malware|high|85|Live IOC reported via TweetFeed
+nexs.my|malware|high|85|Live IOC reported via TweetFeed
+pro-rms.com|malware|high|85|Live IOC reported via TweetFeed
+security-chu.com|malware|high|85|Live IOC reported via TweetFeed
+soleilcaraibes.com|malware|high|85|Live IOC reported via TweetFeed
+tangible-drink.surge.sh|malware|high|85|Live IOC reported via TweetFeed
+voieiqnv.app|malware|high|85|Live IOC reported via TweetFeed
+wdxiaoquan.com|phishing|high|85|Live IOC reported via TweetFeed
+webmails.priceindustreis.com|malware|high|85|Live IOC reported via TweetFeed
+www.ehay.item.dis-labs.com|phishing|high|85|Live IOC reported via TweetFeed
+www.security-chu.com|malware|high|85|Live IOC reported via TweetFeed
+www01.blob.core.windows.net|malware|high|85|Live IOC reported via TweetFeed
+zealousstraitcommit.com|malware|high|85|Live IOC reported via TweetFeed
+[ADVISORIES]
+CVE-2024-9680|firefox|windows_app|131.0.2|98|true|critical|Animation timeline use-after-free actively exploited in the wild|Update Mozilla Firefox via Help -> About Firefox or winget upgrade --id Mozilla.Firefox
+CVE-2024-7971|chrome|windows_app|128.0.6613|88|true|high|V8 type confusion actively exploited in the wild|Update Google Chrome via Help -> About Google Chrome or winget upgrade --id Google.Chrome
+CVE-2023-38831|winrar|windows_app|6.23.0|78|true|high|Archive spoofing flaw allows code execution when opening crafted ZIP files|Upgrade WinRAR to 6.23+ or winget upgrade --id RARLab.WinRAR
+CVE-2025-0411|7-zip|windows_app|24.9.0|70|true|high|7-Zip bypasses Mark-of-the-Web protection when extracting files from a crafted archive.|Upgrade 7-Zip to version 24.09 or newer from 7-zip.org or winget upgrade --id 7zip.7zip
+GHSA-764J-84WF-2R33|brotlic-sys|cargo|0.2.3|92|false|critical|brotlic-sys has out-of-bounds write in bundled brotli C decoder|Upgrade Rust crate brotlic-sys to >= 0.2.3
+CVE-2026-15978|sglang|pypi|1.0.0|91|false|critical|SGLang: Unauthenticated model weight exfiltration and tampering through distributed weight-transfer endpoints (CVE-2026-15978)|Upgrade Python package sglang to >= 1.0.0
+CVE-2026-161190|python-arango|pypi|8.3.4|88|false|high|python-arango: AQL Injection via Unsanitized Filter Field Names in `build_filter_conditions()`|Upgrade Python package python-arango to >= 8.3.4
+CVE-2024-4181|adobe-acrobat|windows_app|24.2.20687|86|false|high|Use-after-free vulnerability in PDF parsing allows arbitrary code execution|Update Adobe Acrobat/Reader via Help -> Check for Updates or winget upgrade --id Adobe.Acrobat.Reader.64-bit
+CVE-2026-161965|rnrun|npm|0.4.0|86|false|high|ReactNative Run: Untrusted npm lifecycle scripts executed server-side and service bound to all interfaces in reactnative-esm|Upgrade npm package rnrun to >= 0.4.0
+CVE-2026-162103|html-minifier|npm|5.6.4|81|false|high|HTML Minifier: Template injection through escaped template delimiters that minification decodes|Upgrade npm package html-minifier to >= 5.6.4
+GHSA-GCVG-JPFH-4XM8|code-server|npm|4.141.1|81|false|high|code-server has unauthenticated remote code execution through the bundled Node.js Brotli decoder (CVE-2026-111497)|Upgrade npm package code-server to >= 4.141.1
+GHSA-JC59-WQ3Q-R794|@coder/xum|npm|0.31.1|81|false|high|@coder/xum and mux have nauthenticated request bodies and server responses reach the Node.js Brotli decoder (CVE-2026-111497)|Upgrade npm package @coder/xum to >= 0.31.1
+GHSA-JC59-WQ3Q-R794|mux|npm|0.31.1|81|false|high|@coder/xum and mux have nauthenticated request bodies and server responses reach the Node.js Brotli decoder (CVE-2026-111497)|Upgrade npm package mux to >= 0.31.1
+CVE-2023-47359|vlc|windows_app|3.0.20|78|false|high|Out-of-bounds read/write in media demuxer when opening crafted files|Update VLC Media Player to 3.0.20+ or winget upgrade --id VideoLAN.VLC
+CVE-2024-11477|7-zip|windows_app|24.9.0|78|false|high|Zstandard decompression integer underflow allows remote code execution|Upgrade 7-Zip to 24.09 or later from 7-zip.org or winget upgrade --id 7zip.7zip
+CVE-2026-162119|vite-plus|npm|1.11.1|78|false|high|Vite+: Untrusted repository code execution — `detectPackageMetadata()` unconditionally requires a repository-controlled `.pnp.cjs`|Upgrade npm package vite-plus to >= 1.11.1
+CVE-2026-162142|vite-plus|npm|1.11.1|78|false|high|Vite+: Repository .npmrc can plant a shared pnpm binary that the global shim and other projects later execute|Upgrade npm package vite-plus to >= 1.11.1
+CVE-2026-162169|vite-plus|npm|1.11.1|78|false|high|Vite+: Repository-controlled vite-plus package executes during shell completion|Upgrade npm package vite-plus to >= 1.11.1
+CVE-2026-162180|vite-plus|npm|1.11.1|78|false|high|Vite+: Code execution via unverified user-selected package manager download from a repository-named registry|Upgrade npm package vite-plus to >= 1.11.1
+CVE-2026-9147|uproot|pypi|5.7.5|78|false|high|Uproot: Code Injection via TStreamerInfo Metadata|Upgrade Python package uproot to >= 5.7.5
+CVE-2026-161194|@cubejs-backend/athena-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in database drivers via a specially crafted request|Upgrade npm package @cubejs-backend/athena-driver to >= 1.7.12
+CVE-2026-161194|@cubejs-backend/dremio-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in database drivers via a specially crafted request|Upgrade npm package @cubejs-backend/dremio-driver to >= 1.7.12
+CVE-2026-161194|@cubejs-backend/jdbc-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in database drivers via a specially crafted request|Upgrade npm package @cubejs-backend/jdbc-driver to >= 1.7.12
+CVE-2026-161194|@cubejs-backend/pinot-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in database drivers via a specially crafted request|Upgrade npm package @cubejs-backend/pinot-driver to >= 1.7.12
+CVE-2026-161194|@cubejs-backend/prestodb-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in database drivers via a specially crafted request|Upgrade npm package @cubejs-backend/prestodb-driver to >= 1.7.12
+CVE-2026-161194|@cubejs-backend/shared|npm|1.7.12|77|false|high|Cube: SQL Injection in database drivers via a specially crafted request|Upgrade npm package @cubejs-backend/shared to >= 1.7.12
+CVE-2026-161194|@cubejs-backend/trino-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in database drivers via a specially crafted request|Upgrade npm package @cubejs-backend/trino-driver to >= 1.7.12
+CVE-2026-161196|@cubejs-backend/athena-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in the Athena driver via a specially crafted request|Upgrade npm package @cubejs-backend/athena-driver to >= 1.7.12
+CVE-2026-161198|@cubejs-backend/dremio-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in the Pinot, Dremio and JDBC drivers via a specially crafted request|Upgrade npm package @cubejs-backend/dremio-driver to >= 1.7.12
+CVE-2026-161198|@cubejs-backend/jdbc-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in the Pinot, Dremio and JDBC drivers via a specially crafted request|Upgrade npm package @cubejs-backend/jdbc-driver to >= 1.7.12
+CVE-2026-161198|@cubejs-backend/pinot-driver|npm|1.7.12|77|false|high|Cube: SQL Injection in the Pinot, Dremio and JDBC drivers via a specially crafted request|Upgrade npm package @cubejs-backend/pinot-driver to >= 1.7.12
+CVE-2022-3602|openssl|system|3.0.7|75|false|high|X.509 email address buffer overflow during certificate verification|Upgrade OpenSSL to 3.0.7+ (or latest LTS release)
+CVE-2023-26964|h2|cargo|0.3.17|75|false|high|HTTP/2 stream reset denial-of-service in h2 crate|Upgrade Rust crate h2 to >= 0.3.17
+CVE-2023-49083|cryptography|pypi|41.0.6|75|false|high|NULL pointer dereference loading crafted PKCS7 certificates|Upgrade Python package cryptography to >= 41.0.6
+CVE-2026-159083|node-forge|npm|1.5.0|75|false|high|Forge: Denial of service via many signature checks in certificate chain verification|Upgrade npm package node-forge to >= 1.5.0
+CVE-2026-15977|sglang|pypi|1.0.0|75|false|high|SGLang: `/server_info` discloses the configured API keys (CVE-2026-15977)|Upgrade Python package sglang to >= 1.0.0
+CVE-2026-161188|github.com/0xjacky/nginx-ui|go|1.9.10|75|false|high|Nginx UI: Debug request-trace endpoints leak plaintext credentials to read-only (api:read) personal access tokens|Upgrade Go module github.com/0xJacky/Nginx-UI to >= 1.9.10
+CVE-2026-161201|smallvec|cargo|2.0.0|75|false|high|SmallVec: Safe Cow::Owned conversion leaves SmallVec owning freed memory|Upgrade Rust crate smallvec to >= 2.0.0
+CVE-2026-161287|node-forge|npm|1.4.6|75|false|high|Forge: Denial of service via long host names in X.509 name constraint checks|Upgrade npm package node-forge to >= 1.4.6
+CVE-2026-161291|node-forge|npm|1.4.5|75|false|high|Forge: ASN.1 quadratic parsing time via BIT STRING decoding|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161292|node-forge|npm|1.4.5|75|false|high|Forge: Denial of service via unbounded PBE iteration counts in PKCS#12 and encrypted private keys|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161304|node-forge|npm|1.4.5|75|false|high|Forge: RSA public-key operations accept keys of any size|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-162048|tar|npm|8.1.5|75|false|high|node-tar: extract() from a gzip stream that fails partway throws from codecStream's 'data' handler and exits the process|Upgrade npm package tar to >= 8.1.5
+CVE-2026-162110|html-minifier|npm|5.6.1|75|false|high|HTML Minifier: Denial of service through quadratic processing time on crafted input|Upgrade npm package html-minifier to >= 5.6.1
+CVE-2026-162250|ws|npm|8.23.4|75|false|high|ws: DoS via unaborted decompression after payload limit exceeded|Upgrade npm package ws to >= 8.23.4
+CVE-2026-162251|ws|npm|8.23.4|75|false|high|ws: DoS via event loop blocking when parsing WebSocket frames|Upgrade npm package ws to >= 8.23.4
+CVE-2026-162252|ws|npm|8.23.2|75|false|high|ws: DoS via uncaught TypeError when parsing WebSocket frames|Upgrade npm package ws to >= 8.23.2
+CVE-2026-162253|ws|npm|8.23.2|75|false|high|ws: Memory exhaustion DoS via retained backing buffers|Upgrade npm package ws to >= 8.23.2
+CVE-2026-162278|js-yaml|npm|4.3.3|75|false|high|js-yaml: Uncontrolled Resource Consumption|Upgrade npm package js-yaml to >= 4.3.3
+CVE-2026-162295|github.com/basecamp/kamal-proxy|go|0.10.2|75|false|high|kamal-proxy has no client connection timeouts, allowing denial of service via slow or idle connections|Upgrade Go module github.com/basecamp/kamal-proxy to >= 0.10.2
+GHSA-663W-CV8G-JJ2P|bun|npm|1.4.4|75|false|high|Bun's bundled brotli decoder has an out-of-bounds write (CVE-2026-111497)|Upgrade npm package bun to >= 1.4.4
+GHSA-FQV4-87WH-P5JG|blink-server|npm|0.1.6|75|false|high|blink-server: Agent-authenticated OTLP requests reach the Node.js Brotli decoder (CVE-2026-111497)|Upgrade npm package blink-server to >= 0.1.6
+CVE-2026-161284|node-forge|npm|1.4.6|74|false|high|Forge: TLS server certificate verification bypass via sessions of other hosts|Upgrade npm package node-forge to >= 1.4.6
+CVE-2026-161286|node-forge|npm|1.4.6|74|false|high|Forge: TLS certificate verification bypass when replies are processed synchronously|Upgrade npm package node-forge to >= 1.4.6
+CVE-2026-161288|node-forge|npm|1.4.5|74|false|high|Forge: Name constraints bypass via wildcard dNSNames in verifyCertificateChain()|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161290|node-forge|npm|1.4.5|74|false|high|Forge: Name constraints bypass via a trailing dot in host names in verifyCertificateChain()|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161318|node-forge|npm|1.4.5|74|false|high|Forge: X.509 name constraints bypass via the deprecated subjectAltName extension OID|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161319|node-forge|npm|1.4.5|74|false|high|Forge: X.509 name constraints of a trust anchor not applied when the chain ends in a self-issued certificate|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161320|node-forge|npm|1.4.5|74|false|high|Forge: basicConstraints bypass via duplicate extensions in verifyCertificateChain()|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-162092|tar|npm|8.1.4|71|false|high|node-tar: ReadEntry.arrayBuffer() returns the whole zlib output buffer or shared Buffer pool behind a small entry, disclosing other process memory|Upgrade npm package tar to >= 8.1.4
+CVE-2026-162118|vite-plus|npm|1.12.0|70|false|high|Vite+: Code execution via project registry settings forwarded by npm|Upgrade npm package vite-plus to >= 1.12.0
+CVE-2026-161316|node-forge|npm|1.4.5|65|false|medium|Forge: AES-GCM accepts an empty IV and reads unsupported IV types as empty|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-162296|github.com/basecamp/kamal-proxy|go|0.10.1|65|false|medium|Kamal Proxy: Path‑based routing bypass|Upgrade Go module github.com/basecamp/kamal-proxy to >= 0.10.1
+CVE-2026-162106|html-minifier|npm|5.6.2|61|false|medium|HTML Minifier: Default `ignoreCustomFragment`s allows XSS by matching text in separate values as one template block|Upgrade npm package html-minifier to >= 5.6.2
+CVE-2026-162107|html-minifier|npm|5.6.1|61|false|medium|HTML Minifier: XSS through malformed markup read differently than in browsers|Upgrade npm package html-minifier to >= 5.6.1
+CVE-2026-162109|html-minifier|npm|5.6.1|61|false|medium|HTML Minifier: XSS through content of `noscript`, `noframes`, and `noembed` elements|Upgrade npm package html-minifier to >= 5.6.1
+CVE-2026-162111|html-minifier|npm|5.6.0|61|false|medium|HTML Minifier: XSS through `processScripts` templates when `decodeEntities` or `minifyCSS` is enabled|Upgrade npm package html-minifier to >= 5.6.0
+CVE-2026-159116|node-forge|npm|1.5.0|59|false|medium|Forge: Restrictions of an issuer in the CA store are not enforced by verifyCertificateChain()|Upgrade npm package node-forge to >= 1.5.0
+CVE-2026-161285|node-forge|npm|1.4.6|59|false|medium|Forge: PKCS#12 and X.509 authentication bypass via ASN.1 BMPString values accepted as OCTET STRINGs|Upgrade npm package node-forge to >= 1.4.6
+CVE-2026-161314|node-forge|npm|1.4.5|59|false|medium|Forge: TLS crash on resuming a session whose handshake did not complete|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161315|node-forge|npm|1.4.5|59|false|medium|Forge: TLS client crash on a TLS 1.1 record shorter than the explicit IV|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161317|node-forge|npm|1.4.5|59|false|medium|Forge: X.509 name constraints bypass via directoryName string types|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-162207|minimatch|npm|11.0.25|59|false|medium|minimatch: Superlinear Compile-Time CPU DoS in mergeRows via Repeated #mergeKeys Recomputation|Upgrade npm package minimatch to >= 11.0.25
+CVE-2026-162208|@isaacs/nonrecursive-glob-match|npm|1.1.11|59|false|medium|minimatch: DFA cache eviction bypass causes excessive memory retention in minimatch with fixed patterns|Upgrade npm package @isaacs/nonrecursive-glob-match to >= 1.1.11
+CVE-2026-162208|minimatch|npm|11.0.23|59|false|medium|minimatch: DFA cache eviction bypass causes excessive memory retention in minimatch with fixed patterns|Upgrade npm package minimatch to >= 11.0.23
+CVE-2026-162209|minimatch|npm|11.0.14|59|false|medium|minimatch cache weight ignores optimizationLevel:2 row expansion, retaining about 50 MB per 144-byte pattern and exhausting the Node.js heap|Upgrade npm package minimatch to >= 11.0.14
+CVE-2026-161993|tar|npm|8.0.0|55|false|medium|node-tar: Archive paths of repeated `c:` roots cost quadratic CPU on extraction|Upgrade npm package tar to >= 8.0.0
+CVE-2026-162009|tar|npm|8.1.9|55|false|medium|node-tar creates a symlink pointing outside the extraction directory on Linux and macOS|Upgrade npm package tar to >= 8.1.9
+CVE-2026-162093|tar|npm|8.1.4|55|false|medium|node-tar: Quadratic splitPrefix() on header re-encode (delete / create @archive) enables O(N^2) CPU-amplification DoS from untrusted archive bytes|Upgrade npm package tar to >= 8.1.4
+CVE-2026-162097|tar|npm|8.0.5|55|false|medium|node-tar ignores the ustar path prefix when the version field isn't '00', unlike GNU tar and Python|Upgrade npm package tar to >= 8.0.5
+CVE-2026-162099|tar|npm|8.0.5|55|false|medium|node-tar prefers a PAX path over a preceding GNU long name, unlike Python tarfile|Upgrade npm package tar to >= 8.0.5
+CVE-2026-162100|tar|npm|8.0.5|55|false|medium|node-tar: Trailing-slash regular-file header coerced to Directory discards native size, smuggling body bytes as extra entries past GNU tar|Upgrade npm package tar to >= 8.0.5
+CVE-2026-162101|tar|npm|8.0.4|55|false|medium|node-tar: Oversized PAX header is silently ignored, causing a parser differential that hides archive entries from other tar implementations|Upgrade npm package tar to >= 8.0.4
+CVE-2026-162102|tar|npm|8.0.3|55|false|medium|node-tar: After a header the parser refuses, its body is read as headers and its PAX fields go to the next entry|Upgrade npm package tar to >= 8.0.3
+CVE-2026-162186|go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc|go|0.24.0|55|false|medium|OpenTelemetry-Go: OTLP retry budget bypass on saturated throttle can block exports|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc to >= 0.24.0
+CVE-2026-162186|go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp|go|0.24.0|55|false|medium|OpenTelemetry-Go: OTLP retry budget bypass on saturated throttle can block exports|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp to >= 0.24.0
+CVE-2026-162186|go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc|go|1.48.0|55|false|medium|OpenTelemetry-Go: OTLP retry budget bypass on saturated throttle can block exports|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc to >= 1.48.0
+CVE-2026-162186|go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp|go|1.48.0|55|false|medium|OpenTelemetry-Go: OTLP retry budget bypass on saturated throttle can block exports|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp to >= 1.48.0
+CVE-2026-162186|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc|go|1.48.0|55|false|medium|OpenTelemetry-Go: OTLP retry budget bypass on saturated throttle can block exports|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc to >= 1.48.0
+CVE-2026-162186|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp|go|1.48.0|55|false|medium|OpenTelemetry-Go: OTLP retry budget bypass on saturated throttle can block exports|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp to >= 1.48.0
+CVE-2026-162188|go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc|go|0.24.0|55|false|medium|OpenTelemetry-Go: Malformed HTTP input can cause loss of unrelated spans in an OTLP export batch|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc to >= 0.24.0
+CVE-2026-162188|go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp|go|0.24.0|55|false|medium|OpenTelemetry-Go: Malformed HTTP input can cause loss of unrelated spans in an OTLP export batch|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp to >= 0.24.0
+CVE-2026-162188|go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc|go|1.48.0|55|false|medium|OpenTelemetry-Go: Malformed HTTP input can cause loss of unrelated spans in an OTLP export batch|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc to >= 1.48.0
+CVE-2026-162188|go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp|go|1.48.0|55|false|medium|OpenTelemetry-Go: Malformed HTTP input can cause loss of unrelated spans in an OTLP export batch|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp to >= 1.48.0
+CVE-2026-162188|go.opentelemetry.io/otel/exporters/otlp/otlptrace|go|1.48.0|55|false|medium|OpenTelemetry-Go: Malformed HTTP input can cause loss of unrelated spans in an OTLP export batch|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlptrace to >= 1.48.0
+CVE-2026-162188|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc|go|1.48.0|55|false|medium|OpenTelemetry-Go: Malformed HTTP input can cause loss of unrelated spans in an OTLP export batch|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc to >= 1.48.0
+CVE-2026-162188|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp|go|1.48.0|55|false|medium|OpenTelemetry-Go: Malformed HTTP input can cause loss of unrelated spans in an OTLP export batch|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp to >= 1.48.0
+CVE-2026-162195|go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc|go|0.24.0|55|false|medium|OpenTelemetry Go: Malformed OTLP exporter headers can disclose credentials in application logs|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc to >= 0.24.0
+CVE-2026-162195|go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp|go|0.24.0|55|false|medium|OpenTelemetry Go: Malformed OTLP exporter headers can disclose credentials in application logs|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp to >= 0.24.0
+CVE-2026-162195|go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc|go|1.48.0|55|false|medium|OpenTelemetry Go: Malformed OTLP exporter headers can disclose credentials in application logs|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc to >= 1.48.0
+CVE-2026-162195|go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp|go|1.48.0|55|false|medium|OpenTelemetry Go: Malformed OTLP exporter headers can disclose credentials in application logs|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp to >= 1.48.0
+CVE-2026-162195|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc|go|1.48.0|55|false|medium|OpenTelemetry Go: Malformed OTLP exporter headers can disclose credentials in application logs|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc to >= 1.48.0
+CVE-2026-162195|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp|go|1.48.0|55|false|medium|OpenTelemetry Go: Malformed OTLP exporter headers can disclose credentials in application logs|Upgrade Go module go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp to >= 1.48.0
+CVE-2026-162270|glob|npm|15.0.5|55|false|medium|Glob: includeChildMatches:false ignore pattern built from unescaped directory name leaks children and suppresses siblings|Upgrade npm package glob to >= 15.0.5
+CVE-2026-162274|glob|npm|15.0.3|55|false|medium|Glob: Absolute `ignore` pattern silently bypassed when the `root` path contains a literal backslash on POSIX|Upgrade npm package glob to >= 15.0.3
+CVE-2026-162277|glob|npm|15.0.1|55|false|medium|Glob: Incomplete fix for CVE-2026-144291 still drops absolute ignore in bundled build when root has braces and windowsPathsNoEscape is set|Upgrade npm package glob to >= 15.0.1
+CVE-2024-43796|express|npm|4.20.0|54|false|medium|Cross-site scripting risk via untrusted input passed to res.redirect()|Upgrade npm package express to >= 4.20.0
+CVE-2026-162117|@ua-parser-js/pro-business|npm|2.0.11|53|false|medium|UAParser.js: Polynomial ReDoS (Regular-Expression Denial-of-Service) in Naver and Archos detection|Upgrade npm package @ua-parser-js/pro-business to >= 2.0.11
+CVE-2026-162117|@ua-parser-js/pro-enterprise|npm|2.0.11|53|false|medium|UAParser.js: Polynomial ReDoS (Regular-Expression Denial-of-Service) in Naver and Archos detection|Upgrade npm package @ua-parser-js/pro-enterprise to >= 2.0.11
+CVE-2026-162117|@ua-parser-js/pro-personal|npm|2.0.11|53|false|medium|UAParser.js: Polynomial ReDoS (Regular-Expression Denial-of-Service) in Naver and Archos detection|Upgrade npm package @ua-parser-js/pro-personal to >= 2.0.11
+CVE-2026-162117|ua-parser-js|npm|2.0.11|53|false|medium|UAParser.js: Polynomial ReDoS (Regular-Expression Denial-of-Service) in Naver and Archos detection|Upgrade npm package ua-parser-js to >= 2.0.11
+CVE-2026-161283|node-forge|npm|1.4.6|48|false|medium|Forge: TLS client certificate requirement bypass via session resumption|Upgrade npm package node-forge to >= 1.4.6
+CVE-2026-162116|mongoose|npm|9.13.5|48|false|medium|Mongoose: Own `__proto__` keys in query and aggregate options inject inherited options, bypassing application-side option filtering|Upgrade npm package mongoose to >= 9.13.5
+CVE-2026-162104|html-minifier|npm|5.6.3|47|false|medium|HTML Minifier: Cross-site scripting through CSS and JavaScript escapes in attribute values|Upgrade npm package html-minifier to >= 5.6.3
+CVE-2026-162112|html-minifier|npm|5.6.0|47|false|medium|HTML Minifier: `minifyURLs` origin confusion: same-origin URLs rewritten to `javascript:` (XSS) or cross-origin hosts|Upgrade npm package html-minifier to >= 5.6.0
+CVE-2026-162115|html-minifier|npm|5.5.1|47|false|medium|HTML Minifier: Cross-site scripting via decoded CSS escapes in minified `style` elements|Upgrade npm package html-minifier to >= 5.5.1
+CVE-2026-162115|html-minifier-next|npm|9.1.3|47|false|medium|HTML Minifier: Cross-site scripting via decoded CSS escapes in minified `style` elements|Upgrade npm package html-minifier-next to >= 9.1.3
+CVE-2026-161312|node-forge|npm|1.4.5|42|false|medium|Forge: Prototype pollution in forge.form.serialize() via form field names|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-159085|node-forge|npm|1.5.0|37|false|low|Forge: pem.decode() reads a different PEM message than other parsers|Upgrade npm package node-forge to >= 1.5.0
+CVE-2026-161305|node-forge|npm|1.4.5|37|false|low|Forge: ASN.1 OID arcs not validated as decimal numbers in asn1.oidToDer|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161308|node-forge|npm|1.4.5|37|false|low|Forge: Incomplete PKCS#7 padding validation in RC2 decryption|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-162211|minimatch|npm|11.0.12|37|false|low|minimatch: Cache poisoning via `optionsKey()`: `JSON.stringify` maps `null`, `NaN`, and `±Infinity` to the same key for `maxGlobstarRecursion` and `braceExpandMax`|Upgrade npm package minimatch to >= 11.0.12
+CVE-2026-162249|minimatch|npm|11.0.11|37|false|low|minimatch: Cache poisoning through `defaults()`: `optionsKey()`'s JSON key omits inherited options that `copyOptions()` passes to the matcher|Upgrade npm package minimatch to >= 11.0.11
+CVE-2026-162268|glob|npm|15.0.14|37|false|low|Glob: Bypass of childrenIgnored() in GlobWalker.#step() and Processor.processPatterns() for Literal Path Prefixes|Upgrade npm package glob to >= 15.0.14
+CVE-2026-162021|tar|npm|8.1.6|35|false|low|node-tar: A header with a checksum of 8 digits fails, so the parser reads the body of the entry as headers and shows entries that other tar programs do not show|Upgrade npm package tar to >= 8.1.6
+CVE-2026-162094|tar|npm|8.1.3|35|false|low|node-tar: PAX record key with leading whitespace is honored by GNU tar but ignored by node-tar, causing an entry-name differential|Upgrade npm package tar to >= 8.1.3
+CVE-2026-162095|tar|npm|8.1.1|35|false|low|node-tar does not consume GNU oldgnu sparse (typeflag 'S') continuation blocks, causing an entry-framing differential|Upgrade npm package tar to >= 8.1.1
+GHSA-C9GR-GMG4-2VQV|github.com/andybalholm/brotli|go|1.2.7|35|false|low|github.com/andybalholm/brotli has a panic when decoding malformed brotli-compressed data|Upgrade Go module github.com/andybalholm/brotli to >= 1.2.7
+CVE-2026-161306|node-forge|npm|1.4.5|29|false|low|Forge: Denial of service in RSA key generation with an even public exponent or an invalid key size|Upgrade npm package node-forge to >= 1.4.5
+CVE-2026-161966|tar|npm|8.2.2|25|false|low|node-tar: On Windows, extract() writes a file through a symbolic link whose target does not exist|Upgrade npm package tar to >= 8.2.2
+CVE-2026-161970|tar|npm|8.2.1|25|false|low|node-tar: Windows Drive Root Bypasses preservePaths False in PackBase.#finish() via Post-Strip winchars.decode()|Upgrade npm package tar to >= 8.2.1

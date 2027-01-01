@@ -1,0 +1,14 @@
+✔ PR5-R2-1: reviewed removals drop CVE-2024-4181 & lower fresh fix replaces 24.9.0 with 24.07 from live feed (44.3488ms)
+✔ PR5-R2-2: full history loads on existing feed (daily/V1->V2), delta cursor processes >25 records without skipping, failed run leaves output untouched (78.5887ms)
+✔ PR5-R2-3: ranged multi-branch matching across all 8 apps matches saved official records in JS and Blood (V2 12-col + V1 compat) (896.8115ms)
+✔ PR5-R2-4: CIRCL history reads ALL pages (no 10-page cap), reports totals/drops per app, and fails closed on missing records (78.7677ms)
+✔ PR5-R2-5: intel-feed.yml saves gh api -i reply to a file (no head -n 1 pipe / SIGPIPE 141) (6561.7136ms)
+✔ PR5-R2-6: help text and README include missing quarantine restore / ui / feed sync flags and 30s/45s feed sync timeout (20.3744ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7821.8768

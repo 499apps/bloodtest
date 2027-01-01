@@ -1,0 +1,13 @@
+✔ PR5-R3-1: per-source merge keeps NVD ranges on routine CVE.org update, keeps old ranges on unusable fresh record, and still replaces lower corrected version (27.7625ms)
+✔ PR5-R3-2: Chrome version==lessThan parses as before-X and zero-match empty ranges are never stored and counted (1.4795ms)
+✔ PR5-R3-3: parseCve5Record parses text version ranges (<, <=, >= .. <) from saved CVE-2024-32002, CVE-2024-32004, and CVE-2024-52006 (2.2401ms)
+✔ PR5-R3-4: Firefox ESR CVE-2024-9680 prefers NVD bounded ranges in merged feed, splits CVE.org-only branches, and reports unclear branches without guessing (1915.6011ms)
+✔ PR5-R3-5: exact-version pruning never merges disjoint versions, gzip .btfeed.gz enforces unpacked size limit & signature before use, and old feeds remain readable (513.1277ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2585.5398

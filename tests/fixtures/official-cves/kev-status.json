@@ -1,0 +1,110 @@
+{
+  "source_url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+  "catalog_version": "2026.12.31",
+  "date_released": "2026-12-31T16:00:17.7836Z",
+  "entries": {
+    "CVE-2025-0411": {
+      "in_kev": true,
+      "record": {
+        "cveID": "CVE-2025-0411",
+        "vendorProject": "7-Zip",
+        "product": "7-Zip",
+        "vulnerabilityName": "7-Zip Mark of the Web Bypass Vulnerability",
+        "dateAdded": "2025-02-06",
+        "shortDescription": "7-Zip contains a protection mechanism failure vulnerability that allows remote attackers to bypass the Mark-of-the-Web security feature to execute arbitrary code in the context of the current user.",
+        "requiredAction": "Apply mitigations per vendor instructions or discontinue use of the product if mitigations are unavailable.",
+        "dueDate": "2025-02-27",
+        "knownRansomwareCampaignUse": "Unknown",
+        "forensicTriage": "No",
+        "notes": "https://www.7-zip.org/history.txt ; https://nvd.nist.gov/vuln/detail/CVE-2025-0411",
+        "cwes": [
+          "CWE-693"
+        ]
+      }
+    },
+    "CVE-2024-7971": {
+      "in_kev": true,
+      "record": {
+        "cveID": "CVE-2024-7971",
+        "vendorProject": "Google",
+        "product": "Chromium V8",
+        "vulnerabilityName": "Google Chromium V8 Type Confusion Vulnerability",
+        "dateAdded": "2024-08-26",
+        "shortDescription": "Google Chromium V8 contains a type confusion vulnerability that allows a remote attacker to exploit heap corruption via a crafted HTML page. This vulnerability could affect multiple web browsers that utilize Chromium, including, but not limited to, Google Chrome, Microsoft Edge, and Opera.",
+        "requiredAction": "Apply mitigations per vendor instructions or discontinue use of the product if mitigations are unavailable.",
+        "dueDate": "2024-09-16",
+        "knownRansomwareCampaignUse": "Unknown",
+        "forensicTriage": "No",
+        "notes": "https://chromereleases.googleblog.com/2024/08/stable-channel-update-for-desktop_21.html; https://nvd.nist.gov/vuln/detail/CVE-2024-7971",
+        "cwes": [
+          "CWE-843"
+        ]
+      }
+    },
+    "CVE-2024-9680": {
+      "in_kev": true,
+      "record": {
+        "cveID": "CVE-2024-9680",
+        "vendorProject": "Mozilla",
+        "product": "Firefox",
+        "vulnerabilityName": "Mozilla Firefox Use-After-Free Vulnerability",
+        "dateAdded": "2024-10-15",
+        "shortDescription": "Mozilla Firefox and Firefox ESR contain a use-after-free vulnerability in Animation timelines that allows for code execution in the content process.",
+        "requiredAction": "Apply mitigations per vendor instructions or discontinue use of the product if mitigations are unavailable.",
+        "dueDate": "2024-11-05",
+        "knownRansomwareCampaignUse": "Known",
+        "forensicTriage": "No",
+        "notes": "https://www.mozilla.org/en-US/security/advisories/mfsa2024-51/ ; https://nvd.nist.gov/vuln/detail/CVE-2024-9680",
+        "cwes": [
+          "CWE-416"
+        ]
+      }
+    },
+    "CVE-2024-11477": {
+      "in_kev": false
+    },
+    "CVE-2023-38831": {
+      "in_kev": true,
+      "record": {
+        "cveID": "CVE-2023-38831",
+        "vendorProject": "RARLAB",
+        "product": "WinRAR",
+        "vulnerabilityName": "RARLAB WinRAR Code Execution Vulnerability",
+        "dateAdded": "2023-08-24",
+        "shortDescription": "RARLAB WinRAR contains an unspecified vulnerability that allows an attacker to execute code when a user attempts to view a benign file within a ZIP archive.",
+        "requiredAction": "Apply mitigations per vendor instructions or discontinue use of the product if mitigations are unavailable.",
+        "dueDate": "2023-09-14",
+        "knownRansomwareCampaignUse": "Known",
+        "forensicTriage": "No",
+        "notes": "http://www.win-rar.com/singlenewsview.html?&L=0&tx_ttnews%5Btt_news%5D=232&cHash=c5bf79590657e32554c6683296a8e8aa;  https://nvd.nist.gov/vuln/detail/CVE-2023-38831",
+        "cwes": [
+          "CWE-351"
+        ]
+      }
+    },
+    "CVE-2023-47359": {
+      "in_kev": false
+    },
+    "CVE-2026-34626": {
+      "in_kev": false
+    },
+    "CVE-2022-3602": {
+      "in_kev": false
+    },
+    "CVE-2024-43796": {
+      "in_kev": false
+    },
+    "CVE-2023-49083": {
+      "in_kev": false
+    },
+    "CVE-2023-26964": {
+      "in_kev": false
+    },
+    "CVE-2024-32002": {
+      "in_kev": false
+    },
+    "CVE-2024-31497": {
+      "in_kev": false
+    }
+  }
+}

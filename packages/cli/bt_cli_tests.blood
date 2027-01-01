@@ -157,14 +157,14 @@ test "formatters emit additive full-inventory JSON, readable text, and honest No
     let items = Vec.new<bt_vuln.InstalledItem>()
     items.push(bt_vuln.InstalledItem { name: "7-Zip", version: "23.01", ecosystem: bt_vuln.Ecosystem.WindowsApp, source: "test" })
     let vdb = bt_vuln.default_db(test_key())
-    let v_findings = bt_vuln.audit_items(items.view_of(), vdb)
-    let v_json = format_vulns_output(CollectStatus.Checked, "", items.view_of(), v_findings.view_of(), true)
+    let v_rep = bt_vuln.audit_items_detailed(items.view_of(), vdb)
+    let v_json = format_vulns_output_detailed(CollectStatus.Checked, "", items.view_of(), v_rep.findings.view_of(), v_rep.uncomparable.view_of(), true)
     assert v_json.contains("\"items_scanned\":1")
     assert v_json.contains("\"items\":[")
     assert v_json.contains("\"cvss_x10\":")
     assert v_json.contains("\"summary\":")
     assert v_json.contains("\"vulnerable\":true")
-    let v_fl_j = format_vulns_output(CollectStatus.Failed, "denied", Vec.new<bt_vuln.InstalledItem>().view_of(), Vec.new<bt_vuln.VulnFinding>().view_of(), true)
+    let v_fl_j = format_vulns_output_detailed(CollectStatus.Failed, "denied", Vec.new<bt_vuln.InstalledItem>().view_of(), Vec.new<bt_vuln.VulnFinding>().view_of(), Vec.new<bt_vuln.UncomparableItem>().view_of(), true)
     assert v_fl_j.contains("\"items_scanned\":null")
     assert v_fl_j.contains("\"collector_status\":\"failed\"")
 }
@@ -352,4 +352,23 @@ test "healthy PC defaults flow through real parsers and evaluate_health_collecti
         assert c_uac == 1u8
         assert j_uac.contains("\"hardening_failed\":1")
     }
+}
+
+test "N6 classify_accept_error and is_retryable_send_error distinguish transient from fatal errors" {
+    assert classify_accept_error(std.sys.io(std.sys.IoKind.WouldBlock, "")) == AcceptErrorAction.Retry
+    assert classify_accept_error(std.sys.io(std.sys.IoKind.TimedOut, "")) == AcceptErrorAction.Retry
+    assert classify_accept_error(std.sys.io(std.sys.IoKind.Other { code: 10035i32 }, "")) == AcceptErrorAction.Retry
+    assert classify_accept_error(std.sys.io(std.sys.IoKind.Other { code: 10055i32 }, "")) == AcceptErrorAction.Retry
+    assert classify_accept_error(std.sys.io(std.sys.IoKind.Other { code: 10054i32 }, "")) == AcceptErrorAction.Retry
+    assert classify_accept_error(std.sys.io(std.sys.IoKind.Other { code: 105i32 }, "")) == AcceptErrorAction.Retry
+    assert classify_accept_error(std.sys.io(std.sys.IoKind.Other { code: 9i32 }, "")) == AcceptErrorAction.Fatal
+    assert classify_accept_error(std.sys.io(std.sys.IoKind.Other { code: 10038i32 }, "")) == AcceptErrorAction.Fatal
+    assert classify_accept_error(std.sys.io(std.sys.IoKind.Invalid, "")) == AcceptErrorAction.Fatal
+
+    assert is_retryable_send_error(std.sys.io(std.sys.IoKind.WouldBlock, ""))
+    assert is_retryable_send_error(std.sys.io(std.sys.IoKind.Other { code: 10035i32 }, ""))
+    assert is_retryable_send_error(std.sys.io(std.sys.IoKind.Other { code: 10055i32 }, ""))
+    assert is_retryable_send_error(std.sys.io(std.sys.IoKind.Other { code: 11i32 }, ""))
+    assert !is_retryable_send_error(std.sys.io(std.sys.IoKind.BrokenPipe, ""))
+    assert !is_retryable_send_error(std.sys.io(std.sys.IoKind.Other { code: 10054i32 }, ""))
 }

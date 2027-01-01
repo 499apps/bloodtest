@@ -1,0 +1,14 @@
+✔ N6a: slow reader receives >= 5 MB /api/quarantine response intact (exact Content-Length & SHA-256) (3473.9672ms)
+✔ N6b: server returns 503 Service Unavailable with Retry-After when worker queue is full (334.7261ms)
+✔ N6c: 1,000 dropped connections leave dashboard responsive with RSS and active sockets near baseline (2428.4152ms)
+✔ N7a: feed builder remembers prior signed feed, removes only withdrawn entries, refuses bad sig / source failure / >10% drop (615.872ms)
+✔ N7b: client anti-downgrade state, 7-day stale warning, interrupted download preserves old feed, and >10s download timeout (11901.2717ms)
+✔ N8: >= 45 version pairs match identically in JS and Blood, < vs <= rules, exact product names, V99 rejected, Could not compare (135.5755ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19003.3029

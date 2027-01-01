@@ -1,0 +1,94 @@
+✔ N6a: slow reader receives >= 5 MB /api/quarantine response intact (exact Content-Length & SHA-256) (2420.8311ms)
+✖ N6b: server returns 503 Service Unavailable with Retry-After when worker queue is full (304.7809ms)
+✔ N6c: 1,000 dropped connections leave dashboard responsive with RSS and active sockets near baseline (2553.1609ms)
+✖ N7a: feed builder remembers prior signed feed, removes only withdrawn entries, refuses bad sig / source failure / >10% drop (51.4156ms)
+✖ N7b: client anti-downgrade state, 7-day stale warning, interrupted download preserves old feed, and >10s download timeout (98.6281ms)
+✖ N8: >= 45 version pairs match identically in JS and Blood, < vs <= rules, exact product names, V99 rejected, Could not compare (1.0685ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 2
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5560.7187
+
+✖ failing tests:
+
+test at tests\gate0c-reliability.test.mjs:321:1
+✖ N6b: server returns 503 Service Unavailable with Retry-After when worker queue is full (304.7809ms)
+  AssertionError [ERR_ASSERTION]: Expected at least one 503 Retry-After response when queue is full, got: ["ERR:read ECONNRESET","ERR:read ECONNRESET","ERR:read ECONNRESET","ERR:read ECONNRESET","ERR:read ECONNRESET"]
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:354:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:411:1
+✖ N7a: feed builder remembers prior signed feed, removes only withdrawn entries, refuses bad sig / source failure / >10% drop (51.4156ms)
+  AssertionError [ERR_ASSERTION]: Prior advisory CVE-2025-9001 was dropped!
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:465:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:544:1
+✖ N7b: client anti-downgrade state, 7-day stale warning, interrupted download preserves old feed, and >10s download timeout (98.6281ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - false
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:566:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:640:1
+✖ N8: >= 45 version pairs match identically in JS and Blood, < vs <= rules, exact product names, V99 rejected, Could not compare (1.0685ms)
+  AssertionError [ERR_ASSERTION]: fetch-cve-feed.mjs missing parseFullVersion
+  + actual - expected
+  
+  + 'undefined'
+  - 'function'
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:643:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'undefined',
+    expected: 'function',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
