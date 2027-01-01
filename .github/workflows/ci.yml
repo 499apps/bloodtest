@@ -373,11 +373,16 @@ jobs:
           $env:BLOODTEST_BIN = (Resolve-Path target\bloodtest.exe).Path
           $env:BLOODTEST_FEEDBUILD_BIN = (Resolve-Path target\bloodtest-feedbuild.exe).Path
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
-          node --test tests/gate0c-ui.test.mjs
-          $ec = $LASTEXITCODE
+          for ($i = 1; $i -le 10; $i++) {
+            Write-Host "=== [10x proof] gate0c-ui.test.mjs run $i/10 ==="
+            node --test tests/gate0c-ui.test.mjs
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "=== [10x proof] FAILED on run $i/10 (exit=$LASTEXITCODE) ==="
+              exit $LASTEXITCODE
+            }
+          }
           $sw.Stop()
-          Write-Host ("  [timing] gate0c-ui.test.mjs: {0:N2}s (exit={1})" -f $sw.Elapsed.TotalSeconds, $ec)
-          if ($ec -ne 0) { exit $ec }
+          Write-Host ("  [timing] gate0c-ui.test.mjs (10x): {0:N2}s (exit=0)" -f $sw.Elapsed.TotalSeconds)
 
   windows-gate0b:
     name: Blood (windows-latest) Gate 0b Part ${{ matrix.part }}/2
