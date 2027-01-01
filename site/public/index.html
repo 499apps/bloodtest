@@ -298,7 +298,7 @@
           </article>
           <article class="card">
             <h3>Outdated apps &amp; file scanning</h3>
-            <p><strong>Works (limited baseline).</strong> Ships 12 official-record-verified CVE advisories with full start/end branch ranges, full-part version comparison (flagging unparseable versions as <em>Could not compare</em> with exit code <code>3</code>), optional signed <code>.btfeed</code> V2 ranged feeds (V1 readable) with <code>--state-file</code> anti-downgrade tracking, and EICAR + basic PE/script heuristics. Bundled real-time feeds are planned for Phase 1.</p>
+            <p><strong>Works (limited baseline).</strong> Ships 12 official-record-verified CVE advisories with full start/end branch ranges, full-part version comparison (flagging unparseable versions as <em>Could not compare</em> with exit code <code>3</code>), optional signed <code>.btfeed</code> / gzip <code>.btfeed.gz</code> V2 ranged feeds (13-column with source attribution; 12-column and V1 readable; 64 MiB unpacked cap) with <code>--state-file</code> anti-downgrade tracking, and EICAR + basic PE/script heuristics. Bundled real-time feeds are planned for Phase 1.</p>
           </article>
           <article class="card">
             <h3>Opt-in DPAPI quarantine vault</h3>
