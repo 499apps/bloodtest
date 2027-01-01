@@ -69,7 +69,7 @@ Step-Time "4/5 Parallel Node test suites (non-browser parallel, R1 & browser sui
     tests/security-r2.test.mjs `
     tests/cve-feed.test.mjs `
     tests/backend.test.mjs `
-    --sequential tests/safety-r1.test.mjs tests/gate0b-reliability.test.mjs tests/ui-ux.test.mjs
+    --sequential tests/safety-r1.test.mjs tests/gate0b-reliability.test.mjs tests/gate0c-ui.test.mjs tests/ui-ux.test.mjs
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 

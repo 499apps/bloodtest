@@ -1,0 +1,330 @@
+{
+  "run_at": "2027-01-01T09:02:28.812Z",
+  "results": [
+    {
+      "arm": "A",
+      "iter": 1,
+      "status": 0,
+      "ms": 1783,
+      "preTW": 2695,
+      "postTW": 2708,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 451ms (dap=338ms, port=54640, chrome=chrome.exe, tcp=total=3130 (ESTAB=389 TIME_WAIT=2698 CLOSE_WAIT=1 LISTEN=32 OTHER=10))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=451, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "A",
+      "iter": 2,
+      "status": 0,
+      "ms": 1072,
+      "preTW": 2709,
+      "postTW": 2723,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 421ms (dap=286ms, port=63260, chrome=chrome.exe, tcp=total=3137 (ESTAB=386 TIME_WAIT=2707 CLOSE_WAIT=1 LISTEN=32 OTHER=11))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=421, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "A",
+      "iter": 3,
+      "status": 0,
+      "ms": 1073,
+      "preTW": 2724,
+      "postTW": 2744,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 425ms (dap=287ms, port=49342, chrome=chrome.exe, tcp=total=3152 (ESTAB=382 TIME_WAIT=2725 CLOSE_WAIT=1 LISTEN=32 OTHER=12))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=425, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "A",
+      "iter": 4,
+      "status": 0,
+      "ms": 1223,
+      "preTW": 2744,
+      "postTW": 2762,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 422ms (dap=282ms, port=60462, chrome=chrome.exe, tcp=total=3174 (ESTAB=386 TIME_WAIT=2746 CLOSE_WAIT=1 LISTEN=32 OTHER=9))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=422, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "A",
+      "iter": 5,
+      "status": 0,
+      "ms": 1071,
+      "preTW": 2763,
+      "postTW": 2779,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 423ms (dap=299ms, port=56120, chrome=chrome.exe, tcp=total=3192 (ESTAB=389 TIME_WAIT=2762 CLOSE_WAIT=1 LISTEN=32 OTHER=8))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=423, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "A",
+      "iter": 6,
+      "status": 0,
+      "ms": 1105,
+      "preTW": 2779,
+      "postTW": 2791,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 424ms (dap=292ms, port=63811, chrome=chrome.exe, tcp=total=3205 (ESTAB=386 TIME_WAIT=2772 CLOSE_WAIT=1 LISTEN=32 OTHER=14))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=424, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "A",
+      "iter": 7,
+      "status": 0,
+      "ms": 1102,
+      "preTW": 2794,
+      "postTW": 2807,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 452ms (dap=333ms, port=64106, chrome=chrome.exe, tcp=total=3229 (ESTAB=389 TIME_WAIT=2795 CLOSE_WAIT=1 LISTEN=32 OTHER=12))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=452, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "A",
+      "iter": 8,
+      "status": 0,
+      "ms": 1075,
+      "preTW": 2809,
+      "postTW": 2828,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 430ms (dap=331ms, port=58557, chrome=chrome.exe, tcp=total=3243 (ESTAB=383 TIME_WAIT=2812 CLOSE_WAIT=1 LISTEN=32 OTHER=15))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=430, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "A",
+      "iter": 9,
+      "status": 0,
+      "ms": 1122,
+      "preTW": 2828,
+      "postTW": 2850,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 406ms (dap=284ms, port=55217, chrome=chrome.exe, tcp=total=3262 (ESTAB=387 TIME_WAIT=2827 CLOSE_WAIT=1 LISTEN=32 OTHER=15))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=406, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "A",
+      "iter": 10,
+      "status": 0,
+      "ms": 1073,
+      "preTW": 2851,
+      "postTW": 2857,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 413ms (dap=281ms, port=60617, chrome=chrome.exe, tcp=total=3270 (ESTAB=381 TIME_WAIT=2842 CLOSE_WAIT=1 LISTEN=32 OTHER=14))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=413, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 1,
+      "status": 0,
+      "ms": 1122,
+      "preTW": 3832,
+      "postTW": 3854,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 403ms (dap=296ms, port=54723, chrome=chrome.exe, tcp=total=4261 (ESTAB=387 TIME_WAIT=3835 CLOSE_WAIT=1 LISTEN=32 OTHER=6))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=403, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 2,
+      "status": 0,
+      "ms": 1161,
+      "preTW": 4847,
+      "postTW": 4857,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 416ms (dap=287ms, port=59059, chrome=chrome.exe, tcp=total=5282 (ESTAB=395 TIME_WAIT=4846 CLOSE_WAIT=1 LISTEN=32 OTHER=8))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=416, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 3,
+      "status": 0,
+      "ms": 1236,
+      "preTW": 5844,
+      "postTW": 5862,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 414ms (dap=284ms, port=65503, chrome=chrome.exe, tcp=total=6276 (ESTAB=390 TIME_WAIT=5845 CLOSE_WAIT=1 LISTEN=32 OTHER=8))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=414, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 4,
+      "status": 0,
+      "ms": 1223,
+      "preTW": 6855,
+      "postTW": 6868,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 420ms (dap=294ms, port=55650, chrome=chrome.exe, tcp=total=7272 (ESTAB=379 TIME_WAIT=6853 CLOSE_WAIT=1 LISTEN=32 OTHER=7))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=420, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 5,
+      "status": 0,
+      "ms": 1239,
+      "preTW": 7849,
+      "postTW": 7869,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 450ms (dap=335ms, port=59337, chrome=chrome.exe, tcp=total=8280 (ESTAB=386 TIME_WAIT=7853 CLOSE_WAIT=1 LISTEN=32 OTHER=8))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=450, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 6,
+      "status": 0,
+      "ms": 1263,
+      "preTW": 8851,
+      "postTW": 7865,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 452ms (dap=332ms, port=59884, chrome=chrome.exe, tcp=total=9259 (ESTAB=377 TIME_WAIT=8838 CLOSE_WAIT=1 LISTEN=32 OTHER=11))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=452, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 7,
+      "status": 0,
+      "ms": 1192,
+      "preTW": 8847,
+      "postTW": 8859,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 424ms (dap=296ms, port=59932, chrome=chrome.exe, tcp=total=9265 (ESTAB=378 TIME_WAIT=8849 CLOSE_WAIT=1 LISTEN=32 OTHER=5))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=424, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 8,
+      "status": 0,
+      "ms": 1282,
+      "preTW": 9850,
+      "postTW": 9875,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 455ms (dap=337ms, port=61067, chrome=chrome.exe, tcp=total=10283 (ESTAB=386 TIME_WAIT=9853 CLOSE_WAIT=1 LISTEN=32 OTHER=11))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=455, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 9,
+      "status": 0,
+      "ms": 1229,
+      "preTW": 10856,
+      "postTW": 10874,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 415ms (dap=282ms, port=62973, chrome=chrome.exe, tcp=total=11280 (ESTAB=386 TIME_WAIT=10858 CLOSE_WAIT=0 LISTEN=32 OTHER=4))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=415, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "B",
+      "iter": 10,
+      "status": 0,
+      "ms": 1277,
+      "preTW": 11835,
+      "postTW": 11853,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 443ms (dap=341ms, port=64085, chrome=chrome.exe, tcp=total=12280 (ESTAB=394 TIME_WAIT=11844 CLOSE_WAIT=0 LISTEN=32 OTHER=10))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=443, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "C",
+      "iter": 1,
+      "status": 0,
+      "ms": 1168,
+      "preTW": 11834,
+      "postTW": 11847,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 417ms (dap=292ms, port=64432, chrome=chrome.exe, tcp=total=12274 (ESTAB=392 TIME_WAIT=11840 CLOSE_WAIT=1 LISTEN=32 OTHER=9))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=417, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "C",
+      "iter": 2,
+      "status": 0,
+      "ms": 1276,
+      "preTW": 2637,
+      "postTW": 2635,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 476ms (dap=333ms, port=60487, chrome=chrome.exe, tcp=total=3059 (ESTAB=391 TIME_WAIT=2622 CLOSE_WAIT=0 LISTEN=32 OTHER=14))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=476, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "C",
+      "iter": 3,
+      "status": 0,
+      "ms": 1218,
+      "preTW": 2604,
+      "postTW": 2624,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 456ms (dap=334ms, port=61102, chrome=chrome.exe, tcp=total=3048 (ESTAB=402 TIME_WAIT=2607 CLOSE_WAIT=0 LISTEN=32 OTHER=7))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=456, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "C",
+      "iter": 4,
+      "status": 0,
+      "ms": 1192,
+      "preTW": 2564,
+      "postTW": 2573,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 435ms (dap=282ms, port=61092, chrome=chrome.exe, tcp=total=3003 (ESTAB=408 TIME_WAIT=2556 CLOSE_WAIT=0 LISTEN=32 OTHER=7))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=435, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    },
+    {
+      "arm": "C",
+      "iter": 5,
+      "status": 0,
+      "ms": 1205,
+      "preTW": 2613,
+      "postTW": 2628,
+      "cdpLines": [
+        "[cdp] gate0c-ui-feed-warn: ready in 454ms (dap=332ms, port=60415, chrome=chrome.exe, tcp=total=3061 (ESTAB=410 TIME_WAIT=2609 CLOSE_WAIT=0 LISTEN=32 OTHER=10))",
+        "[cdp] gate0c-ui-feed-warn: closed (exitCode=null, signal=SIGTERM, startMs=454, failedRequests=0)",
+        "ℹ fail 0"
+      ]
+    }
+  ]
+}
