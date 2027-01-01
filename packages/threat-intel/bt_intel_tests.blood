@@ -100,7 +100,7 @@ test "fuzz verify_bundle never traps" (seed: u64, mut random: std.Tape) {
         let _v = verify_bundle(s, trusted.view_of(), 0u64)?
         false
     } catch {
-        BundleError.MalformedHeader | BundleError.UnsupportedFeedFormat | BundleError.InvalidHex | BundleError.UntrustedKey | BundleError.InvalidSignature | BundleError.DowngradeRejected => true
+        BundleError.MalformedHeader | BundleError.UnsupportedFeedFormat | BundleError.InvalidHex | BundleError.UntrustedKey | BundleError.InvalidSignature | BundleError.DowngradeRejected | BundleError.FeedTooLarge | BundleError.InvalidGzip => true
     }
     assert failed
 }
@@ -137,4 +137,40 @@ test "verify_bundle accepts V1 legacy bundle and rejects V99 and unknown V2 rule
         e => Option.Some(e)
     }
     assert br_err == Option.Some(BundleError.UnsupportedFeedFormat)
+}
+
+test "decode_feed_bytes handles gzip round-trip, rejects invalid gzip, and verifies 13-col V2 source column" {
+    let seed = test_seed()
+    let pubkey = std.crypto.ed25519_public(seed)
+    let trusted = Vec.new<[u8; 32]>()
+    trusted.push(pubkey)
+
+    let v2_13 = "[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|7-Zip MotW|Upgrade|lt|*|any|cve5,nvd\n"
+    let signed = sign_bundle(seed, 9u64, "2026-12-31T00:00:00Z", v2_13)
+    let gz = std.compress.gzip.compress(std.bytes.of_str(signed).view_of())
+    assert is_gzip_bytes(gz.view_of())
+    let decoded = decode_feed_bytes(gz.view_of())?
+    let ver = verify_bundle(decoded, trusted.view_of(), 9u64)?
+    assert ver.format_version == 2u32
+    assert ver.version == 9u64
+
+    // Invalid gzip header/body must fail with InvalidGzip.
+    let bad_gz = [0x1fu8, 0x8bu8, 0x08u8, 0x00u8, 0xffu8, 0xffu8]
+    let gz_err: Option<BundleError> = try {
+        let _d = decode_feed_bytes(bad_gz)?
+        Option.None
+    } catch {
+        e => Option.Some(e)
+    }
+    assert gz_err == Option.Some(BundleError.InvalidGzip)
+
+    // Invalid column-13 source tag must fail closed with UnsupportedFeedFormat.
+    let bad_src = sign_bundle(seed, 10u64, "2026-12-31T00:00:00Z", "[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|x|y|lt|*|any|bogus\n")
+    let bs_err: Option<BundleError> = try {
+        let _v = verify_bundle(bad_src, trusted.view_of(), 1u64)?
+        Option.None
+    } catch {
+        e => Option.Some(e)
+    }
+    assert bs_err == Option.Some(BundleError.UnsupportedFeedFormat)
 }

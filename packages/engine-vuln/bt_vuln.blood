@@ -283,7 +283,7 @@ pub fn compare_full_versions(a: FullVersion, b: FullVersion) -> i32 {
     }
 }
 
-/// Lower-bound version rule for affected ranges (V2 12-column `.btfeed` format).
+/// Lower-bound version rule for affected ranges (V2 12-/13-column `.btfeed` format).
 @derive(Copy, Eq, Show)
 pub enum StartRule {
     /// No lower bound (`*`).

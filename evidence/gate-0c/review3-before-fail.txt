@@ -1,0 +1,114 @@
+✖ PR5-R3-1: per-source merge keeps NVD ranges on routine CVE.org update, keeps old ranges on unusable fresh record, and still replaces lower corrected version (32.3742ms)
+✖ PR5-R3-2: Chrome version==lessThan parses as before-X and zero-match empty ranges are never stored and counted (1.1764ms)
+✖ PR5-R3-3: parseCve5Record parses text version ranges (<, <=, >= .. <) from saved CVE-2024-32002, CVE-2024-32004, and CVE-2024-52006 (1.1973ms)
+✖ PR5-R3-4: Firefox ESR CVE-2024-9680 prefers NVD bounded ranges in merged feed, splits CVE.org-only branches, and reports unclear branches without guessing (1.9297ms)
+✖ PR5-R3-5: exact-version pruning never merges disjoint versions, gzip .btfeed.gz enforces unpacked size limit & signature before use, and old feeds remain readable (1.0563ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 0
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 206.6353
+
+✖ failing tests:
+
+test at tests\gate0c-reliability.test.mjs:1745:1
+✖ PR5-R3-1: per-source merge keeps NVD ranges on routine CVE.org update, keeps old ranges on unusable fresh record, and still replaces lower corrected version (32.3742ms)
+  AssertionError [ERR_ASSERTION]: Expected non-empty source attribution on every merged advisory row; got {"cve_id":"CVE-2024-4671","product":"chrome","ecosystem":"windows_app","start_version":"*","start_rule":"any","fixed_before":"124.0.6367.201","target_version":"124.0.6367.201","version_rule":"lt","cvss_x10":96,"cisa_kev":false,"severity":"critical","summary":"Use after free in Visuals in Google Chrome prior to 124.0.6367.201 allowed a remote attacker who had compromised the renderer process to potentially perform a sandbox escape via a crafted HTML page. (","fix_hint":"Upgrade chrome to >= 124.0.6367.201 or run: winget upgrade --id Google.Chrome"}
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1766:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1828:1
+✖ PR5-R3-2: Chrome version==lessThan parses as before-X and zero-match empty ranges are never stored and counted (1.1764ms)
+  AssertionError [ERR_ASSERTION]: Expected Chrome version==lessThan to parse as start_rule=any, got {"cve_id":"CVE-2026-153096","product":"chrome","ecosystem":"windows_app","start_version":"159.0.8154.107","start_rule":"gte","fixed_before":"159.0.8154.107","target_version":"159.0.8154.107","version_rule":"lt","cvss_x10":88,"cisa_kev":false,"severity":"high","summary":"Type confusion in V8 in Google Chrome prior to 159.0.8154.107 allowed a remote attacker to execute arbitrary code inside the sandbox via a crafted HTML page. (Chromium security severity: High)","fix_hint":"Upgrade chrome to >= 159.0.8154.107 or run: winget upgrade --id Google.Chrome"}
+  
+  'gte' !== 'any'
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1834:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'gte',
+    expected: 'any',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1870:1
+✖ PR5-R3-3: parseCve5Record parses text version ranges (<, <=, >= .. <) from saved CVE-2024-32002, CVE-2024-32004, and CVE-2024-52006 (1.1973ms)
+  AssertionError [ERR_ASSERTION]: Expected >=6 ranges for CVE-2024-32002 CVE5, got 3
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1880:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1905:1
+✖ PR5-R3-4: Firefox ESR CVE-2024-9680 prefers NVD bounded ranges in merged feed, splits CVE.org-only branches, and reports unclear branches without guessing (1.9297ms)
+  AssertionError [ERR_ASSERTION]: Patched 115.16.1 MUST NOT be flagged: [{"cve_id":"CVE-2024-9680","product":"firefox-esr","ecosystem":"windows_app","start_version":"*","start_rule":"any","fixed_before":"115.16.1","target_version":"115.16.1","version_rule":"lt","cvss_x10":98,"cisa_kev":false,"severity":"critical","summary":"An attacker was able to achieve code execution in the content process by exploiting a use-after-free in Animation timelines. We have had reports of this vulnerability being exploited in the wild. This","fix_hint":"Upgrade firefox-esr to >= 115.16.1 or run: winget upgrade --id Mozilla.Firefox.ESR"},{"cve_id":"CVE-2024-9680","product":"firefox-esr","ecosystem":"windows_app","start_version":"*","start_rule":"any","fixed_before":"128.3.1","target_version":"128.3.1","version_rule":"lt","cvss_x10":98,"cisa_kev":false,"severity":"critical","summary":"An attacker was able to achieve code execution in the content process by exploiting a use-after-free in Animation timelines. We have had reports of this vulnerability being exploited in the wild. This","fix_hint":"Upgrade firefox-esr to >= 128.3.1 or run: winget upgrade --id Mozilla.Firefox.ESR"},{"cve_id":"CVE-2024-9680","product":"firefox-esr","ecosystem":"windows_app","start_version":"128.1.0","start_rule":"gte","fixed_before":"128.3.1","target_version":"128.3.1","version_rule":"lt","cvss_x10":98,"cisa_kev":false,"severity":"critical","summary":"An attacker was able to achieve code execution in the content process by exploiting a use-after-free in Animation timelines. We have had reports of this vulnerability being exploited in the wild. This","fix_hint":"Upgrade firefox-esr to >= 128.3.1 or run: winget upgrade --id Mozilla.Firefox.ESR"}]
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1916:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0c-reliability.test.mjs:1957:1
+✖ PR5-R3-5: exact-version pruning never merges disjoint versions, gzip .btfeed.gz enforces unpacked size limit & signature before use, and old feeds remain readable (1.0563ms)
+  AssertionError [ERR_ASSERTION]: Expected exported pruneCoveredExactRows helper
+  + actual - expected
+  
+  + 'undefined'
+  - 'function'
+  
+      at TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0c-reliability.test.mjs:1959:10)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'undefined',
+    expected: 'function',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -391,11 +391,16 @@ pub fn main() -> u8 {
                         return 2u8
                     }
                     let Option.Some(pk) = bt_intel.decode_hex_32(pk_hex) else { return 2u8 }
-                    let feed_opt: Option<str> = try {
-                        Option.Some(std.sys.Fs.read_text(fp)?)
+                    let feed_raw_opt: Option<std.bytes.Bytes> = try {
+                        Option.Some(std.sys.Fs.read_regular_bounded(fp, bt_intel.MAX_FEED_UNPACKED_BYTES)?)
                     } catch {
                         std.sys.IoError { .. } => Option.None
-                        std.Malformed { .. } => Option.None
+                    }
+                    let Option.Some(fraw) = feed_raw_opt else { return 2u8 }
+                    let feed_opt: Option<str> = try {
+                        Option.Some(bt_intel.decode_feed_bytes(fraw.view_of())?)
+                    } catch {
+                        bt_intel.BundleError.MalformedHeader | bt_intel.BundleError.UnsupportedFeedFormat | bt_intel.BundleError.InvalidHex | bt_intel.BundleError.UntrustedKey | bt_intel.BundleError.InvalidSignature | bt_intel.BundleError.DowngradeRejected | bt_intel.BundleError.FeedTooLarge | bt_intel.BundleError.InvalidGzip => Option.None
                     }
                     let Option.Some(ftxt) = feed_opt else { return 2u8 }
                     let trusted = Vec.new<[u8; 32]>()
@@ -403,7 +408,7 @@ pub fn main() -> u8 {
                     let ver_opt: Option<bt_intel.VerifiedBundle> = try {
                         Option.Some(bt_intel.verify_bundle(ftxt, trusted.view_of(), 0u64)?)
                     } catch {
-                        bt_intel.BundleError.MalformedHeader | bt_intel.BundleError.UnsupportedFeedFormat | bt_intel.BundleError.InvalidHex | bt_intel.BundleError.UntrustedKey | bt_intel.BundleError.InvalidSignature | bt_intel.BundleError.DowngradeRejected => Option.None
+                        bt_intel.BundleError.MalformedHeader | bt_intel.BundleError.UnsupportedFeedFormat | bt_intel.BundleError.InvalidHex | bt_intel.BundleError.UntrustedKey | bt_intel.BundleError.InvalidSignature | bt_intel.BundleError.DowngradeRejected | bt_intel.BundleError.FeedTooLarge | bt_intel.BundleError.InvalidGzip => Option.None
                     }
                     let Option.Some(vb) = ver_opt else {
                         let _ok = write_out("error: feed verification failed\n")

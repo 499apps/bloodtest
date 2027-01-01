@@ -6,9 +6,9 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 
 import * as feedMod from "../scripts/fetch-cve-feed.mjs";
-import { launchCdpBrowser } from "./cdp-helper.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const N8_FIXTURES = JSON.parse(
@@ -1160,20 +1160,16 @@ test("PR5-Fix5: intel-feed.yml requires 404 for backfill & pins BLOODTEST_FEED_P
   }
 });
 
-test("PR5-Fix6: per-pubkey state, read-only verify warning, empty state rejected, future date warning, dashboard feed alert", async () => {
+test("PR5-Fix6: per-pubkey state, read-only verify warning, empty state rejected, future date warning (dashboard check moved to tests/gate0c-ui.test.mjs)", async () => {
   const { cli, feedbuild } = getBins();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-fix6-"));
-  let uiProc = null;
-  let browser = null;
   try {
     const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
-    const staleIso = new Date(Date.now() - 10 * 86400 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
     const samplePayload = "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|7-Zip MotW bypass|Upgrade 7-Zip|lt|*|any\n";
 
     const pubA500 = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "a500", payload: samplePayload, version: 500, created: nowIso, seedHex: "aa".repeat(32) });
     const pubA400 = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "a400", payload: samplePayload, version: 400, created: nowIso, seedHex: "aa".repeat(32) });
     const pubB10 = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "b10", payload: samplePayload, version: 10, created: nowIso, seedHex: "bb".repeat(32) });
-    const pubOld = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "old", payload: samplePayload, version: 5, created: staleIso, seedHex: "cc".repeat(32) });
     const pubFut = signBundleWithFeedbuild(feedbuild, tmpDir, { name: "fut", payload: samplePayload, version: 6, created: "2099-01-01T00:00:00Z", seedHex: "dd".repeat(32) });
 
     // 1. Per-pubkey state in shared folder: Pub A v500 must NOT block Pub B v10, while Pub A v400 is still blocked.
@@ -1207,37 +1203,7 @@ test("PR5-Fix6: per-pubkey state, read-only verify warning, empty state rejected
     const futJson = JSON.parse(futRes.stdout);
     assert.equal(futJson.future_dated, true, `Expected future_dated=true: ${futRes.stdout}`);
     assert.match(futJson.warning || "", /future/i);
-
-    // 5. Dashboard shows stale-feed warning banner when started with an old feed.
-    const port = await new Promise((resolve, reject) => {
-      const s = net.createServer();
-      s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close((e) => (e ? reject(e) : resolve(p))); });
-    });
-    const base = `http://127.0.0.1:${port}`;
-    uiProc = spawn(cli, ["ui", "--demo", "--port", String(port), "--feed", pubOld.feedPath, "--pubkey", pubOld.pubkey, "--state-file", path.join(tmpDir, "ui-old.state")], {
-      cwd: ROOT, stdio: ["ignore", "pipe", "pipe"],
-    });
-    const token = await new Promise((resolve, reject) => {
-      let buf = "";
-      const timer = setTimeout(() => reject(new Error(`UI failed to start: ${buf}`)), 10000);
-      uiProc.stdout.on("data", (d) => {
-        buf += String(d);
-        const m = buf.match(/token=([0-9a-f]+)/i);
-        if (m) { clearTimeout(timer); resolve(m[1]); }
-      });
-      uiProc.once("exit", (code) => { clearTimeout(timer); reject(new Error(`UI exited early (${code}): ${buf}`)); });
-    });
-
-    browser = await launchCdpBrowser({ label: "pr5-fix6-feed-warn" });
-    await browser.setViewport(1280, 800);
-    await browser.goto(`${base}/?token=${token}`);
-    await browser.waitFor(`(() => { const el = document.getElementById('feed-warn'); return el && !el.classList.contains('hide') && /days old|stale/i.test(el.textContent || ''); })()`, 10000);
-    const healthData = await browser.eval(`fetch('/api/health').then(r => r.json())`);
-    assert.equal(healthData.feed?.stale, true, `Expected /api/health feed.stale=true, got ${JSON.stringify(healthData.feed)}`);
-    assert.match(healthData.feed?.warning || "", /days old|stale/i);
   } finally {
-    if (browser) await browser.close();
-    if (uiProc && uiProc.exitCode === null) { try { uiProc.kill("SIGTERM"); } catch { /* ignore */ } }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
@@ -1442,7 +1408,7 @@ test("PR5-R2-2: full history loads on existing feed (daily/V1->V2), delta cursor
   }
 });
 
-test("PR5-R2-3: ranged multi-branch matching across all 8 apps matches saved official records in JS and Blood (V2 12-col + V1 compat)", () => {
+test("PR5-R2-3: ranged multi-branch matching across all 8 apps matches saved official records in JS and Blood (V2 13-col + 12-col/V1 compat)", () => {
   const { cli, feedbuild, harness } = getBins();
   assert.equal(typeof feedMod.isVersionInRange, "function", "fetch-cve-feed.mjs must export isVersionInRange");
 
@@ -1522,12 +1488,12 @@ test("PR5-R2-3: ranged multi-branch matching across all 8 apps matches saved off
   assert.equal(expOf("openssl", "1.1.1"), false, "OpenSSL 1.1.1 must be SAFE for CVE-2022-3602");
   assert.equal(expOf("openssl", "3.0.6"), true, "OpenSSL 3.0.6 must be VULNERABLE for CVE-2022-3602");
 
-  // Render V2 12-column payload, sign it, and verify EVERY SINGLE probe in Blood!
+  // Render V2 13-column payload (col 13 = sources), sign it, and verify EVERY SINGLE probe in Blood!
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-r2-3-"));
   try {
     const payload = feedMod.renderBtfeedPayload({ advisories: allAdvisories });
     const advLine = payload.split(/\r?\n/).find((l) => l.startsWith("CVE-"));
-    assert.equal(advLine.split("|").length, 12, `V2 advisory row must have 12 columns, got ${advLine.split("|").length}: ${advLine}`);
+    assert.equal(advLine.split("|").length, 13, `V2 advisory row must have 13 columns, got ${advLine.split("|").length}: ${advLine}`);
 
     const seedHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const seedPath = path.join(tmpDir, "seed.hex");
@@ -1719,5 +1685,322 @@ test("PR5-R2-6: help text and README include missing quarantine restore / ui / f
   assert.match(readme, /30-second|30 s/, "README.md must document 30s curl timeout for feed sync");
   assert.match(readme, /45-second|45 s/, "README.md must document 45s outer timeout for feed sync");
   assert.match(security, /30-second|30 s/, "SECURITY.md must document 30s feed sync timeout");
+  assert.match(security, /FEED_DOWNLOAD_TIMEOUT_NS/, "SECURITY.md must name FEED_DOWNLOAD_TIMEOUT_NS");
+  assert.equal(security.includes("FEED_SYNC_TIMEOUT_NS"), false, "SECURITY.md must not reference wrong name FEED_SYNC_TIMEOUT_NS");
+  assert.match(readme, /FEED_DOWNLOAD_TIMEOUT_NS/, "README.md must name FEED_DOWNLOAD_TIMEOUT_NS");
+  assert.equal(readme.includes("FEED_SYNC_TIMEOUT_NS"), false, "README.md must not reference wrong name FEED_SYNC_TIMEOUT_NS");
   assert.match(arch, /30\s*s/, "docs/ARCHITECTURE.md must document 30 s feed sync timeout");
+});
+
+// =====================================================================
+// PR #5 Round 3 Review Fixes (Items 1–5) — Failing Tests First
+// =====================================================================
+
+function loadOfficialBundle(cveId) {
+  return JSON.parse(
+    fs.readFileSync(path.join(ROOT, "tests", "fixtures", "official-cves", `${cveId}.json`), "utf8")
+  );
+}
+
+function anyRowMatches(rows, cveId, product, version) {
+  return rows.some(
+    (r) =>
+      r.cve_id === cveId &&
+      r.product === product &&
+      feedMod.isVersionInRange(version, r.start_version, r.start_rule, r.target_version, r.version_rule)
+  );
+}
+
+test("PR5-R3-1: per-source merge keeps NVD ranges on routine CVE.org update, keeps old ranges on unusable fresh record, and still replaces lower corrected version", () => {
+  const f7965 = loadOfficialBundle("CVE-2024-7965");
+  const f4671 = loadOfficialBundle("CVE-2024-4671");
+  const f32004 = loadOfficialBundle("CVE-2024-32004");
+  const f11477 = loadOfficialBundle("CVE-2024-11477");
+
+  // Initial full build: NVD + CVE.org
+  const initialFresh = [
+    ...feedMod.parseNvd2Record(f7965.nvd),
+    ...feedMod.parseCve5Record(f7965.cve5),
+    ...feedMod.parseNvd2Record(f4671.nvd),
+    ...feedMod.parseCve5Record(f4671.cve5),
+    ...feedMod.parseNvd2Record(f32004.nvd),
+    ...feedMod.parseCve5Record(f32004.cve5),
+  ];
+  const fullMerged = feedMod.mergeAdvisoriesWithMemory([], initialFresh);
+  assert.ok(fullMerged.advisories.length > 0, "Expected non-empty initial merged feed");
+  assert.equal(anyRowMatches(fullMerged.advisories, "CVE-2024-7965", "chrome", "127.0.6533.120"), true);
+  assert.equal(anyRowMatches(fullMerged.advisories, "CVE-2024-4671", "chrome", "124.0.6367.78"), true);
+  assert.equal(anyRowMatches(fullMerged.advisories, "CVE-2024-32004", "git", "2.43.0"), true);
+  // Every emitted row must record source attribution.
+  assert.ok(
+    fullMerged.advisories.every((r) => typeof r.sources === "string" && r.sources.length > 0),
+    `Expected non-empty source attribution on every merged advisory row; got ${JSON.stringify(fullMerged.advisories[0])}`
+  );
+
+  // Routine update containing ONLY CVE.org records (no NVD)
+  const routineUpdate = [
+    ...feedMod.parseCve5Record(f7965.cve5),
+    ...feedMod.parseCve5Record(f4671.cve5),
+    ...feedMod.parseCve5Record(f32004.cve5),
+  ];
+  const afterRoutine = feedMod.mergeAdvisoriesWithMemory(fullMerged.advisories, routineUpdate);
+  assert.equal(
+    anyRowMatches(afterRoutine.advisories, "CVE-2024-7965", "chrome", "127.0.6533.120"),
+    true,
+    "Routine CVE.org update must NOT remove NVD range for Chrome 127.0.6533.120 / CVE-2024-7965"
+  );
+  assert.equal(
+    anyRowMatches(afterRoutine.advisories, "CVE-2024-4671", "chrome", "124.0.6367.78"),
+    true,
+    "Routine CVE.org update must NOT remove NVD range for Chrome 124.0.6367.78 / CVE-2024-4671"
+  );
+  assert.equal(
+    anyRowMatches(afterRoutine.advisories, "CVE-2024-32004", "git", "2.43.0"),
+    true,
+    "Routine CVE.org update must NOT remove NVD range for Git 2.43.0 / CVE-2024-32004"
+  );
+  // NVD source tag must still be preserved on NVD rows.
+  assert.ok(
+    afterRoutine.advisories.some((r) => r.cve_id === "CVE-2024-7965" && r.product === "chrome" && String(r.sources || "").includes("nvd")),
+    "Expected NVD source tag preserved after routine CVE.org-only update"
+  );
+
+  // Unusable fresh record (0 usable ranges) must keep prior ranges and report count in metadata.
+  const unusableRec = {
+    cveMetadata: { cveId: "CVE-2024-7965", state: "PUBLISHED" },
+    containers: { cna: { affected: [{ vendor: "Google", product: "Chrome", versions: [{ version: "unspecified", status: "affected" }] }], descriptions: [{ lang: "en", value: "Test" }] } },
+  };
+  assert.equal(feedMod.parseCve5Record(unusableRec).length, 0);
+  const afterUnusable = feedMod.mergeAdvisoriesWithMemory(afterRoutine.advisories, [], new Set(), undefined, {
+    unusableFreshRecords: ["CVE-2024-7965"],
+  });
+  assert.equal(anyRowMatches(afterUnusable.advisories, "CVE-2024-7965", "chrome", "127.0.6533.120"), true);
+  assert.equal(afterUnusable.unusable_fresh_records, 1, "Expected unusable_fresh_records=1");
+
+  // Corrected lower version (7-Zip 24.07) must STILL replace older wrong 24.9.0 (both legacy and same-source).
+  const wrongLegacy = [{
+    cve_id: "CVE-2024-11477", product: "7-zip", ecosystem: "windows_app",
+    start_version: "*", start_rule: "any", target_version: "24.9.0", fixed_before: "24.9.0",
+    version_rule: "lt", cvss_x10: 78, cisa_kev: false, severity: "high",
+    summary: "Old wrong 7-Zip fixed version", fix_hint: "Upgrade", sources: "legacy",
+  }];
+  const fresh11477 = feedMod.parseCve5Record(f11477.cve5);
+  const fixedLegacy = feedMod.mergeAdvisoriesWithMemory(wrongLegacy, fresh11477);
+  assert.equal(anyRowMatches(fixedLegacy.advisories, "CVE-2024-11477", "7-zip", "24.07"), false, "24.07 must NOT be flagged after lower corrected fix replaces legacy 24.9.0");
+  assert.equal(anyRowMatches(fixedLegacy.advisories, "CVE-2024-11477", "7-zip", "24.06"), true, "24.06 must be flagged for CVE-2024-11477");
+
+  const wrongSameSource = [{ ...wrongLegacy[0], sources: "cve5" }];
+  const fixedSameSource = feedMod.mergeAdvisoriesWithMemory(wrongSameSource, fresh11477);
+  assert.equal(anyRowMatches(fixedSameSource.advisories, "CVE-2024-11477", "7-zip", "24.07"), false, "24.07 must NOT be flagged after same-source lower fix replaces 24.9.0");
+});
+
+test("PR5-R3-2: Chrome version==lessThan parses as before-X and zero-match empty ranges are never stored and counted", () => {
+  const f153096 = loadOfficialBundle("CVE-2026-153096");
+  const rows = feedMod.parseCve5Record(f153096.cve5);
+  assert.ok(rows.length >= 1, `Expected Chrome CVE-2026-153096 to produce >=1 usable range, got ${JSON.stringify(rows)}`);
+  const r = rows.find((x) => x.product === "chrome");
+  assert.ok(r, "Expected chrome row for CVE-2026-153096");
+  assert.equal(r.start_rule, "any", `Expected Chrome version==lessThan to parse as start_rule=any, got ${JSON.stringify(r)}`);
+  assert.equal(r.start_version, "*", `Expected start_version='*', got ${JSON.stringify(r)}`);
+  assert.equal(r.target_version, "159.0.8154.107");
+  assert.equal(r.version_rule, "lt");
+  assert.equal(anyRowMatches(rows, "CVE-2026-153096", "chrome", "159.0.8154.106"), true);
+  assert.equal(anyRowMatches(rows, "CVE-2026-153096", "chrome", "159.0.8154.107"), false);
+
+  // Impossible/empty ranges from non-Chrome CVE.org & NVD records must be dropped and counted.
+  assert.equal(typeof feedMod.isEmptyRange, "function", "Expected exported isEmptyRange helper");
+  assert.equal(feedMod.isEmptyRange("2.44.3", "gte", "2.44.3", "lt"), true);
+  assert.equal(feedMod.isEmptyRange("2.0.0", "gt", "2.0.0", "lte"), true);
+  assert.equal(feedMod.isEmptyRange("3.0.0", "gte", "2.0.0", "lt"), true);
+  assert.equal(feedMod.isEmptyRange("2.44.3", "gte", "2.44.3", "lte"), false);
+  assert.equal(feedMod.isEmptyRange("*", "any", "159.0.8154.107", "lt"), false);
+
+  const f52006 = loadOfficialBundle("CVE-2024-52006");
+  const nvd52006 = feedMod.parseNvd2Record(f52006.nvd);
+  // NVD CVE-2024-52006 has si=2.44.3, ee=2.44.3 (empty range!) — must never appear.
+  assert.equal(
+    nvd52006.some((x) => feedMod.isEmptyRange(x.start_version, x.start_rule, x.target_version, x.version_rule)),
+    false,
+    `Empty range leaked from parseNvd2Record(CVE-2024-52006): ${JSON.stringify(nvd52006)}`
+  );
+
+  const mergedEmpty = feedMod.mergeAdvisoriesWithMemory([], [
+    {
+      cve_id: "CVE-2025-99901", product: "git", ecosystem: "windows_app",
+      start_version: "2.44.3", start_rule: "gte", target_version: "2.44.3", fixed_before: "2.44.3",
+      version_rule: "lt", cvss_x10: 70, cisa_kev: false, severity: "high",
+      summary: "Impossible empty range", fix_hint: "Upgrade", source: "nvd",
+    },
+  ]);
+  assert.equal(mergedEmpty.advisories.length, 0, "Empty range must never be stored");
+  assert.equal(mergedEmpty.empty_ranges_dropped, 1, "Expected empty_ranges_dropped=1");
+});
+
+test("PR5-R3-3: parseCve5Record parses text version ranges (<, <=, >= .. <) from saved CVE-2024-32002, CVE-2024-32004, and CVE-2024-52006", () => {
+  const f32002 = loadOfficialBundle("CVE-2024-32002");
+  const f32004 = loadOfficialBundle("CVE-2024-32004");
+  const f52006 = loadOfficialBundle("CVE-2024-52006");
+
+  const r32002 = feedMod.parseCve5Record(f32002.cve5);
+  const r32004 = feedMod.parseCve5Record(f32004.cve5);
+  const r52006 = feedMod.parseCve5Record(f52006.cve5);
+
+  // CVE-2024-32002: < 2.39.4, >= 2.43.0 < 2.43.4, = 2.45.0
+  assert.ok(r32002.length >= 6, `Expected >=6 ranges for CVE-2024-32002 CVE5, got ${r32002.length}`);
+  assert.equal(anyRowMatches(r32002, "CVE-2024-32002", "git", "2.39.3"), true);
+  assert.equal(anyRowMatches(r32002, "CVE-2024-32002", "git", "2.39.4"), false);
+  assert.equal(anyRowMatches(r32002, "CVE-2024-32002", "git", "2.43.3"), true);
+  assert.equal(anyRowMatches(r32002, "CVE-2024-32002", "git", "2.43.4"), false);
+  assert.equal(anyRowMatches(r32002, "CVE-2024-32002", "git", "2.45.0"), true);
+  assert.equal(anyRowMatches(r32002, "CVE-2024-32002", "git", "2.45.1"), false);
+
+  // CVE-2024-32004: >= 2.43.0 < 2.43.4, < 2.39.4, = 2.44.0
+  assert.ok(r32004.length >= 6, `Expected >=6 ranges for CVE-2024-32004 CVE5, got ${r32004.length}`);
+  assert.equal(anyRowMatches(r32004, "CVE-2024-32004", "git", "2.43.0"), true);
+  assert.equal(anyRowMatches(r32004, "CVE-2024-32004", "git", "2.43.4"), false);
+
+  // CVE-2024-52006: <= 2.40.3, >= 2.41.0 <= 2.41.2, >= 2.47.0 < 2.47.2, = 2.48.0
+  assert.ok(r52006.length >= 8, `Expected >=8 ranges for CVE-2024-52006 CVE5, got ${r52006.length}`);
+  assert.equal(anyRowMatches(r52006, "CVE-2024-52006", "git", "2.40.3"), true);
+  assert.equal(anyRowMatches(r52006, "CVE-2024-52006", "git", "2.40.4"), false);
+  assert.equal(anyRowMatches(r52006, "CVE-2024-52006", "git", "2.41.2"), true);
+  assert.equal(anyRowMatches(r52006, "CVE-2024-52006", "git", "2.41.3"), false);
+  assert.equal(anyRowMatches(r52006, "CVE-2024-52006", "git", "2.47.1"), true);
+  assert.equal(anyRowMatches(r52006, "CVE-2024-52006", "git", "2.47.2"), false);
+  assert.equal(anyRowMatches(r52006, "CVE-2024-52006", "git", "2.48.0"), true);
+  assert.equal(anyRowMatches(r52006, "CVE-2024-52006", "git", "2.48.1"), false);
+});
+
+test("PR5-R3-4: Firefox ESR CVE-2024-9680 prefers NVD bounded ranges in merged feed, splits CVE.org-only branches, and reports unclear branches without guessing", () => {
+  const { feedbuild, harness } = getBins();
+  const f9680 = loadOfficialBundle("CVE-2024-9680");
+
+  // 1) Final merged feed (NVD + CVE.org) — check both JS AND Blood audit engine via harness.
+  const mergedBoth = feedMod.mergeAdvisoriesWithMemory([], [
+    ...feedMod.parseNvd2Record(f9680.nvd),
+    ...feedMod.parseCve5Record(f9680.cve5),
+  ]);
+  const esrRows = mergedBoth.advisories.filter((r) => r.cve_id === "CVE-2024-9680" && r.product === "firefox-esr");
+  assert.equal(anyRowMatches(esrRows, "CVE-2024-9680", "firefox-esr", "115.16.0"), true, `115.16.0 must be flagged: ${JSON.stringify(esrRows)}`);
+  assert.equal(anyRowMatches(esrRows, "CVE-2024-9680", "firefox-esr", "115.16.1"), false, `Patched 115.16.1 MUST NOT be flagged: ${JSON.stringify(esrRows)}`);
+  assert.equal(anyRowMatches(esrRows, "CVE-2024-9680", "firefox-esr", "128.3.0"), true, `128.3.0 must be flagged: ${JSON.stringify(esrRows)}`);
+  assert.equal(anyRowMatches(esrRows, "CVE-2024-9680", "firefox-esr", "128.3.1"), false, `Patched 128.3.1 MUST NOT be flagged: ${JSON.stringify(esrRows)}`);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-r3-4-"));
+  try {
+    const payload = feedMod.renderBtfeedPayload({ advisories: mergedBoth.advisories });
+    const bundle = signBundleWithFeedbuild(feedbuild, tmpDir, {
+      name: "r3-9680",
+      payload,
+      version: 2027010101,
+      created: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      seedHex: "44".repeat(32),
+    });
+    const itemsPath = path.join(tmpDir, "items.txt");
+    for (const [ver, expectHit] of [["115.16.0", true], ["115.16.1", false], ["128.3.0", true], ["128.3.1", false]]) {
+      fs.writeFileSync(itemsPath, `Mozilla Firefox ESR (x64 en-US)|${ver}|windows_app\n`, "utf8");
+      const r = spawnSync(harness, ["audit-items", "--items", itemsPath, "--feed", bundle.feedPath, "--pubkey", bundle.pubkey, "--json"], {
+        cwd: ROOT, encoding: "utf8",
+      });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      const hit = (JSON.parse(r.stdout).vulnerabilities || []).some((v) => v.cve === "CVE-2024-9680");
+      assert.equal(hit, expectHit, `audit-items Firefox ESR ${ver} expected hit=${expectHit}, got ${hit}: ${r.stdout}`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 2) CVE.org-only (< 115.16.1 and < 128.3.1): distinct major branches -> separated without flagging 115.16.1.
+  const cve5Only = feedMod.mergeAdvisoriesWithMemory([], feedMod.parseCve5Record(f9680.cve5));
+  const esrCve5 = cve5Only.advisories.filter((r) => r.cve_id === "CVE-2024-9680" && r.product === "firefox-esr");
+  assert.equal(anyRowMatches(esrCve5, "CVE-2024-9680", "firefox-esr", "115.16.0"), true);
+  assert.equal(anyRowMatches(esrCve5, "CVE-2024-9680", "firefox-esr", "115.16.1"), false, `CVE.org-only 115.16.1 MUST NOT be flagged: ${JSON.stringify(esrCve5)}`);
+  assert.equal(anyRowMatches(esrCve5, "CVE-2024-9680", "firefox-esr", "128.3.0"), true);
+  assert.equal(anyRowMatches(esrCve5, "CVE-2024-9680", "firefox-esr", "128.3.1"), false);
+
+  // 3) Unclear multi-branch CVE.org input (same major.minor): do NOT guess, report in metadata.
+  const unclear = feedMod.mergeAdvisoriesWithMemory([], [
+    { cve_id: "CVE-2025-88801", product: "firefox-esr", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "128.3.1", fixed_before: "128.3.1", version_rule: "lt", cvss_x10: 80, cisa_kev: false, severity: "high", summary: "unclear A", fix_hint: "Upgrade", source: "cve5" },
+    { cve_id: "CVE-2025-88801", product: "firefox-esr", ecosystem: "windows_app", start_version: "*", start_rule: "any", target_version: "128.3.5", fixed_before: "128.3.5", version_rule: "lt", cvss_x10: 80, cisa_kev: false, severity: "high", summary: "unclear B", fix_hint: "Upgrade", source: "cve5" },
+  ]);
+  assert.equal(unclear.unclear_multi_branch_cves, 1, `Expected unclear_multi_branch_cves=1, got ${JSON.stringify(unclear)}`);
+});
+
+test("PR5-R3-5: exact-version pruning never merges disjoint versions, gzip .btfeed.gz enforces unpacked size limit & signature before use, and old feeds remain readable", () => {
+  const { cli, feedbuild, harness } = getBins();
+  assert.equal(typeof feedMod.pruneCoveredExactRows, "function", "Expected exported pruneCoveredExactRows helper");
+
+  const pruned = feedMod.pruneCoveredExactRows([
+    // Range covering 1.0.2 and 1.0.4
+    { cve_id: "CVE-2025-77701", product: "git", ecosystem: "windows_app", start_version: "1.0.0", start_rule: "gte", target_version: "1.0.5", fixed_before: "1.0.5", version_rule: "lt", cvss_x10: 70, cisa_kev: false, severity: "high", summary: "range", fix_hint: "Upgrade", sources: "nvd" },
+    // Covered exact row -> must be removed
+    { cve_id: "CVE-2025-77701", product: "git", ecosystem: "windows_app", start_version: "1.0.2", start_rule: "gte", target_version: "1.0.2", fixed_before: "1.0.2", version_rule: "lte", cvss_x10: 70, cisa_kev: true, severity: "high", summary: "exact covered", fix_hint: "Upgrade", sources: "nvd" },
+    // Disjoint exact rows -> must NEVER be merged into a range covering 2.0.2
+    { cve_id: "CVE-2025-77702", product: "git", ecosystem: "windows_app", start_version: "2.0.1", start_rule: "gte", target_version: "2.0.1", fixed_before: "2.0.1", version_rule: "lte", cvss_x10: 70, cisa_kev: false, severity: "high", summary: "exact A", fix_hint: "Upgrade", sources: "nvd" },
+    { cve_id: "CVE-2025-77702", product: "git", ecosystem: "windows_app", start_version: "2.0.3", start_rule: "gte", target_version: "2.0.3", fixed_before: "2.0.3", version_rule: "lte", cvss_x10: 70, cisa_kev: false, severity: "high", summary: "exact B", fix_hint: "Upgrade", sources: "nvd" },
+  ]);
+  assert.equal(pruned.prunedCount, 1, "Expected exactly 1 covered exact row pruned");
+  assert.equal(pruned.advisories.filter((a) => a.cve_id === "CVE-2025-77701").length, 1);
+  assert.equal(pruned.advisories.find((a) => a.cve_id === "CVE-2025-77701").cisa_kev, true, "KEV flag must propagate to covering range");
+  assert.equal(anyRowMatches(pruned.advisories, "CVE-2025-77702", "git", "2.0.1"), true);
+  assert.equal(anyRowMatches(pruned.advisories, "CVE-2025-77702", "git", "2.0.2"), false, "Disjoint exact rows must NOT be merged across 2.0.2");
+  assert.equal(anyRowMatches(pruned.advisories, "CVE-2025-77702", "git", "2.0.3"), true);
+
+  // End-to-end .btfeed.gz verification, tamper rejection, bomb rejection, and old V1/V2 readability
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-pr5-r3-5-"));
+  try {
+    const payload = "[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|7-Zip MotW|Upgrade|lt|*|any|cve5\n";
+    const built = signBundleWithFeedbuild(feedbuild, tmpDir, {
+      name: "r3-gz",
+      payload,
+      version: 2027010102,
+      created: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+      seedHex: "55".repeat(32),
+    });
+    const gzPath = `${built.feedPath}.gz`;
+    fs.writeFileSync(gzPath, zlib.gzipSync(fs.readFileSync(built.feedPath)));
+
+    const vGz = spawnSync(cli, ["feed", "verify", gzPath, "--pubkey", built.pubkey, "--state-file", path.join(tmpDir, "gz.state"), "--json"], {
+      cwd: ROOT, encoding: "utf8",
+    });
+    assert.equal(vGz.status, 0, `feed verify .btfeed.gz failed: ${vGz.stdout}${vGz.stderr}`);
+    assert.equal(JSON.parse(vGz.stdout).verified, true);
+
+    const itemsPath = path.join(tmpDir, "gz-items.txt");
+    fs.writeFileSync(itemsPath, "7-Zip 23.01 (x64 edition)|23.01|windows_app\n", "utf8");
+    const aGz = spawnSync(harness, ["audit-items", "--items", itemsPath, "--feed", gzPath, "--pubkey", built.pubkey, "--json"], {
+      cwd: ROOT, encoding: "utf8",
+    });
+    assert.equal(aGz.status, 0, aGz.stdout + aGz.stderr);
+    assert.match(aGz.stdout || "", /CVE-2025-0411/, `audit-items --feed .btfeed.gz failed: ${aGz.stdout}${aGz.stderr}`);
+
+    // Tampered gzip payload must fail signature verification.
+    const badText = fs.readFileSync(built.feedPath, "utf8").replace("7-Zip MotW", "TAMPERED!!");
+    const badGzPath = path.join(tmpDir, "bad.btfeed.gz");
+    fs.writeFileSync(badGzPath, zlib.gzipSync(Buffer.from(badText, "utf8")));
+    const vBad = spawnSync(cli, ["feed", "verify", badGzPath, "--pubkey", built.pubkey, "--state-file", path.join(tmpDir, "bad.state"), "--json"], {
+      cwd: ROOT, encoding: "utf8",
+    });
+    assert.equal(vBad.status, 2, `Tampered .btfeed.gz must fail verification: ${vBad.stdout}${vBad.stderr}`);
+
+    // Oversized gzip bomb (> 64 MiB unpacked) must fail closed.
+    const bombBuf = Buffer.alloc(65 * 1024 * 1024, 0x41);
+    const bombPath = path.join(tmpDir, "bomb.btfeed.gz");
+    fs.writeFileSync(bombPath, zlib.gzipSync(bombBuf, { level: 9 }));
+    const vBomb = spawnSync(cli, ["feed", "verify", bombPath, "--pubkey", built.pubkey, "--state-file", path.join(tmpDir, "bomb.state"), "--json"], {
+      cwd: ROOT, encoding: "utf8",
+    });
+    assert.equal(vBomb.status, 2, `Oversized .btfeed.gz bomb must fail closed: ${vBomb.stdout}${vBomb.stderr}`);
+    assert.match(vBomb.stdout + vBomb.stderr, /too_large|too large|exceed|limit/i);
+
+    // Old uncompressed live V1 feed fixture must still verify cleanly.
+    const liveFeed = path.join(ROOT, "tests", "fixtures", "live-feed-2026123119.btfeed");
+    const livePub = fs.readFileSync(path.join(ROOT, "tests", "fixtures", "live-feed-2026123119.btfeed.pub"), "utf8").trim();
+    const vOld = spawnSync(cli, ["feed", "verify", liveFeed, "--pubkey", livePub, "--state-file", path.join(tmpDir, "old.state"), "--json"], {
+      cwd: ROOT, encoding: "utf8",
+    });
+    assert.equal(vOld.status, 0, `Old uncompressed V1 feed must remain readable: ${vOld.stdout}${vOld.stderr}`);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

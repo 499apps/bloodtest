@@ -78,13 +78,21 @@ jobs:
             echo "error: repository variable BLOODTEST_FEED_PUBKEY_HEX must be set to the pinned 64-hex Ed25519 public key (do not trust pubkey from the downloaded release)" >&2
             exit 1
           fi
-          gh release download intel-feed-latest \
-            --pattern "community.btfeed" \
+          if gh release download intel-feed-latest \
+            --pattern "community.btfeed.gz" \
             --pattern "community.meta.json" \
-            --dir target/prev
-          if [ ! -s target/prev/community.btfeed ]; then
-            echo "error: downloaded target/prev/community.btfeed is missing or empty" >&2
-            exit 1
+            --dir target/prev && [ -s target/prev/community.btfeed.gz ]; then
+            echo "PREV_FEED_FILE=target/prev/community.btfeed.gz" >> "$GITHUB_ENV"
+          else
+            gh release download intel-feed-latest \
+              --pattern "community.btfeed" \
+              --pattern "community.meta.json" \
+              --dir target/prev
+            if [ ! -s target/prev/community.btfeed ]; then
+              echo "error: downloaded target/prev/community.btfeed is missing or empty" >&2
+              exit 1
+            fi
+            echo "PREV_FEED_FILE=target/prev/community.btfeed" >> "$GITHUB_ENV"
           fi
           echo "PREV_READY=1" >> "$GITHUB_ENV"
 
@@ -97,7 +105,7 @@ jobs:
           set -euo pipefail
           mkdir -p target
           if [ "${PREV_READY:-0}" = "1" ]; then
-            ARGS=(--prev-feed target/prev/community.btfeed --prev-pubkey "$PINNED_PUBKEY" --out target/community.payload.txt --meta target/community.meta.json)
+            ARGS=(--prev-feed "${PREV_FEED_FILE:-target/prev/community.btfeed}" --prev-pubkey "$PINNED_PUBKEY" --out target/community.payload.txt --meta target/community.meta.json)
             if [ -s target/prev/community.meta.json ]; then
               ARGS+=(--prev-meta target/prev/community.meta.json)
             fi
@@ -153,9 +161,16 @@ jobs:
             fi
           fi
 
+          gzip -9 -k -f target/community.btfeed
+          ls -lh target/community.btfeed target/community.btfeed.gz
+
           ./target/bloodtest feed verify target/community.btfeed \
             --pubkey "$NEW_PUB" \
             --json | tee target/community.verify.json
+          ./target/bloodtest feed verify target/community.btfeed.gz \
+            --pubkey "$NEW_PUB" \
+            --state-file target/community.gz.state \
+            --json | tee target/community.gz.verify.json
 
       - name: Upload signed feed artifacts
         uses: actions/upload-artifact@v4
@@ -163,9 +178,11 @@ jobs:
           name: community-btfeed
           path: |
             target/community.btfeed
+            target/community.btfeed.gz
             target/community.btfeed.pub
             target/community.meta.json
             target/community.verify.json
+            target/community.gz.verify.json
 
       - name: Publish rolling intel-feed-latest release
         if: github.ref == 'refs/heads/main'
@@ -179,6 +196,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               target/community.btfeed \
+              target/community.btfeed.gz \
               target/community.btfeed.pub \
               target/community.meta.json \
               --clobber
@@ -186,6 +204,7 @@ jobs:
           else
             gh release create "$TAG" \
               target/community.btfeed \
+              target/community.btfeed.gz \
               target/community.btfeed.pub \
               target/community.meta.json \
               --title "$TITLE" \

@@ -293,15 +293,19 @@ priv fn load_verified_feed_from_args(args: [str], min_version: u64) -> FeedLoadR
             }
             let persisted = min_version_for_pubkey(state_data, pub_hex)
             let eff_min = std.num.max(min_version, persisted)
-            let feed_txt = try {
-                std.sys.Fs.read_text(feed_path)?
+            let raw_bytes = try {
+                std.sys.Fs.read_regular_bounded(feed_path, bt_intel.MAX_FEED_UNPACKED_BYTES)?
             } catch {
                 std.sys.IoError { .. } => {
-                    let _ok = write_out_quiet("error: failed to read feed '${feed_path}'\n")
+                    let _ok = write_out_quiet("error: failed to read feed '${feed_path}' (missing, unreadable, or exceeds 64 MiB limit)\n")
                     return FeedLoadResult.Failed
                 }
-                std.Malformed { .. } => {
-                    let _ok = write_out_quiet("error: feed '${feed_path}' is not valid UTF-8\n")
+            }
+            let feed_txt = try {
+                bt_intel.decode_feed_bytes(raw_bytes.view_of())?
+            } catch {
+                e => {
+                    let _ok = write_out_quiet("error: feed verification failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)}\n")
                     return FeedLoadResult.Failed
                 }
             }
@@ -372,16 +376,41 @@ priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
         let persisted = min_version_for_pubkey(state_data, pub_hex)
         let explicit_min = parse_u64_flag(args, "--min-version", 0u64)
         let min_ver = std.num.max(explicit_min, persisted)
+        let tmp_dl = "${out_path}.download.tmp"
         let curl_args = Vec.new<str>()
         curl_args.push("-fsSL")
         curl_args.push("--proto")
         curl_args.push("=https")
         curl_args.push("--max-time")
         curl_args.push("30")
+        curl_args.push("--max-filesize")
+        curl_args.push("67108864")
+        curl_args.push("-o")
+        curl_args.push(tmp_dl.clone())
         curl_args.push(feed_url.clone())
-        let Option.Some(feed_txt) = run_readonly_cmd_with_timeout("curl", move curl_args, FEED_DOWNLOAD_TIMEOUT_NS) else {
+        let dl_ok = run_readonly_cmd_with_timeout("curl", move curl_args, FEED_DOWNLOAD_TIMEOUT_NS).is_some()
+        if !dl_ok {
+            let _rm = try { std.sys.Fs.remove(tmp_dl)?; true } catch { std.sys.IoError { .. } => false }
             let _ok = write_out_quiet("error: failed to download static feed from '${feed_url}' (previous feed preserved)\n")
             return 2u8
+        }
+        let raw_bytes_opt: Option<std.bytes.Bytes> = try {
+            Option.Some(std.sys.Fs.read_regular_bounded(tmp_dl, bt_intel.MAX_FEED_UNPACKED_BYTES)?)
+        } catch {
+            std.sys.IoError { .. } => Option.None
+        }
+        let _rm_dl = try { std.sys.Fs.remove(tmp_dl)?; true } catch { std.sys.IoError { .. } => false }
+        let Option.Some(raw_bytes) = raw_bytes_opt else {
+            let _ok = write_out_quiet("error: downloaded feed could not be read or exceeded size limit (previous feed preserved)\n")
+            return 2u8
+        }
+        let feed_txt = try {
+            bt_intel.decode_feed_bytes(raw_bytes.view_of())?
+        } catch {
+            e => {
+                let _ok = write_out_quiet("error: downloaded feed verification failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)} (previous feed preserved)\n")
+                return 2u8
+            }
         }
         let trusted = Vec.new<[u8; 32]>()
         trusted.push(pk)
@@ -399,7 +428,11 @@ priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
         let t_vuln = bt_vuln.new_db(key)
         let stats = bt_intel.apply_bundle(verified, mut t_sig, mut t_web, mut t_vuln)
         let wrote = try {
-            std.sys.Fs.write_durable(out_path, std.bytes.of_str(feed_txt).view_of(), std.os.SyncMode.Stable)?
+            if out_path.ends_with(".gz") && bt_intel.is_gzip_bytes(raw_bytes.view_of()) {
+                std.sys.Fs.write_durable(out_path, raw_bytes.view_of(), std.os.SyncMode.Stable)?
+            } else {
+                std.sys.Fs.write_durable(out_path, std.bytes.of_str(feed_txt).view_of(), std.os.SyncMode.Stable)?
+            }
             true
         } catch {
             std.sys.IoError { .. } => false
@@ -485,15 +518,19 @@ priv fn cmd_feed(args: [str], as_json: bool) -> u8 needs { std.sys.Fs, std.sys.E
         let persisted = min_version_for_pubkey(state_data, pub_hex)
         let explicit_min = parse_u64_flag(args, "--min-version", 0u64)
         let eff_min = std.num.max(explicit_min, persisted)
-        let feed_txt = try {
-            std.sys.Fs.read_text(file_path)?
+        let raw_bytes = try {
+            std.sys.Fs.read_regular_bounded(file_path, bt_intel.MAX_FEED_UNPACKED_BYTES)?
         } catch {
             std.sys.IoError { .. } => {
-                let _ok = write_out_quiet("error: failed to read '${file_path}'\n")
+                let _ok = write_out_quiet("error: failed to read '${file_path}' (missing, unreadable, or exceeds 64 MiB limit)\n")
                 return 2u8
             }
-            std.Malformed { .. } => {
-                let _ok = write_out_quiet("error: '${file_path}' is not valid UTF-8\n")
+        }
+        let feed_txt = try {
+            bt_intel.decode_feed_bytes(raw_bytes.view_of())?
+        } catch {
+            e => {
+                let _ok = write_out_quiet("error: verification failed (${bt_intel.bundle_error_name(e)}): ${bt_intel.bundle_error_message(e)}\n")
                 return 2u8
             }
         }

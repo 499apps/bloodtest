@@ -1,5 +1,8 @@
 namespace bt_intel
 
+/// Maximum uncompressed `.btfeed` size accepted (64 MiB).
+pub const MAX_FEED_UNPACKED_BYTES: u64 = 67108864u64
+
 /// Failure reasons returned by fail-closed `.btfeed` verification.
 @derive(Copy, Eq, Show)
 pub enum BundleError {
@@ -9,6 +12,8 @@ pub enum BundleError {
     UntrustedKey,
     InvalidSignature,
     DowngradeRejected,
+    FeedTooLarge,
+    InvalidGzip,
 }
 
 /// Stable error code for CLI/JSON reporting.
@@ -20,6 +25,8 @@ pub fn bundle_error_name(e: BundleError) -> str {
         BundleError.UntrustedKey => "untrusted_key",
         BundleError.InvalidSignature => "invalid_signature",
         BundleError.DowngradeRejected => "downgrade_rejected",
+        BundleError.FeedTooLarge => "feed_too_large",
+        BundleError.InvalidGzip => "invalid_gzip",
     }
 }
 
@@ -32,6 +39,39 @@ pub fn bundle_error_message(e: BundleError) -> str {
         BundleError.UntrustedKey => "feed was not signed by a trusted public key",
         BundleError.InvalidSignature => "feed signature is invalid (file may be tampered or corrupted)",
         BundleError.DowngradeRejected => "feed version is older than the newest version already accepted on this PC",
+        BundleError.FeedTooLarge => "feed exceeds the 64 MiB unpacked size limit",
+        BundleError.InvalidGzip => "compressed .btfeed.gz data is damaged or invalid",
+    }
+}
+
+/// Returns true when raw bytes start with the gzip magic header (`0x1f 0x8b`).
+pub fn is_gzip_bytes(raw: [u8]) -> bool {
+    raw.len() >= 2u64 && raw[0u64] == 0x1fu8 && raw[1u64] == 0x8bu8
+}
+
+/// Safely decodes raw `.btfeed` or gzip-compressed `.btfeed.gz` bytes with a strict 64 MiB unpacked cap.
+pub fn decode_feed_bytes(raw: [u8]) -> str fails { BundleError } {
+    let text_bytes: Vec<u8> = if is_gzip_bytes(raw) {
+        try {
+            std.compress.gzip.decompress(raw, MAX_FEED_UNPACKED_BYTES)?
+        } catch {
+            std.compress.gzip.Error.OutputTooLarge => { fail BundleError.FeedTooLarge }
+            _ => { fail BundleError.InvalidGzip }
+        }
+    } else {
+        if raw.len() > MAX_FEED_UNPACKED_BYTES {
+            fail BundleError.FeedTooLarge
+        }
+        let copy = Vec.with_capacity<u8>(raw.len())
+        for b in raw {
+            copy.push(b)
+        }
+        copy
+    }
+    try {
+        std.text.from_utf8(text_bytes)?
+    } catch {
+        std.Malformed { .. } => { fail BundleError.MalformedHeader }
     }
 }
 
@@ -132,7 +172,7 @@ priv fn sign_bundle_format(format_version: u32, seed: [u8; 32], version: u64, cr
     out.to_str() ?? ""
 }
 
-/// Signs a `.btfeed` V2 payload (12-column `[ADVISORIES]` with start+end ranges) with Ed25519.
+/// Signs a `.btfeed` V2 payload (12- or 13-column `[ADVISORIES]` with start+end ranges and optional source tags) with Ed25519.
 pub fn sign_bundle(seed: [u8; 32], version: u64, created: str, payload: str) -> str {
     sign_bundle_format(2u32, seed, version, created, payload)
 }
@@ -160,7 +200,22 @@ priv fn is_trusted_key(candidate: [u8; 32], trusted: [[u8; 32]]) -> bool {
     false
 }
 
-/// Validates that all V2 `[ADVISORIES]` rows have 12 columns and valid start/end rules & bounds.
+priv fn is_valid_sources_col(raw: str) -> bool {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return false
+    }
+    for tok in trimmed.split(",") {
+        let s = std.text.ascii_lower_str(tok.trim())
+        let ok = s == "nvd" || s == "cve5" || s == "ghsa" || s == "osv" || s == "baseline" || s == "legacy" || s == "unknown"
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+/// Validates that all V2 `[ADVISORIES]` rows have 12 or 13 columns and valid start/end rules, bounds, and source tags.
 priv fn validate_payload_format(format_version: u32, payload: str) -> bool {
     if format_version != 2u32 {
         return true
@@ -177,7 +232,7 @@ priv fn validate_payload_format(format_version: u32, payload: str) -> bool {
         }
         if section == "[ADVISORIES]" {
             let parts = trimmed.split("|")
-            if parts.len() != 12u64 {
+            if parts.len() != 12u64 && parts.len() != 13u64 {
                 return false
             }
             if bt_vuln.parse_full_version(parts[3u64]).is_none() {
@@ -190,6 +245,9 @@ priv fn validate_payload_format(format_version: u32, payload: str) -> bool {
                 return false
             }
             if sr != bt_vuln.StartRule.Any && bt_vuln.parse_full_version(parts[10u64]).is_none() {
+                return false
+            }
+            if parts.len() == 13u64 && !is_valid_sources_col(parts[12u64]) {
                 return false
             }
         }
@@ -443,7 +501,7 @@ pub fn apply_bundle(
     }
 }
 
-/// Clean representative sample community feed payload (V2 12-column advisories, RFC 2606 `.invalid` domains).
+/// Clean representative sample community feed payload (V2 12-column advisories for compat, RFC 2606 `.invalid` domains).
 pub fn sample_community_payload() -> str {
     let out = std.bytes.Bytes.with_capacity(512u64)
     out.push_str("[HASHES]\n")
