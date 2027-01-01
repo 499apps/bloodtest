@@ -1,0 +1,28 @@
+BloodTest N9 Benchmark (after)
+UTC: 2027-01-01T21:19:23.052Z
+Host: win32/x64 (10.0.26300) CPU=AMD Ryzen 9 3900X 12-Core Processor             (24 cores)
+File: 16 MiB deterministic non-matching (%TEMP%\bt-n9-bench\bench-16mb.bin)
+
+=== N9 after: builtin_only (5 runs) ===
+  run 1: 147.38 ms (exit=0)
+  run 2: 38.77 ms (exit=0)
+  run 3: 38.75 ms (exit=0)
+  run 4: 38.55 ms (exit=0)
+  run 5: 38.15 ms (exit=0)
+  median: 38.75 ms  range: [38.15, 147.38] ms
+
+=== N9 after: plus_100_patterns (5 runs) ===
+  run 1: 63.14 ms (exit=0)
+  run 2: 62.48 ms (exit=0)
+  run 3: 61.96 ms (exit=0)
+  run 4: 61.62 ms (exit=0)
+  run 5: 61.74 ms (exit=0)
+  median: 61.96 ms  range: [61.62, 63.14] ms
+
+=== N9 after: plus_1000_patterns (5 runs) ===
+  run 1: 75.05 ms (exit=0)
+  run 2: 69.01 ms (exit=0)
+  run 3: 67.92 ms (exit=0)
+  run 4: 68.20 ms (exit=0)
+  run 5: 67.97 ms (exit=0)
+  median: 68.2 ms  range: [67.92, 75.05] ms

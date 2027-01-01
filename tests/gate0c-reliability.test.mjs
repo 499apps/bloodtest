@@ -2129,6 +2129,7 @@ test("PR5-R4-2: well-formed unknown column-13 source tags are accepted as 'unkno
     }
 
     // Damaged column 13 must fail closed in BOTH Blood CLI (even with valid Ed25519 signature) and JS parser.
+    // Sign the exact canonical message (`bt_intel.canonical_signed_message`), which has NO `pubkey:` line.
     const nodeSignV2 = (col13) => {
       const seed = Buffer.from("66".repeat(32), "hex");
       const pkcs8 = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
@@ -2136,11 +2137,25 @@ test("PR5-R4-2: well-formed unknown column-13 source tags are accepted as 'unkno
       const spki = crypto.createPublicKey(privKey).export({ format: "der", type: "spki" });
       const pubHex = spki.subarray(spki.length - 32).toString("hex");
       const payload = `[HASHES]\n[PATTERNS]\n[DOMAINS]\n[ADVISORIES]\nCVE-2025-0411|7-zip|windows_app|24.09|70|true|high|7-Zip MotW|Upgrade|lt|*|any|${col13}\n`;
-      const signingMsg = `BLOODTEST-FEED-V2\nversion:2027010120\ncreated:${nowIso}\npubkey:${pubHex}\n---\n${payload}`;
+      const signingMsg = `BLOODTEST-FEED-V2\nversion:2027010120\ncreated:${nowIso}\n---\n${payload}`;
       const sigHex = crypto.sign(null, Buffer.from(signingMsg, "utf8"), privKey).toString("hex");
       const bundle = `BLOODTEST-FEED-V2\nversion:2027010120\ncreated:${nowIso}\npubkey:${pubHex}\nsig:${sigHex}\n---\n${payload}`;
       return { bundle, pubHex };
     };
+    // Control: the same helper with a valid source tag MUST pass both CLI and JS parser.
+    {
+      const ctrl = nodeSignV2("nvd");
+      const ctrlFp = path.join(tmpDir, "ctrl-valid.btfeed");
+      fs.writeFileSync(ctrlFp, ctrl.bundle, "utf8");
+      const ctrlRun = spawnSync(cli, ["feed", "verify", ctrlFp, "--pubkey", ctrl.pubHex, "--state-file", path.join(tmpDir, "ctrl-valid.state"), "--json"], {
+        cwd: ROOT, encoding: "utf8",
+      });
+      assert.equal(ctrlRun.status, 0, `Control valid tag 'nvd' must verify (exit 0): ${ctrlRun.stdout}${ctrlRun.stderr}`);
+      const ctrlJson = JSON.parse(ctrlRun.stdout);
+      assert.equal(ctrlJson.verified, true, `Expected control JSON verified=true, got: ${ctrlRun.stdout}`);
+      const ctrlParsed = feedMod.verifyAndParseBtfeed(Buffer.from(ctrl.bundle, "utf8"), ctrl.pubHex);
+      assert.equal(ctrlParsed.advisories[0].sources, "nvd");
+    }
     for (const [name, col13] of [
       ["dmg-empty", ""],
       ["dmg-trailing-comma", "nvd,"],
@@ -2154,7 +2169,8 @@ test("PR5-R4-2: well-formed unknown column-13 source tags are accepted as 'unkno
         cwd: ROOT, encoding: "utf8",
       });
       assert.equal(r.status, 2, `Damaged source column '${col13}' must fail closed (exit 2): ${r.stdout}${r.stderr}`);
-      assert.throws(() => feedMod.verifyAndParseBtfeed(Buffer.from(bundle, "utf8"), pubHex));
+      assert.match(`${r.stdout}${r.stderr}`, /unsupported_feed_format/i, `Damaged source column '${col13}' must fail with unsupported_feed_format (not invalid_signature): ${r.stdout}${r.stderr}`);
+      assert.throws(() => feedMod.verifyAndParseBtfeed(Buffer.from(bundle, "utf8"), pubHex), /Damaged previous V2 feed source column/);
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

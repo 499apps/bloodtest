@@ -1,0 +1,205 @@
+{
+  "label": "after-with-1000pat-feed",
+  "timestamp_utc": "2027-01-01T21:28:45.6874236Z",
+  "os": "Microsoft Windows NT 10.0.26300.0",
+  "cli": "bloodtest.exe",
+  "feed": "bench-1000.btfeed",
+  "runs": 5,
+  "startup_median_ms": 31.29,
+  "startup_range_ms": [
+    30.19,
+    37.93
+  ],
+  "first_section_median_ms": 25.21,
+  "first_section_range_ms": [
+    9.91,
+    35.43
+  ],
+  "full_result_median_ms": 1476.23,
+  "full_result_range_ms": [
+    1424.39,
+    1520.11
+  ],
+  "child_processes_median": 10,
+  "child_processes_range": [
+    10.0,
+    10.0
+  ],
+  "details": [
+    {
+      "run": 1,
+      "startup_ms": 32.99,
+      "first_section_ms": 35.43,
+      "full_result_ms": 1513.12,
+      "child_processes": 10,
+      "spawned_by_image": {
+        "reg.exe": 1,
+        "NETSTAT.EXE": 1,
+        "conhost.exe": 5,
+        "powershell.exe": 3
+      },
+      "spawned_events": [
+        "NETSTAT.EXE",
+        "reg.exe",
+        "powershell.exe",
+        "powershell.exe",
+        "powershell.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe"
+      ],
+      "endpoint_ms": {
+        "/api/vulns": 993.0,
+        "/api/adw": 1134.76,
+        "/api/quarantine": 35.43,
+        "/api/rootkit": 804.86,
+        "/api/ports": 162.13,
+        "/api/health": 1512.04,
+        "/api/autoruns": 1511.96,
+        "/api/hardening": 1134.88
+      }
+    },
+    {
+      "run": 2,
+      "startup_ms": 31.29,
+      "first_section_ms": 24.73,
+      "full_result_ms": 1476.23,
+      "child_processes": 10,
+      "spawned_by_image": {
+        "reg.exe": 1,
+        "NETSTAT.EXE": 1,
+        "conhost.exe": 5,
+        "powershell.exe": 3
+      },
+      "spawned_events": [
+        "NETSTAT.EXE",
+        "powershell.exe",
+        "powershell.exe",
+        "powershell.exe",
+        "conhost.exe",
+        "reg.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe"
+      ],
+      "endpoint_ms": {
+        "/api/quarantine": 24.73,
+        "/api/adw": 1208.27,
+        "/api/hardening": 987.93,
+        "/api/ports": 119.3,
+        "/api/vulns": 1208.33,
+        "/api/rootkit": 750.02,
+        "/api/autoruns": 1476.11,
+        "/api/health": 1476.21
+      }
+    },
+    {
+      "run": 3,
+      "startup_ms": 30.19,
+      "first_section_ms": 9.91,
+      "full_result_ms": 1520.11,
+      "child_processes": 10,
+      "spawned_by_image": {
+        "reg.exe": 1,
+        "NETSTAT.EXE": 1,
+        "conhost.exe": 5,
+        "powershell.exe": 3
+      },
+      "spawned_events": [
+        "reg.exe",
+        "NETSTAT.EXE",
+        "powershell.exe",
+        "powershell.exe",
+        "powershell.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe"
+      ],
+      "endpoint_ms": {
+        "/api/quarantine": 9.91,
+        "/api/adw": 1222.5,
+        "/api/hardening": 1001.83,
+        "/api/ports": 136.41,
+        "/api/vulns": 1222.56,
+        "/api/rootkit": 750.13,
+        "/api/autoruns": 1520.04,
+        "/api/health": 1520.1
+      }
+    },
+    {
+      "run": 4,
+      "startup_ms": 37.93,
+      "first_section_ms": 25.21,
+      "full_result_ms": 1424.39,
+      "child_processes": 10,
+      "spawned_by_image": {
+        "reg.exe": 1,
+        "NETSTAT.EXE": 1,
+        "conhost.exe": 5,
+        "powershell.exe": 3
+      },
+      "spawned_events": [
+        "NETSTAT.EXE",
+        "reg.exe",
+        "powershell.exe",
+        "powershell.exe",
+        "powershell.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe"
+      ],
+      "endpoint_ms": {
+        "/api/autoruns": 1361.02,
+        "/api/adw": 1424.19,
+        "/api/quarantine": 25.21,
+        "/api/hardening": 1218.53,
+        "/api/ports": 118.43,
+        "/api/vulns": 1424.28,
+        "/api/rootkit": 808.1,
+        "/api/health": 1424.36
+      }
+    },
+    {
+      "run": 5,
+      "startup_ms": 30.39,
+      "first_section_ms": 25.38,
+      "full_result_ms": 1430.65,
+      "child_processes": 10,
+      "spawned_by_image": {
+        "reg.exe": 1,
+        "NETSTAT.EXE": 1,
+        "conhost.exe": 5,
+        "powershell.exe": 3
+      },
+      "spawned_events": [
+        "reg.exe",
+        "NETSTAT.EXE",
+        "powershell.exe",
+        "powershell.exe",
+        "powershell.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe",
+        "conhost.exe"
+      ],
+      "endpoint_ms": {
+        "/api/vulns": 971.89,
+        "/api/adw": 971.8,
+        "/api/quarantine": 25.38,
+        "/api/rootkit": 783.27,
+        "/api/ports": 168.45,
+        "/api/health": 1430.64,
+        "/api/autoruns": 1430.58,
+        "/api/hardening": 971.97
+      }
+    }
+  ]
+}

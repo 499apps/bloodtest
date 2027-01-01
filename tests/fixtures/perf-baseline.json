@@ -1,0 +1,23 @@
+{
+  "description": "Gate 0d N9 Aho-Corasick single-pass scan performance baseline (16 MiB deterministic non-matching file). CI fails if scan exceeds 2x baseline or 1000 ms for 1,000 patterns.",
+  "measured_commit_before": "a73d120",
+  "measured_host": "win32/x64 (AMD Ryzen 9 3900X 12-Core, local)",
+  "file_bytes": 16777216,
+  "before_median_ms": {
+    "builtin_only": 38.88,
+    "plus_100_patterns": 860.35,
+    "plus_1000_patterns": 9499.44
+  },
+  "after_median_ms": {
+    "builtin_only": 38.75,
+    "plus_100_patterns": 61.96,
+    "plus_1000_patterns": 68.2
+  },
+  "ci_gate": {
+    "max_ratio": 2.0,
+    "builtin_floor_ms": 150,
+    "patterns_1000_max_ms": 1000,
+    "patterns_1000_scan_only_baseline_ms": 68.2,
+    "patterns_1000_scan_only_floor_ms": 400
+  }
+}

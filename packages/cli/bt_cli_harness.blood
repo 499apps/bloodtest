@@ -210,12 +210,29 @@ priv fn read_http_req(fd: std.os.Fd) -> Option<str> needs { std.sys.Net, std.sys
     if buf.is_empty() { Option.None } else { Option.Some(std.text.from_utf8_lossy(buf.view_of())) }
 }
 
+priv fn parse_harness_delay_ms(raw: str, area: str) -> u64 {
+    if raw.is_empty() { return 0u64 }
+    let want = std.text.ascii_lower_str(area)
+    for part in raw.split(",") {
+        let pair = part.trim()
+        let eq_opt: Option<u64> = try { Option.Some(pair.find(":")?) } catch { std.NotFound => Option.None }
+        let Option.Some(idx) = eq_opt else { continue }
+        let k = std.text.ascii_lower_str(pair[0u64..idx].trim())
+        if k == want {
+            return parse_u64_or_default(Option.Some(pair[idx + 1u64..pair.len()].trim().clone()), 0u64)
+        }
+    }
+    0u64
+}
+
 priv fn route_harness(
     req: bt_webui.HttpRequest,
     port: u16,
     token: str,
     fault_spec: str,
-) -> Vec<u8> needs { std.sys.Random } {
+    delay_spec: str,
+    gen_atom: std.sync.Atomic<u64>,
+) -> Vec<u8> needs { std.sys.Random, std.sys.Clock } {
     if !bt_webui.is_valid_local_host(req.host, port) {
         return bt_webui.http_response("403 Forbidden", "application/json", "{\"error\":\"forbidden_host\"}")
     }
@@ -232,14 +249,25 @@ priv fn route_harness(
         }
     }
     let cookie_tok = bt_webui.extract_cookie(req.cookie, "bt_session") ?? ""
-    let ok = (!cookie_tok.is_empty() && bt_webui.constant_time_eq(cookie_tok, token))
-        || (!req.csrf_token.is_empty() && bt_webui.constant_time_eq(req.csrf_token, token))
+    let hdr_ok = !req.csrf_token.is_empty() && bt_webui.constant_time_eq(req.csrf_token, token)
+    let ok = (!cookie_tok.is_empty() && bt_webui.constant_time_eq(cookie_tok, token)) || hdr_ok
     if !ok {
         return bt_webui.http_response("401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}")
     }
     if req.path == "/" || req.path == "/index.html" {
         return bt_webui.http_response("200 OK", "text/html; charset=utf-8", bt_webui.dashboard_html_with_csrf(token))
     }
+    if req.path == "/api/refresh" {
+        if req.method != "POST" {
+            return bt_webui.http_response_with_headers("405 Method Not Allowed", "application/json", "Allow: POST\r\n", "{\"error\":\"method_not_allowed\"}")
+        }
+        if !hdr_ok {
+            return bt_webui.http_response("403 Forbidden", "application/json", "{\"error\":\"csrf_token_required\"}")
+        }
+        let next_g = bt_cli.invalidate_checkup_cache(gen_atom)
+        return bt_webui.http_response("200 OK", "application/json", "{\"ok\":true,\"generation\":${next_g}}\n")
+    }
+    let cur_gen = gen_atom.load(std.sync.Ordering.Acquire)
     let prof_s = bt_webui.query_param(req.query, "profile") ?? "home"
     let profile = if std.text.ascii_lower_str(prof_s) == "strict" {
         bt_hardening.HardeningProfile.Strict
@@ -247,6 +275,8 @@ priv fn route_harness(
         bt_hardening.HardeningProfile.HomeSafe
     }
     if req.path == "/api/health" {
+        let d_ms = parse_harness_delay_ms(delay_spec, "health")
+        if d_ms > 0u64 { std.sys.Clock.sleep(std.time.Duration { ns: (d_ms * 1000000u64).to_i64() }) }
         let (_code, text) = bt_cli.evaluate_health_collections(
             harness_posture(fault_spec, profile),
             harness_ports(fault_spec),
@@ -256,34 +286,42 @@ priv fn route_harness(
             Option.None,
             true,
         )
-        return bt_webui.http_response("200 OK", "application/json", text)
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.inject_json_meta(text, bt_cli.format_utc_iso_now(), cur_gen))
     }
     if req.path == "/api/hardening" {
+        let d_ms = parse_harness_delay_ms(delay_spec, "hardening")
+        if d_ms > 0u64 { std.sys.Clock.sleep(std.time.Duration { ns: (d_ms * 1000000u64).to_i64() }) }
         let pc = harness_posture(fault_spec, profile)
         let rep = bt_hardening.evaluate_posture(pc.snapshot, profile)
-        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_hardening_output(pc.status, pc.reason, rep, true))
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.inject_json_meta(bt_cli.format_hardening_output(pc.status, pc.reason, rep, true), bt_cli.format_utc_iso_now(), cur_gen))
     }
     if req.path == "/api/ports" {
+        let d_ms = parse_harness_delay_ms(delay_spec, "ports")
+        if d_ms > 0u64 { std.sys.Clock.sleep(std.time.Duration { ns: (d_ms * 1000000u64).to_i64() }) }
         let pc = harness_ports(fault_spec)
         let findings = bt_exposure.audit_listening_ports(pc.ports.view_of())
-        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_ports_output(pc.status, pc.reason, pc.ports.view_of(), findings.view_of(), true))
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.inject_json_meta(bt_cli.format_ports_output(pc.status, pc.reason, pc.ports.view_of(), findings.view_of(), true), bt_cli.format_utc_iso_now(), cur_gen))
     }
     if req.path == "/api/autoruns" {
+        let d_ms = parse_harness_delay_ms(delay_spec, "autoruns")
+        if d_ms > 0u64 { std.sys.Clock.sleep(std.time.Duration { ns: (d_ms * 1000000u64).to_i64() }) }
         let ac = harness_autoruns(fault_spec)
         let findings = bt_autoruns.audit_autostarts(ac.entries.view_of())
-        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_autoruns_output(ac.status, ac.reason, ac.entries.view_of(), findings.view_of(), true))
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.inject_json_meta(bt_cli.format_autoruns_output(ac.status, ac.reason, ac.entries.view_of(), findings.view_of(), true), bt_cli.format_utc_iso_now(), cur_gen))
     }
     if req.path == "/api/vulns" {
+        let d_ms = parse_harness_delay_ms(delay_spec, "vulns")
+        if d_ms > 0u64 { std.sys.Clock.sleep(std.time.Duration { ns: (d_ms * 1000000u64).to_i64() }) }
         let appsc = harness_apps(fault_spec)
         let db = bt_vuln.default_db(sip_key())
         let report = bt_vuln.audit_items_detailed(appsc.items.view_of(), db)
-        return bt_webui.http_response("200 OK", "application/json", bt_cli.format_vulns_output_detailed(appsc.status, appsc.reason, appsc.items.view_of(), report.findings.view_of(), report.uncomparable.view_of(), true))
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.inject_json_meta(bt_cli.format_vulns_output_detailed(appsc.status, appsc.reason, appsc.items.view_of(), report.findings.view_of(), report.uncomparable.view_of(), true), bt_cli.format_utc_iso_now(), cur_gen))
     }
     if req.path == "/api/adw" {
-        return bt_webui.http_response("200 OK", "application/json", "{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"findings\":[]}\n")
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.inject_json_meta("{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"findings\":[]}\n", bt_cli.format_utc_iso_now(), cur_gen))
     }
     if req.path == "/api/rootkit" {
-        return bt_webui.http_response("200 OK", "application/json", "{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"drivers_checked\":0,\"findings\":[],\"drivers\":[]}\n")
+        return bt_webui.http_response("200 OK", "application/json", bt_cli.inject_json_meta("{\"collector_status\":\"checked\",\"collector_reason\":\"\",\"drivers_checked\":0,\"findings\":[],\"drivers\":[]}\n", bt_cli.format_utc_iso_now(), cur_gen))
     }
     if req.path == "/api/quarantine" {
         return bt_webui.http_response("200 OK", "application/json", "{\"vault\":\"test\",\"readable\":true,\"partial\":false,\"error\":\"\",\"records\":[],\"needs_attention\":[]}\n")
@@ -291,7 +329,7 @@ priv fn route_harness(
     bt_webui.http_response("404 Not Found", "application/json", "{\"error\":\"not_found\"}")
 }
 
-priv fn run_harness_ui(port: u16, fault_spec: str) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+priv fn run_harness_ui(port: u16, fault_spec: str, delay_spec: str) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
     let rnd_opt: Option<Vec<u8>> = try {
         Option.Some(std.sys.Random.bytes(32u64)?)
     } catch {
@@ -308,25 +346,55 @@ priv fn run_harness_ui(port: u16, fault_spec: str) -> u8 needs { std.sys.Net, st
     let Option.Some(listener) = listener_opt else { return 2u8 }
     defer std.sys.Net.close_quiet(move listener)
     let _ok = write_out("BloodTest test harness listening at http://127.0.0.1:${port}/?token=${token}\n")
-    while true {
-        let client_opt: Option<std.os.Fd> = try {
-            Option.Some(std.sys.Net.accept(listener)?)
-        } catch {
-            std.sys.IoError { .. } => Option.None
-        }
-        let Option.Some(client) = client_opt else { break }
-        let req_opt = read_http_req(client)
-        match req_opt {
-            Option.Some(raw) => {
-                let resp = match bt_webui.parse_http_request(raw) {
-                    Option.Some(req) => route_harness(req, port, token, fault_spec),
-                    Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
+    let gen_atom = std.sync.Atomic.new(1u64)
+    let client_ch = std.sync.Channel.new<std.os.Fd>(32u64)
+    scope {
+        let workers = Vec.new<std.tasks.Task<(), std.tasks.NoError>>()
+        for _w in 0u64..8u64 {
+            let worker = fork {
+                while true {
+                    let fd_opt: Option<std.os.Fd> = try {
+                        Option.Some(client_ch.recv()?)
+                    } catch {
+                        std.sync.ChannelClosed => Option.None
+                    }
+                    let Option.Some(client) = fd_opt else { break }
+                    let req_opt = read_http_req(client)
+                    match req_opt {
+                        Option.Some(raw) => {
+                            let resp = match bt_webui.parse_http_request(raw) {
+                                Option.Some(req) => route_harness(req, port, token, fault_spec, delay_spec, gen_atom),
+                                Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
+                            }
+                            let _s = send_all_bytes(client, move resp)
+                        }
+                        Option.None => {}
+                    }
+                    std.sys.Net.close_quiet(move client)
                 }
-                let _s = send_all_bytes(client, move resp)
             }
-            Option.None => {}
+            workers.push(move worker)
         }
-        std.sys.Net.close_quiet(move client)
+        while true {
+            let client_opt: Option<std.os.Fd> = try {
+                Option.Some(std.sys.Net.accept(listener)?)
+            } catch {
+                std.sys.IoError { .. } => Option.None
+            }
+            let Option.Some(client) = client_opt else { break }
+            match client_ch.try_send(move client) {
+                std.Result.Ok(_) => {}
+                std.Result.Err(std.sync.SendError.Full { item }) => { std.sys.Net.close_quiet(move item) }
+                std.Result.Err(std.sync.SendError.Closed { item }) => { std.sys.Net.close_quiet(move item); break }
+            }
+        }
+        std.sync.Channel.close(client_ch)
+        for w in move workers {
+            let _done = std.tasks.Task.join(move w)
+        }
+    }
+    std.sync.Channel.close_drain(move client_ch) { move fd =>
+        std.sys.Net.close_quiet(move fd)
     }
     0u8
 }
@@ -445,6 +513,20 @@ pub fn main() -> u8 {
             if rep.failed > 0u32 { return 1u8 }
             return if pc.status == bt_cli.CollectStatus.Checked && rep.complete { 0u8 } else { 3u8 }
         }
+        if cmd == "parity-n9" {
+            let cases = parse_u64_or_default(named_flag(args.view_of(), "--cases"), 10000u64)
+            let seed = parse_u64_or_default(named_flag(args.view_of(), "--seed"), 20270101u64)
+            return run_parity_n9(cases, seed)
+        }
+        if cmd == "bench-n9" {
+            let Option.Some(fp) = named_flag(args.view_of(), "--file") else {
+                let _ok = write_out("error: bench-n9 requires --file <path>\n")
+                return 2u8
+            }
+            let pat_count = parse_u64_or_default(named_flag(args.view_of(), "--patterns"), 1000u64)
+            let runs = parse_u64_or_default(named_flag(args.view_of(), "--runs"), 5u64)
+            return run_bench_n9(fp, pat_count, runs)
+        }
         if cmd == "ui" {
             let port_s = named_flag(args.view_of(), "--port") ?? "4991"
             let port_u = try {
@@ -453,8 +535,184 @@ pub fn main() -> u8 {
                 std.Malformed { .. } => 4991u64
                 std.Overflow => 4991u64
             }
-            return run_harness_ui(port_u.to_u16(), fault_spec)
+            let delay_spec = std.sys.Env.var("BLOODTEST_HARNESS_DELAY_AREA") ?? ""
+            return provide { std.tasks.PoolTasks } {
+                run_harness_ui(port_u.to_u16(), fault_spec, delay_spec)
+            }
         }
         2u8
     }
+}
+
+priv fn parse_u64_or_default(opt: Option<str>, fallback: u64) -> u64 {
+    match opt {
+        Option.Some(s) => try {
+            std.num.parse_u64(s)?
+        } catch {
+            std.Malformed { .. } => fallback
+            std.Overflow => fallback
+        },
+        Option.None => fallback,
+    }
+}
+
+@overflow(wrap)
+priv fn xorshift64(mut state: u64) -> u64 {
+    let x = state
+    if x == 0u64 { x = 0x9e3779b97f4a7c15u64 }
+    x = x ^ (x << 13u64)
+    x = x ^ (x >> 7u64)
+    x = x ^ (x << 17u64)
+    state = x
+    x
+}
+
+priv fn run_parity_n9(cases: u64, seed: u64) -> u8 needs { std.sys.Stdio } {
+    let rng: u64 = seed
+    let key = std.crypto.SipKey.from_bytes([7u8; 16])
+    let total_hits: u64 = 0u64
+    let empty_hits: u64 = 0u64
+    let wild_only_cases: u64 = 0u64
+    for c in 0u64..cases {
+        let db = bt_sigs.new_db(key)
+        let alphabet: u64 = if (c % 3u64) == 0u64 { 2u64 } else if (c % 3u64) == 1u64 { 4u64 } else { 16u64 }
+        let dlen: u64 = if c == 0u64 || (c % 50u64) == 0u64 {
+            0u64
+        } else {
+            (xorshift64(mut rng) % 192u64) + 1u64
+        }
+        let data = Vec.with_capacity<u8>(dlen)
+        for _i in 0u64..dlen {
+            data.push((xorshift64(mut rng) % alphabet).to_u8())
+        }
+        let pcount = (xorshift64(mut rng) % 24u64) + 3u64
+        for p in 0u64..pcount {
+            let plen = (xorshift64(mut rng) % 18u64) + 1u64
+            let pat = Vec.with_capacity<bt_sigs.PatternByte>(plen)
+            let force_all_wild = (p == 0u64 && (c % 17u64) == 0u64)
+            let inject_match = (dlen >= plen && (xorshift64(mut rng) % 3u64) == 0u64)
+            let inject_pos: u64 = if inject_match {
+                let mode = xorshift64(mut rng) % 3u64
+                if mode == 0u64 { 0u64 }
+                else if mode == 1u64 { dlen - plen }
+                else { xorshift64(mut rng) % (dlen - plen + 1u64) }
+            } else {
+                0u64
+            }
+            let fixed_cnt: u64 = 0u64
+            for j in 0u64..plen {
+                let is_w = force_all_wild || ((xorshift64(mut rng) % 4u64) == 0u64)
+                if is_w {
+                    pat.push(bt_sigs.PatternByte { value: 0u8, is_wild: true })
+                } else {
+                    let val = if inject_match { data[inject_pos + j] } else { (xorshift64(mut rng) % alphabet).to_u8() }
+                    pat.push(bt_sigs.PatternByte { value: val, is_wild: false })
+                    fixed_cnt = fixed_cnt + 1u64
+                }
+            }
+            if fixed_cnt == 0u64 { wild_only_cases = wild_only_cases + 1u64 }
+            let mo_roll = xorshift64(mut rng) % 4u64
+            let max_offset: u64 = if mo_roll == 0u64 {
+                0u64
+            } else if mo_roll == 1u64 && inject_match {
+                inject_pos + 1u64
+            } else if mo_roll == 2u64 && inject_match && inject_pos > 0u64 {
+                inject_pos
+            } else {
+                (xorshift64(mut rng) % (dlen + 4u64)) + 1u64
+            }
+            bt_sigs.add_pattern_rule(mut db, bt_sigs.PatternRule {
+                rule_id: "R-${p}",
+                name: "n",
+                category: bt_core.ThreatCategory.Malware,
+                severity: bt_core.Severity.High,
+                score: 80u32,
+                reason: "r",
+                pattern: move pat,
+                max_offset,
+            })
+        }
+        bt_sigs.compile_patterns(mut db)
+        let h_ac = bt_sigs.scan_bytes(data.view_of(), db)
+        let h_nv = bt_sigs.scan_bytes_naive(data.view_of(), db)
+        if h_ac.len() != h_nv.len() {
+            let _ok = write_out("FAIL case=${c} dlen=${dlen} pcount=${pcount} ac_len=${h_ac.len()} naive_len=${h_nv.len()}\n")
+            return 1u8
+        }
+        for i in 0u64..h_ac.len() {
+            if h_ac[i].rule_id != h_nv[i].rule_id {
+                let _ok = write_out("FAIL case=${c} idx=${i} ac=${h_ac[i].rule_id} naive=${h_nv[i].rule_id}\n")
+                return 1u8
+            }
+        }
+        total_hits = total_hits + h_ac.len()
+        if dlen == 0u64 { empty_hits = empty_hits + h_ac.len() }
+    }
+    let _ok = write_out("{\"ok\":true,\"cases\":${cases},\"seed\":${seed},\"total_hits\":${total_hits},\"empty_hits\":${empty_hits},\"all_wild_rules\":${wild_only_cases}}\n")
+    0u8
+}
+
+priv fn run_bench_n9(file_path: str, pat_count: u64, runs: u64) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let data_opt: Option<std.bytes.Bytes> = try {
+        Option.Some(std.sys.Fs.read_regular_bounded(file_path, 33554432u64)?)
+    } catch {
+        std.sys.IoError { .. } => Option.None
+    }
+    let Option.Some(data) = data_opt else {
+        let _ok = write_out("error: failed to read bench file\n")
+        return 2u8
+    }
+    let key = std.crypto.SipKey.from_bytes([9u8; 16])
+    let db = bt_sigs.default_db(key)
+    for i in 0u64..pat_count {
+        let b0 = (0xf0u64 + (i % 15u64)).to_u8()
+        let b1 = (0x80u64 + ((i >> 4u64) & 0x7fu64)).to_u8()
+        let b2 = (0x80u64 + ((i >> 11u64) & 0x7fu64)).to_u8()
+        let pat = Vec.with_capacity<bt_sigs.PatternByte>(16u64)
+        pat.push(bt_sigs.PatternByte { value: b0, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: b1, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: b2, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0xa1u8, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0xb2u8, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0xc3u8, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0u8, is_wild: true })
+        pat.push(bt_sigs.PatternByte { value: 0xd4u8, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0xe5u8, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0xf6u8, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: (i & 0xffu64).to_u8(), is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: ((i >> 8u64) & 0xffu64).to_u8(), is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0xaau8, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0xbbu8, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0xccu8, is_wild: false })
+        pat.push(bt_sigs.PatternByte { value: 0xddu8, is_wild: false })
+        bt_sigs.add_pattern_rule(mut db, bt_sigs.PatternRule {
+            rule_id: "BENCH-${i}",
+            name: "bench",
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
+            score: 80u32,
+            reason: "bench",
+            pattern: move pat,
+            max_offset: 0u64,
+        })
+    }
+    let tc0 = std.sys.Clock.now()
+    bt_sigs.compile_patterns(mut db)
+    let compile_ns = std.sys.Clock.now() - tc0
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"bytes\":${data.len()},\"patterns\":${pat_count},\"compile_ms\":${compile_ns / 1000000u64},\"runs_ms\":[")
+    for r in 0u64..runs {
+        let t0 = std.sys.Clock.now()
+        let hits = bt_sigs.scan_bytes(data.view_of(), db)
+        let dt_ms = (std.sys.Clock.now() - t0) / 1000000u64
+        if r > 0u64 { out.push_str(",") }
+        out.push_u64(dt_ms)
+        if !hits.is_empty() {
+            let _ok = write_out("error: unexpected hit in non-matching bench file\n")
+            return 1u8
+        }
+    }
+    out.push_str("]}\n")
+    let _ok = write_out(out.to_str() ?? "{}")
+    0u8
 }

@@ -105,3 +105,41 @@ test "load_clamav_ndb imports hex wildcards and skips unsupported jumps" {
     assert hits[0u64].rule_id == "CLAMAV-NDB"
     assert hits[0u64].name == "Win.Test.ClamNDB"
 }
+
+test "aho-corasick matches naive oracle on overlaps, wildcards, all-wild, max_offset, and boundaries" {
+    let db = new_db(test_key())
+    // 1. Overlapping / prefix / suffix anchors + duplicate anchors
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-AB", name: "ab", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: literal_pattern("AB"), max_offset: 0u64 })
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-XAB", name: "xab", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: literal_pattern("XAB"), max_offset: 0u64 })
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-XAB-DUP", name: "xab-dup", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: literal_pattern("XAB"), max_offset: 0u64 })
+    // 2. Wildcard pattern with leading & trailing wildcards and anchor in the middle
+    let .Some(wpat) = parse_hex_pattern("?? 58 41 42 ??") else { assert false; return }
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-WILD", name: "wild", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: move wpat, max_offset: 0u64 })
+    // 3. All-wildcard fallback pattern
+    let .Some(allw) = parse_hex_pattern("?? ?? ?? ??") else { assert false; return }
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-ALLW", name: "allw", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: move allw, max_offset: 0u64 })
+    // 4. Tight max_offset (matches only at offset 0..=1)
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-OFF2", name: "off2", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: literal_pattern("ZZ"), max_offset: 2u64 })
+    compile_patterns(mut db)
+
+    // Case A: empty buffer
+    let empty: Vec<u8> = Vec.new<u8>()
+    assert scan_bytes(empty.view_of(), db).is_empty()
+    assert scan_bytes_naive(empty.view_of(), db).is_empty()
+
+    // Case B: match at start, middle, and end (ZZ at offset 1 passes max_offset=2; XAB at end)
+    let buf_b = std.bytes.of_str("ZZ--XAB")
+    let h_ac = scan_bytes(buf_b.view_of(), db)
+    let h_nv = scan_bytes_naive(buf_b.view_of(), db)
+    assert h_ac.len() == h_nv.len()
+    for i in 0u64..h_ac.len() { assert h_ac[i].rule_id == h_nv[i].rule_id }
+
+    // Case C: ZZ only at offset 2 fails max_offset=2, XAB at end misses trailing wildcard in P-WILD
+    let buf_c = std.bytes.of_str("--ZZXAB")
+    let hc_ac = scan_bytes(buf_c.view_of(), db)
+    let hc_nv = scan_bytes_naive(buf_c.view_of(), db)
+    assert hc_ac.len() == hc_nv.len()
+    for i in 0u64..hc_ac.len() { assert hc_ac[i].rule_id == hc_nv[i].rule_id }
+    // Verify P-OFF2 and P-WILD did NOT match in Case C
+    for h in hc_ac { assert h.rule_id != "P-OFF2" && h.rule_id != "P-WILD" }
+}

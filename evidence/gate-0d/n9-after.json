@@ -1,0 +1,50 @@
+{
+  "label": "after",
+  "timestamp_utc": "2027-01-01T21:19:23.052Z",
+  "platform": "win32",
+  "arch": "x64",
+  "os_release": "10.0.26300",
+  "cpu": "AMD Ryzen 9 3900X 12-Core Processor            ",
+  "cpu_count": 24,
+  "file_bytes": 16777216,
+  "runs": 5,
+  "binary": "bloodtest.exe",
+  "cases": {
+    "builtin_only": {
+      "runs_ms": [
+        147.38,
+        38.77,
+        38.75,
+        38.55,
+        38.15
+      ],
+      "median_ms": 38.75,
+      "min_ms": 38.15,
+      "max_ms": 147.38
+    },
+    "plus_100_patterns": {
+      "runs_ms": [
+        63.14,
+        62.48,
+        61.96,
+        61.62,
+        61.74
+      ],
+      "median_ms": 61.96,
+      "min_ms": 61.62,
+      "max_ms": 63.14
+    },
+    "plus_1000_patterns": {
+      "runs_ms": [
+        75.05,
+        69.01,
+        67.92,
+        68.2,
+        67.97
+      ],
+      "median_ms": 68.2,
+      "min_ms": 67.92,
+      "max_ms": 75.05
+    }
+  }
+}

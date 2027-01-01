@@ -30,10 +30,47 @@ pub struct HashRule {
     pub reason: str,
 }
 
-/// Pure-Blood signature database using `std.SecureMap` (HashDoS-safe) for hash lookups.
+priv const NONE_U32: u32 = 0xffffffffu32
+priv const AC_MAX_ANCHOR_LEN: u64 = 12u64
+
+@derive(Copy, Eq)
+priv struct AcOutput {
+    rule_idx: u64,
+    anchor_start: u64,
+    anchor_len: u64,
+}
+
+/// Pure-Blood Aho-Corasick DFA over the longest contiguous fixed-byte anchor of each pattern rule.
+priv struct AcAutomaton {
+    compiled_count: u64,
+    num_states: u64,
+    go: Vec<u32>,
+    out_head: Vec<u32>,
+    out_next: Vec<u32>,
+    out_entry: Vec<u32>,
+    out_entries: Vec<AcOutput>,
+    fallback_rules: Vec<u64>,
+}
+
+priv fn empty_ac() -> AcAutomaton {
+    AcAutomaton {
+        compiled_count: 0u64,
+        num_states: 0u64,
+        go: Vec.new<u32>(),
+        out_head: Vec.new<u32>(),
+        out_next: Vec.new<u32>(),
+        out_entry: Vec.new<u32>(),
+        out_entries: Vec.new<AcOutput>(),
+        fallback_rules: Vec.new<u64>(),
+    }
+}
+
+/// Pure-Blood signature database using `std.SecureMap` (HashDoS-safe) for hash lookups
+/// and a compiled single-pass Aho-Corasick DFA for pattern rules.
 pub struct SignatureDb {
     pub hashes: std.SecureMap<str, HashRule>,
     pub patterns: Vec<PatternRule>,
+    priv ac: AcAutomaton,
 }
 
 /// Parses a space-separated hex pattern string (e.g. `"4D 5A ?? ?? 50 45 00 00"`).
@@ -103,6 +140,7 @@ pub fn new_db(key: std.crypto.SipKey) -> SignatureDb {
     SignatureDb {
         hashes: std.SecureMap.with_key<str, HashRule>(key),
         patterns: Vec.new<PatternRule>(),
+        ac: empty_ac(),
     }
 }
 
@@ -224,7 +262,286 @@ pub fn shannon_entropy(data: [u8]) -> f64 {
     ent
 }
 
-/// Scans `data` against all hash and pattern rules in `db`.
+/// Finds the longest contiguous non-wildcard run in `pattern`, capped at `AC_MAX_ANCHOR_LEN`.
+priv fn best_fixed_anchor(pattern: [PatternByte]) -> (u64, u64) {
+    let best_start: u64 = 0u64
+    let best_len: u64 = 0u64
+    let cur_start: u64 = 0u64
+    let cur_len: u64 = 0u64
+    for i in 0u64..pattern.len() {
+        if !pattern[i].is_wild {
+            if cur_len == 0u64 {
+                cur_start = i
+            }
+            cur_len = cur_len + 1u64
+            if cur_len > best_len {
+                best_start = cur_start
+                best_len = cur_len
+            }
+        } else {
+            cur_len = 0u64
+        }
+    }
+    if best_len > AC_MAX_ANCHOR_LEN {
+        best_len = AC_MAX_ANCHOR_LEN
+    }
+    (best_start, best_len)
+}
+
+priv fn push_state(mut go: Vec<u32>, mut out_head: Vec<u32>, mut num_states: u64) -> u64 {
+    let sid = num_states
+    for _b in 0u64..256u64 {
+        go.push(NONE_U32)
+    }
+    out_head.push(NONE_U32)
+    num_states = num_states + 1u64
+    sid
+}
+
+/// Builds a complete Aho-Corasick DFA over all pattern rules in `patterns`.
+/// Patterns with zero fixed bytes (all `??`) are placed in `fallback_rules`.
+priv fn build_ac(patterns: [PatternRule]) -> AcAutomaton {
+    let count = patterns.len()
+    let go = Vec.with_capacity<u32>(256u64 * 16u64)
+    let out_head = Vec.with_capacity<u32>(16u64)
+    let out_next = Vec.new<u32>()
+    let out_entry = Vec.new<u32>()
+    let out_entries = Vec.new<AcOutput>()
+    let fallback_rules = Vec.new<u64>()
+    let num_states: u64 = 0u64
+    let _root = push_state(mut go, mut out_head, mut num_states)
+
+    for ridx in 0u64..count {
+        let pat = patterns[ridx].pattern.view_of()
+        if pat.is_empty() {
+            continue
+        }
+        let (a_start, a_len) = best_fixed_anchor(pat)
+        if a_len == 0u64 {
+            fallback_rules.push(ridx)
+            continue
+        }
+        let st: u64 = 0u64
+        for k in 0u64..a_len {
+            let b = pat[a_start + k].value.to_u64()
+            let edge_idx = (st << 8u64) | b
+            let next_u = go[edge_idx]
+            if next_u == NONE_U32 {
+                let nid = push_state(mut go, mut out_head, mut num_states)
+                go[edge_idx] = nid.to_u32()
+                st = nid
+            } else {
+                st = next_u.to_u64()
+            }
+        }
+        let eidx = out_entries.len().to_u32()
+        out_entries.push(AcOutput {
+            rule_idx: ridx,
+            anchor_start: a_start,
+            anchor_len: a_len,
+        })
+        let node = out_entry.len().to_u32()
+        out_entry.push(eidx)
+        out_next.push(out_head[st])
+        out_head[st] = node
+    }
+
+    // BFS failure links + full DFA transition completion.
+    let flink = Vec.filled<u32>(num_states, 0u32)
+    let queue = Vec.with_capacity<u32>(num_states)
+    let qhead: u64 = 0u64
+    for b in 0u64..256u64 {
+        let nxt = go[b]
+        if nxt == NONE_U32 {
+            go[b] = 0u32
+        } else {
+            let ni = nxt.to_u64()
+            flink[ni] = 0u32
+            queue.push(nxt)
+        }
+    }
+    while qhead < queue.len() {
+        let u = queue[qhead].to_u64()
+        qhead = qhead + 1u64
+        let f = flink[u].to_u64()
+        // Append inherited outputs from flink[u] to the tail of u's own output chain.
+        let fh = out_head[f]
+        if fh != NONE_U32 {
+            let uh = out_head[u]
+            if uh == NONE_U32 {
+                out_head[u] = fh
+            } else {
+                let tail = uh.to_u64()
+                while out_next[tail] != NONE_U32 {
+                    tail = out_next[tail].to_u64()
+                }
+                out_next[tail] = fh
+            }
+        }
+        let u_base = u << 8u64
+        let f_base = f << 8u64
+        for b in 0u64..256u64 {
+            let nxt = go[u_base | b]
+            if nxt == NONE_U32 {
+                go[u_base | b] = go[f_base | b]
+            } else {
+                let v = nxt.to_u64()
+                flink[v] = go[f_base | b]
+                queue.push(nxt)
+            }
+        }
+    }
+
+    AcAutomaton {
+        compiled_count: count,
+        num_states,
+        go,
+        out_head,
+        out_next,
+        out_entry,
+        out_entries,
+        fallback_rules,
+    }
+}
+
+/// Compiles the single-pass Aho-Corasick DFA for all pattern rules currently in `db`.
+/// Skips DFA allocation when `db.patterns.len() <= 2` so built-in-only scans pay zero overhead.
+pub fn compile_patterns(mut db: SignatureDb) {
+    let n = db.patterns.len()
+    if n <= 2u64 {
+        db.ac = AcAutomaton {
+            compiled_count: n,
+            num_states: 0u64,
+            go: Vec.new<u32>(),
+            out_head: Vec.new<u32>(),
+            out_next: Vec.new<u32>(),
+            out_entry: Vec.new<u32>(),
+            out_entries: Vec.new<AcOutput>(),
+            fallback_rules: Vec.new<u64>(),
+        }
+        return
+    }
+    db.ac = build_ac(db.patterns.view_of())
+}
+
+priv fn verify_pattern_at(data: [u8], pattern: [PatternByte], pos: u64, anchor_start: u64, anchor_len: u64) -> bool {
+    let plen = pattern.len()
+    let anchor_end = anchor_start + anchor_len
+    for j in 0u64..plen {
+        if j >= anchor_start && j < anchor_end {
+            continue
+        }
+        let pb = pattern[j]
+        if !pb.is_wild && data[pos + j] != pb.value {
+            return false
+        }
+    }
+    true
+}
+
+priv fn scan_patterns_with_ac(data: [u8], patterns: [PatternRule], ac: AcAutomaton) -> Vec<bt_core.Detection> {
+    let pcount = patterns.len()
+    let dlen = data.len()
+    let matched = Vec.filled<bool>(pcount, false)
+    let state: u64 = 0u64
+    let i: u64 = 0u64
+    while i < dlen {
+        let b = data[i].to_u64()
+        let nxt = ac.go[(state << 8u64) | b].to_u64()
+        state = nxt
+        let node = ac.out_head[state]
+        if node != NONE_U32 {
+            let cur = node
+            let end_pos = i + 1u64
+            while cur != NONE_U32 {
+                let ci = cur.to_u64()
+                let ent = ac.out_entries[ac.out_entry[ci].to_u64()]
+                let ridx = ent.rule_idx
+                if !matched[ridx] {
+                    let anchor_end = ent.anchor_start + ent.anchor_len
+                    if end_pos >= anchor_end {
+                        let cand_start = end_pos - anchor_end
+                        let rule = patterns[ridx]
+                        let off_ok = rule.max_offset == 0u64 || cand_start < rule.max_offset
+                        if off_ok && cand_start + rule.pattern.len() <= dlen {
+                            if verify_pattern_at(data, rule.pattern.view_of(), cand_start, ent.anchor_start, ent.anchor_len) {
+                                matched[ridx] = true
+                            }
+                        }
+                    }
+                }
+                cur = ac.out_next[ci]
+            }
+        }
+        i = i + 1u64
+    }
+    // Check all-wildcard fallback rules directly.
+    for ridx in ac.fallback_rules {
+        if !matched[ridx] {
+            let rule = patterns[ridx]
+            match match_pattern(data, rule.pattern.view_of(), rule.max_offset) {
+                Option.Some(_) => { matched[ridx] = true }
+                Option.None => {}
+            }
+        }
+    }
+    let hits = Vec.new<bt_core.Detection>()
+    for ridx in 0u64..pcount {
+        if matched[ridx] {
+            let rule = patterns[ridx]
+            hits.push(bt_core.Detection {
+                rule_id: rule.rule_id.clone(),
+                name: rule.name.clone(),
+                category: rule.category,
+                severity: rule.severity,
+                score: rule.score,
+                reason: rule.reason.clone(),
+            })
+        }
+    }
+    hits
+}
+
+/// Reference per-pattern matcher kept for parity verification against the Aho-Corasick scanner.
+pub fn scan_bytes_naive(data: [u8], db: SignatureDb) -> Vec<bt_core.Detection> {
+    let hits = Vec.new<bt_core.Detection>()
+    if data.is_empty() {
+        return hits
+    }
+    let digest = sha256_hex(data)
+    match db.hashes.get_view_str(digest) {
+        Option.Some(hr) => {
+            hits.push(bt_core.Detection {
+                rule_id: hr.rule_id.clone(),
+                name: hr.name.clone(),
+                category: hr.category,
+                severity: hr.severity,
+                score: hr.score,
+                reason: hr.reason.clone(),
+            })
+        }
+        Option.None => {}
+    }
+    for rule in db.patterns {
+        match match_pattern(data, rule.pattern.view_of(), rule.max_offset) {
+            Option.Some(_) => {
+                hits.push(bt_core.Detection {
+                    rule_id: rule.rule_id.clone(),
+                    name: rule.name.clone(),
+                    category: rule.category,
+                    severity: rule.severity,
+                    score: rule.score,
+                    reason: rule.reason.clone(),
+                })
+            }
+            Option.None => {}
+        }
+    }
+    hits
+}
+
+/// Scans `data` against all hash and pattern rules in `db` using a single-pass Aho-Corasick DFA
+/// when more than 2 pattern rules are present (fast-pathing tiny rule sets directly).
 pub fn scan_bytes(data: [u8], db: SignatureDb) -> Vec<bt_core.Detection> {
     let hits = Vec.new<bt_core.Detection>()
     if data.is_empty() {
@@ -245,21 +562,34 @@ pub fn scan_bytes(data: [u8], db: SignatureDb) -> Vec<bt_core.Detection> {
         }
         Option.None => {}
     }
-    // Stage 2: literal and hex-wildcard byte pattern scan.
-    for rule in db.patterns {
-        match match_pattern(data, rule.pattern.view_of(), rule.max_offset) {
-            Option.Some(_) => {
-                hits.push(bt_core.Detection {
-                    rule_id: rule.rule_id.clone(),
-                    name: rule.name.clone(),
-                    category: rule.category,
-                    severity: rule.severity,
-                    score: rule.score,
-                    reason: rule.reason.clone(),
-                })
+    // Stage 2: single-pass literal and hex-wildcard byte pattern scan.
+    let pcount = db.patterns.len()
+    if pcount <= 2u64 {
+        for rule in db.patterns {
+            match match_pattern(data, rule.pattern.view_of(), rule.max_offset) {
+                Option.Some(_) => {
+                    hits.push(bt_core.Detection {
+                        rule_id: rule.rule_id.clone(),
+                        name: rule.name.clone(),
+                        category: rule.category,
+                        severity: rule.severity,
+                        score: rule.score,
+                        reason: rule.reason.clone(),
+                    })
+                }
+                Option.None => {}
             }
-            Option.None => {}
         }
+        return hits
+    }
+    let pat_hits = if db.ac.compiled_count == pcount && db.ac.num_states > 0u64 {
+        scan_patterns_with_ac(data, db.patterns.view_of(), db.ac)
+    } else {
+        let tmp_ac = build_ac(db.patterns.view_of())
+        scan_patterns_with_ac(data, db.patterns.view_of(), tmp_ac)
+    }
+    for h in move pat_hits {
+        hits.push(move h)
     }
     hits
 }
@@ -379,6 +709,9 @@ pub fn load_clamav_ndb(mut db: SignatureDb, text: str) -> u64 {
             }
             Option.None => {}
         }
+    }
+    if loaded > 0u64 {
+        compile_patterns(mut db)
     }
     loaded
 }

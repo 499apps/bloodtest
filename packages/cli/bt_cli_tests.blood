@@ -250,70 +250,118 @@ priv fn mk_req(m: str, p: str, q: str, h: str, o: str, ck: str, csrf: str, b: st
     }
 }
 
-test "route_ui_request enforces R2 host, origin, session cookie, CSRF POST /api/scan, and 431" {
-    provide { std.sys.Host } {
+test "route_ui_request enforces R2 host, origin, session cookie, CSRF POST /api/scan, POST /api/refresh, and 431" {
+    provide { std.sys.Host, std.tasks.Tasks.Deterministic } {
         let tok = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+        let sk = test_key()
+        let sdb = bt_sigs.default_db(sk)
+        let wdb = bt_web.default_db(sk)
+        let vdb = bt_vuln.default_db(sk)
+        let fm = FeedHealthMeta { loaded: false, version: 0u64, created: "" }
+        let cache = new_checkup_cache()
 
         // 1. Oversized header -> 431
-        let r431 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "", "127.0.0.1:4991", "", "", "", "", true), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let r431 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "", "127.0.0.1:4991", "", "", "", "", true), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert r431.starts_with("HTTP/1.1 431 ")
 
         // 2. Wrong Host / DNS rebinding -> 403
-        let r_host = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "evil-rebind.example", "", "bt_session=${tok}", "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let r_host = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "evil-rebind.example", "", "bt_session=${tok}", "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert r_host.starts_with("HTTP/1.1 403 Forbidden\r\n")
 
         // 3. Bad Origin -> 403
-        let r_orig = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "127.0.0.1:4991", "https://evil.example", "bt_session=${tok}", "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let r_orig = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "127.0.0.1:4991", "https://evil.example", "bt_session=${tok}", "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert r_orig.starts_with("HTTP/1.1 403 Forbidden\r\n")
 
         // 4. Missing session token -> 401
-        let r401 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "127.0.0.1:4991", "", "", "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let r401 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/vulns", "", "127.0.0.1:4991", "", "", "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert r401.starts_with("HTTP/1.1 401 Unauthorized\r\n")
 
         // 5. One-time URL token bootstrap -> 302 with HttpOnly SameSite=Strict cookie
-        let r302 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "token=${tok}", "127.0.0.1:4991", "", "", "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let r302 = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "token=${tok}", "127.0.0.1:4991", "", "", "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert r302.starts_with("HTTP/1.1 302 Found\r\n")
         assert r302.contains("Set-Cookie: bt_session=${tok}; HttpOnly; SameSite=Strict; Path=/")
 
-        // 6. Authenticated HTML + CSRF meta
+        // 6. Authenticated HTML + CSRF meta + last-checked
         let ck = "bt_session=${tok}"
-        let root_resp = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let root_resp = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/", "", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert root_resp.starts_with("HTTP/1.1 200 OK\r\n")
         assert root_resp.contains("Content-Security-Policy:")
         assert root_resp.contains("<meta name=\"bt-csrf\" content=\"${tok}\">")
+        assert root_resp.contains("id=\"last-checked\"")
 
         // 7. Authenticated URL & scam checks
-        let url_bad = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-url", "u=https%3A%2F%2Fphishing.test.invalid%2Flogin", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let url_bad = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-url", "u=https%3A%2F%2Fphishing.test.invalid%2Flogin", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert url_bad.starts_with("HTTP/1.1 200 OK\r\n")
         assert url_bad.contains("malicious") || url_bad.contains("suspicious")
 
-        let url_ok = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-url", "u=https%3A%2F%2Fexample.com", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let url_ok = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-url", "u=https%3A%2F%2Fexample.com", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert url_ok.contains("\"verdict\":\"clean\"")
 
-        let scam_bad = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-scam", "m=URGENT+Windows+Defender+alert+call+Microsoft+Support+gift+card", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let scam_bad = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/check-scam", "m=URGENT+Windows+Defender+alert+call+Microsoft+Support+gift+card", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert scam_bad.starts_with("HTTP/1.1 200 OK\r\n")
         assert scam_bad.contains("suspicious") || scam_bad.contains("malicious")
 
         // 8. /api/scan rejects GET (405), missing Origin (403), missing CSRF token (403), empty body (400)
-        let scan_get = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/scan", "p=README.md", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let scan_get = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/scan", "p=README.md", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert scan_get.starts_with("HTTP/1.1 405 Method Not Allowed\r\n")
 
-        let scan_no_orig = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "", ck, tok, "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let scan_no_orig = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "", ck, tok, "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert scan_no_orig.starts_with("HTTP/1.1 403 Forbidden\r\n")
 
-        let scan_no_csrf = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, "", "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let scan_no_csrf = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, "", "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert scan_no_csrf.starts_with("HTTP/1.1 403 Forbidden\r\n")
 
-        let scan_missing = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, tok, "{}", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let scan_missing = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, tok, "{}", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert scan_missing.starts_with("HTTP/1.1 400 Bad Request\r\n")
 
-        let scan_ok = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, tok, "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        let scan_ok = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/scan", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, tok, "{\"path\":\"README.md\"}", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert scan_ok.starts_with("HTTP/1.1 200 OK\r\n")
         assert scan_ok.contains("\"threats\":0")
 
-        let nf = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/does-not-exist", "", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", Option.None).view_of())
+        // 9. /api/refresh enforces POST + Origin + CSRF and bumps cache_generation
+        let ref_get = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/api/refresh", "", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
+        assert ref_get.starts_with("HTTP/1.1 405 Method Not Allowed\r\n")
+        let ref_no_orig = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/refresh", "", "127.0.0.1:4991", "", ck, tok, "{}", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
+        assert ref_no_orig.starts_with("HTTP/1.1 403 Forbidden\r\n")
+        let ref_no_csrf = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/refresh", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, "", "{}", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
+        assert ref_no_csrf.starts_with("HTTP/1.1 403 Forbidden\r\n")
+        let ref_ok = std.text.from_utf8_lossy(route_ui_request(mk_req("POST", "/api/refresh", "", "127.0.0.1:4991", "http://127.0.0.1:4991", ck, tok, "{}", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
+        assert ref_ok.starts_with("HTTP/1.1 200 OK\r\n")
+        assert ref_ok.contains("\"generation\":2")
+
+        let nf = std.text.from_utf8_lossy(route_ui_request(mk_req("GET", "/does-not-exist", "", "127.0.0.1:4991", "", ck, "", "", false), 4991u16, tok, "vault", true, false, "", sdb, wdb, vdb, fm, cache).view_of())
         assert nf.starts_with("HTTP/1.1 404 Not Found\r\n")
+        drop_checkup_cache(move cache)
     }
+}
+
+test "N10 helpers: format_utc_iso_from_ns, inject_json_meta, parse_proxy_from_posture_ps, invalidate_checkup_cache" {
+    assert format_utc_iso_from_ns(0i64) == "1970-01-01T00:00:00Z"
+    assert format_utc_iso_from_ns(1798761600i64 * 1000000000i64) == "2027-01-01T00:00:00Z"
+
+    let injected = inject_json_meta("{\"ok\":true}\n", "2027-01-01T12:34:56Z", 3u64)
+    assert injected.contains("\"checked_at\":\"2027-01-01T12:34:56Z\"")
+    assert injected.contains("\"cache_generation\":3")
+
+    let .Some((pm_st, _pm_r, pm_f)) = parse_proxy_from_posture_ps("FOUND|WIN-UAC|1\nPROXY_MISSING\n") else { assert false; return }
+    assert pm_st == CollectStatus.Checked
+    assert pm_f.is_empty()
+
+    let .Some((pf_st, _pf_r, pf_f)) = parse_proxy_from_posture_ps("PROXY_FOUND|1|127.0.0.1:8888\n") else { assert false; return }
+    assert pf_st == CollectStatus.Checked
+    assert pf_f.len() == 1u64
+
+    let .Some((pd_st, _pd_r, _pd_f)) = parse_proxy_from_posture_ps("PROXY_DENIED\n") else { assert false; return }
+    assert pd_st == CollectStatus.Failed
+
+    assert parse_proxy_from_posture_ps("FOUND|WIN-UAC|1\n").is_none()
+
+    let cache = new_checkup_cache()
+    assert cache.gen.load(std.sync.Ordering.Acquire) == 1u64
+    let g2 = invalidate_checkup_cache(cache.gen)
+    assert g2 == 2u64
+    assert cache.gen.load(std.sync.Ordering.Acquire) == 2u64
+    drop_checkup_cache(move cache)
 }
 
 test "healthy PC defaults flow through real parsers and evaluate_health_collections" {
