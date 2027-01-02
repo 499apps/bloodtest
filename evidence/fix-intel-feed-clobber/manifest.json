@@ -1,0 +1,12 @@
+{
+  "fix": "intel-feed.yml fallback download --clobber",
+  "failed_run_url": "https://github.com/499apps/bloodtest/actions/runs/53214239635",
+  "branch": "fix/intel-feed-clobber",
+  "base_commit": "a73d120",
+  "timestamp_utc": "2027-01-01T23:25:00Z",
+  "proof_files": [
+    "evidence/fix-intel-feed-clobber/before-fail.txt",
+    "evidence/fix-intel-feed-clobber/after-pass.txt",
+    "evidence/fix-intel-feed-clobber/NOT-VERIFIED.md"
+  ]
+}
