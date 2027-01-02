@@ -72,6 +72,7 @@ Every component is labeled **`Works`**, **`Experimental`**, or **`Planned`**. Se
 | **Manual Sweep Daemon (`bloodtest-daemon`)** | **Experimental** | Only implements `--once --watch <dir>` on a flat folder (skips subfolders). Shares `bt_keys` and requires `--yes` for quarantine. Continuous background watch is **Planned (Phase 4)**. |
 | **Browser Guard (`browser-guard/`)** | **Experimental** | Badge-only prototype; `bloodtest_guard.wasm` is not yet built in CI. Full-page stop screen, multi-signal fake-support detection, and store kits are **Planned (Phase 3)**. |
 | **One-Click Fixes with Undo (`R5`)** | **Planned** | Phase 1 (fixes 1–3) & Phase 2 (all 8 fixes). |
+| **3D Checkup Redesign (`design/`)** | **Planned (Stage 1 Design)** | Stage 1 concept directions, Nano Banana AI-assisted concept art (see [`licenses/ART.md`](licenses/ART.md)), and working `three@0.187.0` prototype live under [`design/`](design/stage1-review.html) — not yet wired into the shipped app. |
 | **Windows Installer & Portable ZIP (`R3`)** | **Planned** | Phase 1. |
 | **Shareable Private Report (`R8`)** | **Planned** | Phase 2. |
 

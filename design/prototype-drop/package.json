@@ -1,0 +1,16 @@
+{
+  "name": "bloodtest-drop-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stage 1 working real-time 3D prototype for BloodTest (The Drop).",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/prototype-ui.js --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/app.bundle.js && esbuild src/prototype-ui.js --bundle --minify --format=esm --platform=browser --target=es2022 --outfile=dist/app.bundle.min.js"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0"
+  }
+}

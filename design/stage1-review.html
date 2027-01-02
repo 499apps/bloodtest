@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; base-uri 'none'; object-src 'none'">
+  <title>BloodTest — Stage 1 Design Review</title>
+  <style>
+    :root {
+      --bg: #F7F5F1;
+      --card: #FFFFFF;
+      --soft: #F0EDE6;
+      --text: #1B2530;
+      --muted: #52606D;
+      --border: #DDD7CD;
+      --good: #0B7A6B;
+      --attn: #9A5B00;
+      --act: #B3392B;
+      --btn-fg: #FFFFFF;
+      --shadow: 0 10px 28px rgba(27, 37, 48, 0.07);
+    }
+    :root[data-theme="dark"] {
+      --bg: #10161D;
+      --card: #1A232D;
+      --soft: #141C25;
+      --text: #EEF3F7;
+      --muted: #A3B4C2;
+      --border: #2C3947;
+      --good: #4FD1BD;
+      --attn: #F2B24C;
+      --act: #FF8E7F;
+      --btn-fg: #10161D;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 17px;
+      line-height: 1.55;
+      background: var(--bg);
+      color: var(--text);
+    }
+    a { color: var(--good); }
+    button { font: inherit; cursor: pointer; }
+    button:focus-visible, a:focus-visible { outline: 3px solid var(--good); outline-offset: 2px; }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 20px 64px; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 28px;
+    }
+    .kicker {
+      display: inline-block;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--good);
+      margin-bottom: 6px;
+    }
+    h1 { margin: 0; font-size: 34px; line-height: 1.18; }
+    h2 { margin: 0 0 12px; font-size: 24px; line-height: 1.25; }
+    h3 { margin: 0 0 8px; font-size: 19px; }
+    p { margin: 0 0 12px; max-width: 68ch; }
+    .muted { color: var(--muted); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 24px;
+      box-shadow: var(--shadow);
+      margin-bottom: 24px;
+    }
+    .rec-card {
+      border: 2px solid var(--good);
+    }
+    .btn {
+      min-height: 44px;
+      padding: 8px 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .btn-primary {
+      background: var(--good);
+      color: var(--btn-fg);
+      border-color: transparent;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+    }
+    .theme-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .seg {
+      display: inline-flex;
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+    }
+    .seg button {
+      min-height: 38px;
+      padding: 4px 14px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .seg button[aria-pressed="true"] {
+      background: var(--card);
+      color: var(--text);
+    }
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--soft);
+    }
+    .pill-good { color: var(--good); border-color: var(--good); }
+    .pill-attn { color: var(--attn); border-color: var(--attn); }
+    .pill-act { color: var(--act); border-color: var(--act); }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    video {
+      width: 100%;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--soft);
+      display: block;
+    }
+    figure {
+      margin: 0;
+      background: var(--soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    figcaption {
+      padding: 8px 10px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15px;
+      margin-top: 8px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 600; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.92em;
+      background: var(--soft);
+      padding: 1px 5px;
+      border-radius: 6px;
+    }
+    .dir-row { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+    .dir-row:first-of-type { margin-top: 8px; padding-top: 0; border-top: none; }
+    .dir-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .sil-box {
+      display: inline-block;
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--soft);
+    }
+    .sil-box img { display: block; width: 384px; max-width: 100%; height: auto; image-rendering: auto; border-radius: 6px; }
+    .actions-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 14px; }
+    @media (max-width: 900px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <span class="kicker">BloodTest · Brief 3 · Stage 1 Gate</span>
+        <h1>Design &amp; Working 3D Prototype Review</h1>
+        <p class="muted" style="margin:6px 0 0">Branch <code>ui/stage1-design-3d-prototype</code> (from <code>main</code> at <code>f810282</code>). No product files in <code>packages/</code> were changed.</p>
+      </div>
+      <div class="theme-bar">
+        <span class="muted" style="font-size:15px">Preview theme:</span>
+        <div class="seg" role="group" aria-label="Theme">
+          <button type="button" data-theme-set="light" aria-pressed="true">Light</button>
+          <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="card rec-card" aria-labelledby="rec-heading">
+      <span class="pill pill-good">Recommendation</span>
+      <h2 id="rec-heading" style="margin-top:8px">Choose Direction A: &ldquo;The Drop&rdquo;</h2>
+      <p><strong>Why:</strong> A 72-year-old understands it in 5 seconds: one calm glass drop shows how complete the checkup is (liquid level) and whether anything needs care (teal, amber, coral, or frosted glass). Four distinct glass objects (padlock, door, rocket, open box) map directly to Settings, Open doors, Starts with Windows, and Apps &mdash; while keeping every honesty rule intact: incomplete checkups never show a score or teal.</p>
+      <table>
+        <thead>
+          <tr><th>Direction</th><th>5-second clarity</th><th>Honesty &amp; states</th><th>Distinctiveness</th><th>Effort &amp; risk</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>A. The Drop</strong> <span class="pill pill-good">Recommended</span></td>
+            <td>High &mdash; single focal point, calm clinic tone, big score beside it</td>
+            <td>Excellent &mdash; liquid level vs color cleanly separates completeness from severity</td>
+            <td>Strong &mdash; avoids shields/padlocks-as-hero; isolated module for R10 rename</td>
+            <td>Moderate &mdash; procedural Three.js (<code>0.187.0</code>), minified JS 592.4 KiB</td>
+          </tr>
+          <tr>
+            <td><strong>B. Studio Checklist</strong></td>
+            <td>Very high &mdash; reads like a clean paper clinic summary</td>
+            <td>Strong &mdash; 4-segment bar shows completeness clearly</td>
+            <td>Lower &mdash; looks similar to standard card dashboards</td>
+            <td>Low &mdash; pure 2D HTML/CSS</td>
+          </tr>
+          <tr>
+            <td><strong>C. Glass Home</strong></td>
+            <td>Moderate &mdash; &ldquo;rooms&rdquo; metaphor takes extra words for Settings/Apps</td>
+            <td>Good &mdash; per-room tinting works, harder to read overall completeness at a glance</td>
+            <td>High &mdash; memorable architectural cutaway</td>
+            <td>Higher &mdash; 3D cutaway geometry &amp; labels crowd at 1024&times;640</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="actions-row">
+        <a class="btn btn-primary" href="./prototype-drop/index.html">Open live 3D prototype</a>
+        <a class="btn" href="../licenses/ART.md">Art &amp; licenses log</a>
+        <a class="btn" href="./incoming/REQUESTS.md">Stage 3 Gemini Ultra batch</a>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="proto-heading">
+      <h2 id="proto-heading">Working 3D Prototype (&ldquo;The Drop&rdquo;, Three.js <code>0.187.0</code>)</h2>
+      <p>Recorded directly from headless Chromium running the real bundled WebGL scene (zero external requests, zero CDN, zero HDR files). Shows Welcome &rarr; Checkup 1/4 &rarr; 2/4 &rarr; All Good + ripple &rarr; Attention &rarr; Open doors camera focus &rarr; Action today &rarr; Dark theme.</p>
+      <video controls muted playsinline preload="metadata" poster="./screenshots/proto-workbench-light.webp">
+        <source src="./assets/drop-prototype-demo.mp4" type="video/mp4">
+        <source src="./assets/drop-prototype-demo.webm" type="video/webm">
+      </video>
+      <div class="grid-2" style="margin-top:18px">
+        <figure>
+          <img src="./screenshots/proto-workbench-light.webp" alt="3D prototype workbench in Light theme">
+          <figcaption>Interactive workbench (Light) &mdash; state sliders, presets, idle draw HUD, and Turn-off-3D switch.</figcaption>
+        </figure>
+        <figure>
+          <img src="./screenshots/proto-workbench-dark.webp" alt="3D prototype workbench in Dark theme">
+          <figcaption>Interactive workbench (Dark) &mdash; deep blue-gray <code>#10161D</code> studio, glowing teal meniscus.</figcaption>
+        </figure>
+      </div>
+      <div class="sil-box">
+        <strong style="font-size:15px">64 px grayscale silhouette check</strong>
+        <p class="muted" style="font-size:14px;margin:4px 0 8px">Settings (padlock) &middot; Open doors (doorway) &middot; Starts with Windows (rocket) &middot; Apps (open box)</p>
+        <img src="./screenshots/proto-silhouette-64px-gray.webp" alt="64 pixel grayscale silhouettes of the 4 orbit objects">
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="dirs-heading">
+      <h2 id="dirs-heading">3 Design Directions &times; 4 Screens (switch Light/Dark above)</h2>
+      <p class="muted">Captured headlessly at <code>1024&times;640</code> with 0 horizontal overflow, 0 external requests, and 0 console errors. Every direction includes Welcome, Checkup, Result (with <code>#feed-warn</code> preview), and Area: Open doors.</p>
+
+      <div class="dir-row">
+        <div class="dir-head">
+          <h3>Direction A: The Drop <span class="pill pill-good">Recommended</span></h3>
+          <a href="./directions/direction-a-drop.html">Open interactive mockup</a>
+        </div>
+        <div class="grid-4">
+          <figure><img class="dir-shot" data-dir="a" data-screen="welcome" src="./screenshots/dir-a-welcome-light.webp" alt="Direction A Welcome"><figcaption>1. Welcome</figcaption></figure>
+          <figure><img class="dir-shot" data-dir="a" data-screen="checkup" src="./screenshots/dir-a-checkup-light.webp" alt="Direction A Checkup"><figcaption>2. Checkup</figcaption></figure>
+          <figure><img class="dir-shot" data-dir="a" data-screen="result" src="./screenshots/dir-a-result-light.webp" alt="Direction A Result"><figcaption>3. Result</figcaption></figure>
+          <figure><img class="dir-shot" data-dir="a" data-screen="area" src="./screenshots/dir-a-area-light.webp" alt="Direction A Open doors"><figcaption>4. Open doors</figcaption></figure>
+        </div>
+      </div>
+
+      <div class="dir-row">
+        <div class="dir-head">
+          <h3>Direction B: Studio Checklist (2D Editorial)</h3>
+          <a href="./directions/direction-b-clinic-cards.html">Open interactive mockup</a>
+        </div>
+        <div class="grid-4">
+          <figure><img class="dir-shot" data-dir="b" data-screen="welcome" src="./screenshots/dir-b-welcome-light.webp" alt="Direction B Welcome"><figcaption>1. Welcome</figcaption></figure>
+          <figure><img class="dir-shot" data-dir="b" data-screen="checkup" src="./screenshots/dir-b-checkup-light.webp" alt="Direction B Checkup"><figcaption>2. Checkup</figcaption></figure>
+          <figure><img class="dir-shot" data-dir="b" data-screen="result" src="./screenshots/dir-b-result-light.webp" alt="Direction B Result"><figcaption>3. Result</figcaption></figure>
+          <figure><img class="dir-shot" data-dir="b" data-screen="area" src="./screenshots/dir-b-area-light.webp" alt="Direction B Open doors"><figcaption>4. Open doors</figcaption></figure>
+        </div>
+      </div>
+
+      <div class="dir-row">
+        <div class="dir-head">
+          <h3>Direction C: Glass Home (Architectural Cutaway)</h3>
+          <a href="./directions/direction-c-home-map.html">Open interactive mockup</a>
+        </div>
+        <div class="grid-4">
+          <figure><img class="dir-shot" data-dir="c" data-screen="welcome" src="./screenshots/dir-c-welcome-light.webp" alt="Direction C Welcome"><figcaption>1. Welcome</figcaption></figure>
+          <figure><img class="dir-shot" data-dir="c" data-screen="checkup" src="./screenshots/dir-c-checkup-light.webp" alt="Direction C Checkup"><figcaption>2. Checkup</figcaption></figure>
+          <figure><img class="dir-shot" data-dir="c" data-screen="result" src="./screenshots/dir-c-result-light.webp" alt="Direction C Result"><figcaption>3. Result</figcaption></figure>
+          <figure><img class="dir-shot" data-dir="c" data-screen="area" src="./screenshots/dir-c-area-light.webp" alt="Direction C Open doors"><figcaption>4. Open doors</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="art-heading">
+      <h2 id="art-heading">Nano Banana Concept Art (Prompts 1&ndash;3)</h2>
+      <p class="muted">AI-assisted concept renders only &mdash; documented with exact prompts, tool, date, and Google Terms of Service review in <a href="../licenses/ART.md"><code>licenses/ART.md</code></a>. Original JPEGs are preserved alongside WebP display copies.</p>
+      <div class="grid-4" style="margin-bottom:16px">
+        <figure><img src="./art/p1-drop-v1.webp" alt="Prompt 1 variation 1"><figcaption>Prompt 1 v1 &middot; explored</figcaption></figure>
+        <figure><img src="./art/p1-drop-v2.webp" alt="Prompt 1 variation 2"><figcaption>Prompt 1 v2 &middot; elongated</figcaption></figure>
+        <figure><img src="./art/p1-drop-v3.webp" alt="Prompt 1 variation 3 rejected"><figcaption>Prompt 1 v3 &middot; <strong style="color:var(--act)">rejected</strong> (open tip)</figcaption></figure>
+        <figure><img src="./art/p1-drop-v4.webp" alt="Prompt 1 variation 4 selected"><figcaption>Prompt 1 v4 &middot; <strong style="color:var(--good)">selected ref</strong></figcaption></figure>
+      </div>
+      <div class="grid-2">
+        <figure><img src="./art/p2-set-of-5.webp" alt="Prompt 2 set of 5 glass objects"><figcaption>Prompt 2 &middot; Set of 5 cohesive glass objects (drop, padlock, door, rocket, open box).</figcaption></figure>
+        <figure><img src="./art/p3-five-states.webp" alt="Prompt 3 five states row"><figcaption>Prompt 3 &middot; 5 states (16:9 max aspect; drops 3&ndash;5 keep small apex air gap matching reference).</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="budget-heading">
+      <h2 id="budget-heading">Measured Budgets &amp; Technical Audit</h2>
+      <table>
+        <thead>
+          <tr><th>Check</th><th>Limit / Target</th><th>Measured Result</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>JS with <code>three@0.187.0</code> (minified, uncompressed)</td>
+            <td>&le; 1,048,576 B (1 MB)</td>
+            <td><code>606,643 B</code> (592.4 KiB)</td>
+            <td><span class="pill pill-good">Pass (42% headroom)</span></td>
+          </tr>
+          <tr>
+            <td>JS with <code>three@0.187.0</code> (unminified source bundle, gitignored)</td>
+            <td>&le; 1,048,576 B (1 MB)</td>
+            <td><code>1,297,311 B</code> (1.24 MiB)</td>
+            <td><span class="pill pill-attn">Exceeds (ship minified)</span></td>
+          </tr>
+          <tr>
+            <td>Prototype runtime assets (<code>dist/app.bundle.min.js</code> + HTML/CSS + 10 fallbacks)</td>
+            <td>&le; 3,145,728 B (3 MB)</td>
+            <td><code>654,226 B</code> (638.9 KiB &middot; demo video: 156 KB MP4 / 106 KB WebM)</td>
+            <td><span class="pill pill-good">Pass (79% headroom)</span></td>
+          </tr>
+          <tr>
+            <td>Idle rendering (nothing moving)</td>
+            <td>0 draws/s</td>
+            <td>0 draws after settle (<code>rafActive=false</code>)</td>
+            <td><span class="pill pill-good">Pass</span></td>
+          </tr>
+          <tr>
+            <td>External requests &amp; console errors</td>
+            <td>0 / 0</td>
+            <td>0 external requests, 0 console errors</td>
+            <td><span class="pill pill-good">Pass</span></td>
+          </tr>
+          <tr>
+            <td>WCAG 2.2 AA text contrast (Light &amp; Dark)</td>
+            <td>&ge; 4.5:1</td>
+            <td>Light: 4.81:1&ndash;15.51:1 &middot; Dark: 7.13:1&ndash;16.28:1 (<code>D23</code>)</td>
+            <td><span class="pill pill-good">Pass</span></td>
+          </tr>
+          <tr>
+            <td>CSP &amp; Blood <code>0.0.28</code> static assets</td>
+            <td><code>script-src 'self'</code></td>
+            <td>No <code>@embed</code>/<code>include_bytes!</code>; Stage 2 uses C <code>.rodata</code> or SHA-256 sidecar (<code>D21</code>)</td>
+            <td><span class="pill pill-good">Documented</span></td>
+          </tr>
+          <tr>
+            <td>Honest privacy line (U1)</td>
+            <td>True today</td>
+            <td>&ldquo;Nothing leaves this PC unless you update the threat list.&rdquo; (<code>D24</code>)</td>
+            <td><span class="pill pill-good">Pass</span></td>
+          </tr>
+          <tr>
+            <td>Real laptop Intel GPU FPS</td>
+            <td>60 fps (&ge; 30 fps floor)</td>
+            <td><strong>Not verified</strong> in headless SwiftShader &mdash; verify on target PC in Stage 2/3</td>
+            <td><span class="pill pill-attn">Not verified</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    const buttons = document.querySelectorAll('[data-theme-set]');
+    const imgs = document.querySelectorAll('.dir-shot');
+    function applyTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      buttons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeSet === t)));
+      imgs.forEach(img => {
+        img.src = `./screenshots/dir-${img.dataset.dir}-${img.dataset.screen}-${t}.webp`;
+      });
+    }
+    buttons.forEach(b => b.addEventListener('click', () => applyTheme(b.dataset.themeSet)));
+  </script>
+</body>
+</html>
