@@ -1,0 +1,6 @@
+query-v2 test scope=workspace
+bt_cli.PR8-R1-1: duplicate setting IDs and injected PROXY lines must never spoof UAC (depth 0, Direct) native
+  fail cases=1: blood failure: assert failed in bt_cli:bt_cli.PR8-R1-1: duplicate setting IDs and injected PROXY lines must never spoof UAC (packages/cli/bt_cli_tests.blood:428)
+
+  rerun: blood test 'bt_cli.PR8-R1-1: duplicate setting IDs and injected PROXY lines must never spoof UAC' --engine native
+listed=0 picked=1 executed=1 passed=0 failed=1 skipped=0 refused=0

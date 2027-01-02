@@ -143,3 +143,68 @@ test "aho-corasick matches naive oracle on overlaps, wildcards, all-wild, max_of
     // Verify P-OFF2 and P-WILD did NOT match in Case C
     for h in hc_ac { assert h.rule_id != "P-OFF2" && h.rule_id != "P-WILD" }
 }
+
+test "PR8-R1-3: distinctive anchor selection, max_offset expiry, early exit, and bounded DFA overflow fallback" {
+    // 1. Distinctive anchor skips repeated 00 / FF / 20 / 90 runs when a distinctive run exists.
+    let .Some(p_zero) = parse_hex_pattern("00 00 00 00 00 00 00 00 00 00 00 00 ?? A1 B2 C3 D4") else { assert false; return }
+    let (s0, l0) = best_fixed_anchor(p_zero.view_of())
+    assert s0 == 13u64 && l0 == 4u64
+
+    let .Some(p_nop) = parse_hex_pattern("90 90 90 90 90 90 90 90 ?? 4D 5A 50 45") else { assert false; return }
+    let (s1, l1) = best_fixed_anchor(p_nop.view_of())
+    assert s1 == 9u64 && l1 == 4u64
+
+    let .Some(p_ff) = parse_hex_pattern("FF FF FF FF FF FF FF FF ?? 12 34 56") else { assert false; return }
+    let (s2, l2) = best_fixed_anchor(p_ff.view_of())
+    assert s2 == 9u64 && l2 == 3u64
+
+    let .Some(p_sp) = parse_hex_pattern("20 20 20 20 20 20 20 20 ?? 61 62 63") else { assert false; return }
+    let (s3, l3) = best_fixed_anchor(p_sp.view_of())
+    assert s3 == 9u64 && l3 == 3u64
+
+    // 2. Shared anchor partial-match + max_offset expiry + early exit matches naive oracle.
+    let db = new_db(test_key())
+    for i in 0u64..8u64 {
+        let .Some(pat) = parse_hex_pattern("00 00 00 00 00 00 00 00 00 00 00 00 ?? 00") else { assert false; return }
+        add_pattern_rule(mut db, PatternRule {
+            rule_id: "SM-${i}",
+            name: "sm",
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
+            score: 80u32,
+            reason: "r",
+            pattern: move pat,
+            max_offset: if i % 2u64 == 0u64 { 1u64 } else { 0u64 },
+        })
+    }
+    let .Some(pat_tail) = parse_hex_pattern("00 00 00 00 ?? 77 88") else { assert false; return }
+    add_pattern_rule(mut db, PatternRule {
+        rule_id: "TAIL",
+        name: "tail",
+        category: bt_core.ThreatCategory.Malware,
+        severity: bt_core.Severity.High,
+        score: 80u32,
+        reason: "r",
+        pattern: move pat_tail,
+        max_offset: 0u64,
+    })
+    compile_patterns(mut db)
+    let buf = Vec.filled<u8>(64u64, 0u8)
+    buf[61u64] = 0x77u8
+    buf[62u64] = 0x88u8
+    let ha = scan_bytes(buf.view_of(), db)
+    let hn = scan_bytes_naive(buf.view_of(), db)
+    assert ha.len() == 9u64
+    assert ha.len() == hn.len()
+    for i in 0u64..ha.len() { assert ha[i].rule_id == hn[i].rule_id }
+
+    // 3. Buffer where only max_offset=1 rules fail after byte 0 still matches TAIL and never crashes.
+    let buf2 = Vec.filled<u8>(64u64, 0u8)
+    buf2[0u64] = 0x01u8
+    buf2[61u64] = 0x77u8
+    buf2[62u64] = 0x88u8
+    let hb = scan_bytes(buf2.view_of(), db)
+    let hbn = scan_bytes_naive(buf2.view_of(), db)
+    assert hb.len() == hbn.len()
+    for i in 0u64..hb.len() { assert hb[i].rule_id == hbn[i].rule_id }
+}

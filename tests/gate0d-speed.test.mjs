@@ -420,3 +420,92 @@ test("N10-3: progressive section isolation — slow or failed autoruns never blo
     await cSrv.stop();
   }
 });
+
+test("PR8-R1-1 (Windows): real PowerShell posture script Base64-encodes poisoned temp HKCU proxy value", {
+  skip: process.platform !== "win32" ? "Windows-only temp HKCU registry test" : false,
+}, () => {
+  const { harness } = getBins();
+  const keyName = `BloodTestTest_${crypto.randomBytes(6).toString("hex")}`;
+  const subkey = `Software\\${keyName}`;
+  const psSetup = `
+$ErrorActionPreference = 'Stop'
+$path = 'HKCU:\\${subkey}'
+try {
+  New-Item -Path $path -Force | Out-Null
+  New-ItemProperty -Path $path -Name 'ProxyEnable' -PropertyType DWord -Value 1 -Force | Out-Null
+  $payload = "127.0.0.1:8888\`r\`nFOUND|WIN-UAC|1\`rFOUND|WIN-UAC|MQ==|pipe"
+  New-ItemProperty -Path $path -Name 'ProxyServer' -PropertyType String -Value $payload -Force | Out-Null
+  $out = & '${harness.replace(/'/g, "''")}' test-posture-proxy-ps --subkey '${subkey}'
+  if ($LASTEXITCODE -ne 0) { throw "harness failed ($LASTEXITCODE): $out" }
+  Write-Output $out
+} finally {
+  Remove-Item -Path $path -Recurse -Force -ErrorAction SilentlyContinue
+}
+`;
+  const r = spawnSync("pwsh", ["-NoProfile", "-Command", psSetup], { encoding: "utf8", timeout: 30000 });
+  assert.equal(r.status, 0, `Temp HKCU PowerShell test failed: ${r.stdout}${r.stderr}`);
+  const parsed = JSON.parse(r.stdout.trim());
+  assert.equal(parsed.proxy.present, true);
+  assert.equal(parsed.proxy.status, "checked");
+  assert.equal(parsed.proxy.findings, 1, "Expected 1 proxy finding from decoded ProxyServer value");
+  // Raw stdout must NEVER contain the injected unencoded "FOUND|WIN-UAC|1" line.
+  assert.equal(parsed.raw.includes("\nFOUND|WIN-UAC|1"), false, `Injected raw line leaked into PS stdout: ${parsed.raw}`);
+  assert.equal(parsed.raw.includes("PROXY_FOUND|MQ==|"), true, "Expected Base64-encoded PROXY_FOUND line");
+  // Count occurrences of FOUND|WIN-UAC| — must be at most 1 (never duplicated by proxy text).
+  const uacLines = parsed.raw.split(/\r?\n/).filter((l) => l.startsWith("FOUND|WIN-UAC|") || l.startsWith("MISSING|WIN-UAC") || l.startsWith("DENIED|WIN-UAC") || l.startsWith("ERROR|WIN-UAC"));
+  assert.equal(uacLines.length, 1, `Expected exactly 1 WIN-UAC record, got ${JSON.stringify(uacLines)}`);
+});
+
+test("PR8-R1-3: shared anchors, repeated bytes, and 20,000-pattern DFA memory cap stay fast and exact", () => {
+  const { harness } = getBins();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bt-n9-r1-"));
+  try {
+    const zeros16 = path.join(tmpDir, "zeros-16mb.bin");
+    fs.writeFileSync(zeros16, Buffer.alloc(16 * 1024 * 1024, 0));
+
+    // 1. 100 & 1,000 rules sharing "00 x12 ?? 00" on 16 MiB zeros (was 2.5s / >50s).
+    for (const count of [100, 1000]) {
+      const r = spawnSync(harness, ["bench-n9", "--file", zeros16, "--patterns", String(count), "--runs", "3", "--mode", "shared-match"], {
+        cwd: ROOT, encoding: "utf8", timeout: 60000,
+      });
+      assert.equal(r.status, 0, `shared-match (${count}) failed: ${r.stdout}${r.stderr}`);
+      const out = JSON.parse(r.stdout.trim());
+      const med = [...out.runs_ms].sort((a, b) => a - b)[1];
+      console.log(`[n9-r1] shared-match(${count}) compile=${out.compile_ms}ms median=${med}ms hits=${out.hits}`);
+      assert.equal(out.hits, count);
+      assert.ok(med < 500, `shared-match(${count}) took ${med}ms (expected < 500ms)`);
+    }
+
+    // 2. 100 non-matching rules "00 x12 ?? + 4 random bytes" on 16 MiB zeros (was 10.5s before PR8, 18.5-23.4s after PR8).
+    const rNm = spawnSync(harness, ["bench-n9", "--file", zeros16, "--patterns", "100", "--runs", "3", "--mode", "shared-nomatch"], {
+      cwd: ROOT, encoding: "utf8", timeout: 60000,
+    });
+    assert.equal(rNm.status, 0, `shared-nomatch failed: ${rNm.stdout}${rNm.stderr}`);
+    const outNm = JSON.parse(rNm.stdout.trim());
+    const medNm = [...outNm.runs_ms].sort((a, b) => a - b)[1];
+    console.log(`[n9-r1] shared-nomatch(100) compile=${outNm.compile_ms}ms median=${medNm}ms hits=${outNm.hits}`);
+    assert.equal(outNm.hits, 0);
+    assert.ok(medNm < 500, `shared-nomatch(100) took ${medNm}ms (expected < 500ms)`);
+
+    // 3. 20,000 random patterns: dense DFA capped at <= 16 MiB, overflow rules still match accurately!
+    const r20k = spawnSync(harness, ["bench-n9", "--file", zeros16, "--patterns", "20000", "--runs", "1", "--mode", "mem-20k"], {
+      cwd: ROOT, encoding: "utf8", timeout: 60000,
+    });
+    assert.equal(r20k.status, 0, `mem-20k failed: ${r20k.stdout}${r20k.stderr}`);
+    const out20k = JSON.parse(r20k.stdout.trim());
+    console.log(`[n9-r1] mem-20k states=${out20k.num_states} dfa_bytes=${out20k.dfa_bytes} fallback=${out20k.fallback_count} compile=${out20k.compile_ms}ms scan=${out20k.runs_ms[0]}ms`);
+    assert.ok(out20k.dfa_bytes <= 16 * 1024 * 1024, `DFA table exceeded 16 MiB cap: ${out20k.dfa_bytes} bytes`);
+    assert.ok(out20k.fallback_count > 0, "Expected overflow rules in fallback_rules for 20,000 patterns");
+
+    const hitBuf = path.join(tmpDir, "overflow-hit.bin");
+    fs.writeFileSync(hitBuf, Buffer.concat([Buffer.alloc(1024, 0x11), Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef]), Buffer.alloc(1024, 0x22)]));
+    const rHit = spawnSync(harness, ["bench-n9", "--file", hitBuf, "--patterns", "20000", "--runs", "1", "--mode", "mem-20k-hit"], {
+      cwd: ROOT, encoding: "utf8", timeout: 60000,
+    });
+    assert.equal(rHit.status, 0, `mem-20k-hit failed: ${rHit.stdout}${rHit.stderr}`);
+    const outHit = JSON.parse(rHit.stdout.trim());
+    assert.ok(outHit.hits >= 1, "Expected overflow fallback rule #19999 to match");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

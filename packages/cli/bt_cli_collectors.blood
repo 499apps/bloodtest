@@ -37,6 +37,7 @@ priv enum RegEntryState {
     Denied,
     TimedOut,
     Failed,
+    Duplicate,
 }
 
 /// Collection wrapper carrying status and short human-readable reason.
@@ -218,10 +219,37 @@ priv fn split_pipe(line: str) -> Vec<str> {
     out
 }
 
+priv fn decode_b64_utf8(s: str) -> Option<str> {
+    let t = s.trim()
+    if t.is_empty() {
+        return Option.Some("")
+    }
+    try {
+        let raw = std.enc.base64_decode_vec(std.bytes.of_str(t), std.enc.Base64.Standard)?
+        Option.Some(std.text.from_utf8(raw)?)
+    } catch {
+        std.Malformed { .. } => Option.None
+    }
+}
+
+priv fn ps_escape_single_quote(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b == 39u8 {
+            out.push_str("''")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? ""
+}
+
 priv fn set_entry_state(mut out_map_ids: Vec<str>, mut out_states: Vec<RegEntryState>, id: str, move st: RegEntryState) {
     for i in 0u64..out_map_ids.len() {
         if out_map_ids[i] == id {
-            out_states[i] = move st
+            // Security invariant (PR8-R1-1): duplicate setting IDs never overwrite; always fail closed.
+            out_states[i] = RegEntryState.Duplicate
             return
         }
     }
@@ -229,13 +257,20 @@ priv fn set_entry_state(mut out_map_ids: Vec<str>, mut out_states: Vec<RegEntryS
     out_states.push(move st)
 }
 
-priv fn lookup_entry_state(ids: [str], states: [RegEntryState], id: str) -> RegEntryState {
+priv fn lookup_explicit_entry_state(ids: [str], states: [RegEntryState], id: str) -> Option<RegEntryState> {
     for i in 0u64..ids.len() {
         if ids[i] == id {
-            return states[i].clone()
+            return Option.Some(states[i].clone())
         }
     }
-    RegEntryState.Failed
+    Option.None
+}
+
+priv fn lookup_entry_state(ids: [str], states: [RegEntryState], id: str) -> RegEntryState {
+    match lookup_explicit_entry_state(ids, states, id) {
+        Option.Some(st) => st,
+        Option.None => RegEntryState.Failed,
+    }
 }
 
 /// Evaluates a single registry setting against its D10 missing-value rule and optional fault hook.
@@ -268,7 +303,7 @@ priv fn eval_setting(
         }
         RegEntryState.Missing => (missing_status, CollectStatus.Checked),
         RegEntryState.TimedOut => (bt_hardening.CheckStatus.Unknown, CollectStatus.TimedOut),
-        RegEntryState.Denied | RegEntryState.Failed => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
+        RegEntryState.Denied | RegEntryState.Failed | RegEntryState.Duplicate => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
     }
 }
 
@@ -288,9 +323,10 @@ priv fn note_scored_status(
     }
 }
 
-/// Parses fixed ASCII output emitted by the grouped pure-.NET posture script.
-/// Never treats `DENIED` or `ERROR` as `MISSING` in any Windows display language.
-pub fn parse_posture_ps_output(text: str, fault_spec: str, profile: bt_hardening.HardeningProfile) -> PostureCollection {
+/// Parses posture security-setting lines into `(saw_record, ids, states)`.
+/// Stops immediately at the first `PROXY_*` line so proxy output (or anything after it)
+/// can never inject or override security settings. Expects Base64-encoded UTF-8 values for `FOUND`.
+priv fn parse_posture_records(text: str) -> (bool, Vec<str>, Vec<RegEntryState>) {
     let ids = Vec.new<str>()
     let states = Vec.new<RegEntryState>()
     let saw_record = false
@@ -299,26 +335,95 @@ pub fn parse_posture_ps_output(text: str, fault_spec: str, profile: bt_hardening
         if t.is_empty() {
             continue
         }
+        if t.starts_with("PROXY_") {
+            break
+        }
         let cols = split_pipe(t)
         if cols.len() < 2u64 {
             continue
         }
         let tag = cols[0u64]
         let id = cols[1u64]
-        if tag == "FOUND" && cols.len() >= 3u64 {
+        if tag == "FOUND" {
             saw_record = true
-            set_entry_state(mut ids, mut states, id, RegEntryState.Found(cols[2u64].clone()))
+            if cols.len() != 3u64 || cols[2u64].trim().is_empty() {
+                set_entry_state(mut ids, mut states, id, RegEntryState.Failed)
+            } else {
+                match decode_b64_utf8(cols[2u64]) {
+                    Option.Some(decoded) if !decoded.is_empty() => {
+                        set_entry_state(mut ids, mut states, id, RegEntryState.Found(decoded))
+                    }
+                    _ => {
+                        set_entry_state(mut ids, mut states, id, RegEntryState.Failed)
+                    }
+                }
+            }
         } else if tag == "MISSING" {
             saw_record = true
-            set_entry_state(mut ids, mut states, id, RegEntryState.Missing)
+            if cols.len() == 2u64 {
+                set_entry_state(mut ids, mut states, id, RegEntryState.Missing)
+            } else {
+                set_entry_state(mut ids, mut states, id, RegEntryState.Failed)
+            }
         } else if tag == "DENIED" {
             saw_record = true
-            set_entry_state(mut ids, mut states, id, RegEntryState.Denied)
+            if cols.len() == 2u64 {
+                set_entry_state(mut ids, mut states, id, RegEntryState.Denied)
+            } else {
+                set_entry_state(mut ids, mut states, id, RegEntryState.Failed)
+            }
         } else if tag == "ERROR" {
             saw_record = true
             set_entry_state(mut ids, mut states, id, RegEntryState.Failed)
         }
     }
+    (saw_record, ids, states)
+}
+
+priv fn is_missing_entry(st: RegEntryState) -> bool {
+    match st {
+        RegEntryState.Missing => true,
+        _ => false,
+    }
+}
+
+priv fn is_failed_non_dup_entry(st: RegEntryState) -> bool {
+    match st {
+        RegEntryState.Failed => true,
+        _ => false,
+    }
+}
+
+/// Checks parsed posture records (never raw `txt.contains`) to decide whether the `sc.exe`
+/// fallback for `WinDefend` should run. Only fires on an explicit single `ERROR|WIN-AV-SVC`
+/// record with missing policy/local overrides; never fires on absent, `Duplicate`, `Denied`, or `PROXY_*` text.
+pub fn should_run_sc_fallback(text: str) -> bool {
+    let (saw_record, ids, states) = parse_posture_records(text)
+    if !saw_record {
+        return false
+    }
+    let Option.Some(av_svc) = lookup_explicit_entry_state(ids.view_of(), states.view_of(), "WIN-AV-SVC") else {
+        return false
+    }
+    let Option.Some(av_pol) = lookup_explicit_entry_state(ids.view_of(), states.view_of(), "WIN-AV-POL") else {
+        return false
+    }
+    let Option.Some(av_loc) = lookup_explicit_entry_state(ids.view_of(), states.view_of(), "WIN-AV-LOC") else {
+        return false
+    }
+    is_failed_non_dup_entry(av_svc) && is_missing_entry(av_pol) && is_missing_entry(av_loc)
+}
+
+/// Parses fixed ASCII Base64-encoded output emitted by the grouped pure-.NET posture script.
+/// Accepts each setting ID only once (duplicates fail closed as `Unknown`/`Failed`),
+/// stops at the first `PROXY_*` line, and never treats `DENIED` or `ERROR` as `MISSING`.
+pub fn parse_posture_ps_output_with_sc(
+    text: str,
+    sc_av_running: Option<bool>,
+    fault_spec: str,
+    profile: bt_hardening.HardeningProfile,
+) -> PostureCollection {
+    let (saw_record, ids, states) = parse_posture_records(text)
     if !saw_record {
         return PostureCollection {
             status: CollectStatus.Failed,
@@ -346,17 +451,24 @@ pub fn parse_posture_ps_output(text: str, fault_spec: str, profile: bt_hardening
         _ => {
             let av_pol = lookup_entry_state(ids.view_of(), states.view_of(), "WIN-AV-POL")
             let av_loc = lookup_entry_state(ids.view_of(), states.view_of(), "WIN-AV-LOC")
-            let av_svc = lookup_entry_state(ids.view_of(), states.view_of(), "WIN-AV-SVC")
+            let av_svc_opt = lookup_explicit_entry_state(ids.view_of(), states.view_of(), "WIN-AV-SVC")
+            let av_svc = match (av_svc_opt, sc_av_running) {
+                (Option.Some(RegEntryState.Failed), Option.Some(running)) => {
+                    RegEntryState.Found(if running { "4" } else { "1" })
+                }
+                (Option.Some(other), _) => other,
+                (Option.None, _) => RegEntryState.Failed,
+            }
             match av_pol {
                 RegEntryState.Found(v) => eval_setting("", "win-av-rt", RegEntryState.Found(v), 0u64, false, bt_hardening.CheckStatus.NotApplicable),
                 RegEntryState.Missing => match av_loc {
                     RegEntryState.Found(v) => eval_setting("", "win-av-rt", RegEntryState.Found(v), 0u64, false, bt_hardening.CheckStatus.NotApplicable),
                     RegEntryState.Missing => eval_setting("", "win-av-rt", av_svc, 4u64, false, bt_hardening.CheckStatus.NotApplicable),
                     RegEntryState.TimedOut => (bt_hardening.CheckStatus.Unknown, CollectStatus.TimedOut),
-                    RegEntryState.Denied | RegEntryState.Failed => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
+                    RegEntryState.Denied | RegEntryState.Failed | RegEntryState.Duplicate => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
                 },
                 RegEntryState.TimedOut => (bt_hardening.CheckStatus.Unknown, CollectStatus.TimedOut),
-                RegEntryState.Denied | RegEntryState.Failed => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
+                RegEntryState.Denied | RegEntryState.Failed | RegEntryState.Duplicate => (bt_hardening.CheckStatus.Unknown, CollectStatus.Failed),
             }
         }
     }
@@ -411,6 +523,10 @@ pub fn parse_posture_ps_output(text: str, fault_spec: str, profile: bt_hardening
     PostureCollection { status: CollectStatus.Checked, reason: "", snapshot: snap }
 }
 
+pub fn parse_posture_ps_output(text: str, fault_spec: str, profile: bt_hardening.HardeningProfile) -> PostureCollection {
+    parse_posture_ps_output_with_sc(text, Option.None, fault_spec, profile)
+}
+
 /// Converts `std.time.wall_ns()` (Unix nanoseconds) into an RFC 3339 UTC string `YYYY-MM-DDTHH:MM:SSZ`.
 pub fn format_utc_iso_from_ns(wall_ns: i64) -> str {
     let total_sec: i64 = if wall_ns <= 0i64 { 0i64 } else { wall_ns / 1000000000i64 }
@@ -452,7 +568,9 @@ pub fn inject_json_meta(body: str, checked_at: str, cache_gen: u64) -> str {
     "${inner},\"checked_at\":\"${json_escape(checked_at)}\",\"cache_generation\":${cache_gen}}\n"
 }
 
-/// Parses optional `PROXY_*` lines emitted alongside the grouped posture `.NET Registry` script.
+pub const DEFAULT_PROXY_SUBKEY: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"
+
+/// Parses optional Base64-encoded `PROXY_*` lines emitted alongside the grouped posture `.NET Registry` script.
 pub fn parse_proxy_from_posture_ps(text: str) -> Option<(CollectStatus, str, Vec<bt_adw.AdwFinding>)> {
     for line in text.lines() {
         let t = line.trim()
@@ -461,9 +579,20 @@ pub fn parse_proxy_from_posture_ps(text: str) -> Option<(CollectStatus, str, Vec
         }
         if t.starts_with("PROXY_FOUND|") {
             let cols = split_pipe(t)
+            if cols.len() != 3u64 {
+                return Option.Some((CollectStatus.Failed, "Could not decode proxy settings from registry", Vec.new<bt_adw.AdwFinding>()))
+            }
+            let en_opt = decode_b64_utf8(cols[1u64])
+            let sv_opt = decode_b64_utf8(cols[2u64])
+            let (Option.Some(en), Option.Some(sv)) = (en_opt, sv_opt) else {
+                return Option.Some((CollectStatus.Failed, "Could not decode proxy settings from registry", Vec.new<bt_adw.AdwFinding>()))
+            }
+            if en.trim().is_empty() {
+                return Option.Some((CollectStatus.Failed, "Could not decode proxy settings from registry", Vec.new<bt_adw.AdwFinding>()))
+            }
             let out = Vec.new<bt_adw.AdwFinding>()
-            if cols.len() >= 3u64 && cols[1u64] == "1" {
-                for pf in move bt_adw.audit_proxy_config(true, cols[2u64]) {
+            if en.trim() == "1" {
+                for pf in move bt_adw.audit_proxy_config(true, sv) {
                     out.push(move pf)
                 }
             }
@@ -483,41 +612,54 @@ pub struct RawPostureOutcome {
     pub not_supported: bool,
     pub cmd_status: u8,
     pub output_text: str,
+    pub sc_av_running: Option<bool>,
+}
+
+/// Builds the grouped pure-.NET posture + proxy PowerShell script, Base64-encoding every registry value
+/// so untrusted text (e.g., `ProxyServer` with CR/LF or `|`) can never inject posture lines.
+pub fn build_windows_posture_ps(proxy_subkey: str) -> str {
+    let esc_key = ps_escape_single_quote(proxy_subkey)
+    "function B64($$s){ [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$$s)) }; function Read-Val($$id,$$sub,$$name){ try { $$k=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($$sub,$$false); if($$null -eq $$k){ [Console]::Out.WriteLine('MISSING|'+$$id); return }; try { $$v=$$k.GetValue($$name,$$null); if($$null -eq $$v){ [Console]::Out.WriteLine('MISSING|'+$$id) } else { [Console]::Out.WriteLine('FOUND|'+$$id+'|'+(B64 $$v)) } } finally { $$k.Dispose() } } catch [System.Security.SecurityException] { [Console]::Out.WriteLine('DENIED|'+$$id) } catch [System.UnauthorizedAccessException] { [Console]::Out.WriteLine('DENIED|'+$$id) } catch { [Console]::Out.WriteLine('ERROR|'+$$id) } }; Read-Val 'WIN-FW-PRIV' 'SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile' 'EnableFirewall'; Read-Val 'WIN-FW-PUB' 'SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\PublicProfile' 'EnableFirewall'; Read-Val 'WIN-UAC' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' 'EnableLUA'; Read-Val 'WIN-AV-POL' 'SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection' 'DisableRealtimeMonitoring'; Read-Val 'WIN-AV-LOC' 'SOFTWARE\\Microsoft\\Windows Defender\\Real-Time Protection' 'DisableRealtimeMonitoring'; Read-Val 'WIN-SMBV1' 'SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters' 'SMB1'; Read-Val 'WIN-RDP-OFF' 'SYSTEM\\CurrentControlSet\\Control\\Terminal Server' 'fDenyTSConnections'; Read-Val 'WIN-RDP-NLA' 'SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' 'UserAuthentication'; Read-Val 'WIN-WDIGEST' 'SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\WDigest' 'UseLogonCredential'; Read-Val 'WIN-AUTORUN' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer' 'NoDriveTypeAutoRun'; Read-Val 'WIN-LLMNR' 'SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient' 'EnableMulticast'; Read-Val 'WIN-PS-LOG' 'SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging' 'EnableScriptBlockLogging'; Read-Val 'WIN-SECBOOT' 'SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State' 'UEFISecureBootEnabled'; try { Add-Type -AssemblyName System.ServiceProcess -ErrorAction Stop; $$s=New-Object System.ServiceProcess.ServiceController 'WinDefend'; try { [Console]::Out.WriteLine('FOUND|WIN-AV-SVC|'+(B64 ([int]$$s.Status))) } finally { $$s.Dispose() } } catch [System.InvalidOperationException] { [Console]::Out.WriteLine('MISSING|WIN-AV-SVC') } catch [System.ComponentModel.Win32Exception] { if($$_.Exception.NativeErrorCode -eq 5){ [Console]::Out.WriteLine('DENIED|WIN-AV-SVC') } elseif($$_.Exception.NativeErrorCode -eq 1060){ [Console]::Out.WriteLine('MISSING|WIN-AV-SVC') } else { [Console]::Out.WriteLine('ERROR|WIN-AV-SVC') } } catch { [Console]::Out.WriteLine('ERROR|WIN-AV-SVC') }; try { $$pk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${esc_key}',$$false); if($$null -eq $$pk){ [Console]::Out.WriteLine('PROXY_MISSING') } else { try { $$en=$$pk.GetValue('ProxyEnable',0); $$sv=$$pk.GetValue('ProxyServer',''); [Console]::Out.WriteLine('PROXY_FOUND|'+(B64 $$en)+'|'+(B64 $$sv)) } finally { $$pk.Dispose() } } } catch [System.Security.SecurityException] { [Console]::Out.WriteLine('PROXY_DENIED') } catch [System.UnauthorizedAccessException] { [Console]::Out.WriteLine('PROXY_DENIED') } catch { [Console]::Out.WriteLine('PROXY_ERROR') }"
+}
+
+/// Runs the exact grouped posture + proxy PowerShell script against a caller-supplied HKCU proxy subkey.
+/// Used by the Windows integration test to exercise a temporary registry key without touching user settings.
+pub fn run_posture_ps_for_subkey(proxy_subkey: str) -> Option<str> needs { std.sys.Process } {
+    match run_ps_dotnet(build_windows_posture_ps(proxy_subkey)) {
+        CmdOutcome.Ok(txt) => Option.Some(txt),
+        _ => Option.None,
+    }
 }
 
 /// Collects the raw grouped Windows posture + proxy registry script output once for sharing.
 priv fn collect_windows_posture_raw_with(on_windows: bool, fault_spec: str) -> RawPostureOutcome needs { std.sys.Process } {
     match check_collector_fault_spec(fault_spec, "settings") {
         Option.Some((st, reason)) => {
-            return RawPostureOutcome { fault_status: Option.Some(st), fault_reason: reason, not_supported: false, cmd_status: 2u8, output_text: "" }
+            return RawPostureOutcome { fault_status: Option.Some(st), fault_reason: reason, not_supported: false, cmd_status: 2u8, output_text: "", sc_av_running: Option.None }
         }
         Option.None => {}
     }
     if !on_windows {
-        return RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: true, cmd_status: 2u8, output_text: "" }
+        return RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: true, cmd_status: 2u8, output_text: "", sc_av_running: Option.None }
     }
-    let ps = "function Read-Val($$id,$$sub,$$name){ try { $$k=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($$sub,$$false); if($$null -eq $$k){ [Console]::Out.WriteLine('MISSING|'+$$id); return }; try { $$v=$$k.GetValue($$name,$$null); if($$null -eq $$v){ [Console]::Out.WriteLine('MISSING|'+$$id) } else { [Console]::Out.WriteLine('FOUND|'+$$id+'|'+[string]$$v) } } finally { $$k.Dispose() } } catch [System.Security.SecurityException] { [Console]::Out.WriteLine('DENIED|'+$$id) } catch [System.UnauthorizedAccessException] { [Console]::Out.WriteLine('DENIED|'+$$id) } catch { [Console]::Out.WriteLine('ERROR|'+$$id) } }; Read-Val 'WIN-FW-PRIV' 'SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile' 'EnableFirewall'; Read-Val 'WIN-FW-PUB' 'SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\PublicProfile' 'EnableFirewall'; Read-Val 'WIN-UAC' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' 'EnableLUA'; Read-Val 'WIN-AV-POL' 'SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection' 'DisableRealtimeMonitoring'; Read-Val 'WIN-AV-LOC' 'SOFTWARE\\Microsoft\\Windows Defender\\Real-Time Protection' 'DisableRealtimeMonitoring'; Read-Val 'WIN-SMBV1' 'SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters' 'SMB1'; Read-Val 'WIN-RDP-OFF' 'SYSTEM\\CurrentControlSet\\Control\\Terminal Server' 'fDenyTSConnections'; Read-Val 'WIN-RDP-NLA' 'SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' 'UserAuthentication'; Read-Val 'WIN-WDIGEST' 'SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\WDigest' 'UseLogonCredential'; Read-Val 'WIN-AUTORUN' 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer' 'NoDriveTypeAutoRun'; Read-Val 'WIN-LLMNR' 'SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient' 'EnableMulticast'; Read-Val 'WIN-PS-LOG' 'SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging' 'EnableScriptBlockLogging'; Read-Val 'WIN-SECBOOT' 'SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State' 'UEFISecureBootEnabled'; try { Add-Type -AssemblyName System.ServiceProcess -ErrorAction Stop; $$s=New-Object System.ServiceProcess.ServiceController 'WinDefend'; try { [Console]::Out.WriteLine('FOUND|WIN-AV-SVC|'+[string][int]$$s.Status) } finally { $$s.Dispose() } } catch [System.InvalidOperationException] { [Console]::Out.WriteLine('MISSING|WIN-AV-SVC') } catch [System.ComponentModel.Win32Exception] { if($$_.Exception.NativeErrorCode -eq 5){ [Console]::Out.WriteLine('DENIED|WIN-AV-SVC') } elseif($$_.Exception.NativeErrorCode -eq 1060){ [Console]::Out.WriteLine('MISSING|WIN-AV-SVC') } else { [Console]::Out.WriteLine('ERROR|WIN-AV-SVC') } } catch { [Console]::Out.WriteLine('ERROR|WIN-AV-SVC') }; try { $$pk=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',$$false); if($$null -eq $$pk){ [Console]::Out.WriteLine('PROXY_MISSING') } else { try { $$en=$$pk.GetValue('ProxyEnable',0); $$sv=$$pk.GetValue('ProxyServer',''); [Console]::Out.WriteLine('PROXY_FOUND|'+[string]$$en+'|'+[string]$$sv) } finally { $$pk.Dispose() } } } catch [System.Security.SecurityException] { [Console]::Out.WriteLine('PROXY_DENIED') } catch [System.UnauthorizedAccessException] { [Console]::Out.WriteLine('PROXY_DENIED') } catch { [Console]::Out.WriteLine('PROXY_ERROR') }"
+    let ps = build_windows_posture_ps(DEFAULT_PROXY_SUBKEY)
     match run_ps_dotnet(ps) {
         CmdOutcome.Ok(txt) => {
-            let final_txt = txt.clone()
-            if txt.contains("ERROR|WIN-AV-SVC") && txt.contains("MISSING|WIN-AV-POL") && txt.contains("MISSING|WIN-AV-LOC") {
+            let sc_av: Option<bool> = if should_run_sc_fallback(txt) {
                 let sc_args = Vec.new<str>()
                 sc_args.push("query")
                 sc_args.push("WinDefend")
                 match run_readonly_cmd_status("sc.exe", move sc_args) {
-                    CmdOutcome.Ok(sc_txt) => match parse_sc_query_running(sc_txt) {
-                        Option.Some(running) => {
-                            final_txt = "${txt}\nFOUND|WIN-AV-SVC|${if running { "4" } else { "1" }}\n"
-                        }
-                        Option.None => {}
-                    },
-                    _ => {}
+                    CmdOutcome.Ok(sc_txt) => parse_sc_query_running(sc_txt),
+                    _ => Option.None,
                 }
+            } else {
+                Option.None
             }
-            RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: false, cmd_status: 0u8, output_text: final_txt.clone() }
+            RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: false, cmd_status: 0u8, output_text: txt.clone(), sc_av_running: sc_av }
         }
-        CmdOutcome.TimedOut => RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: false, cmd_status: 1u8, output_text: "" },
-        _ => RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: false, cmd_status: 2u8, output_text: "" },
+        CmdOutcome.TimedOut => RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: false, cmd_status: 1u8, output_text: "", sc_av_running: Option.None },
+        _ => RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: false, cmd_status: 2u8, output_text: "", sc_av_running: Option.None },
     }
 }
 
@@ -536,7 +678,7 @@ priv fn evaluate_raw_posture(raw: RawPostureOutcome, fault_spec: str, profile: b
         }
     }
     if raw.cmd_status == 0u8 {
-        return parse_posture_ps_output(raw.output_text, fault_spec, profile)
+        return parse_posture_ps_output_with_sc(raw.output_text, raw.sc_av_running, fault_spec, profile)
     }
     if raw.cmd_status == 1u8 {
         return PostureCollection {

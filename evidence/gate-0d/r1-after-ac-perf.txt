@@ -1,0 +1,26 @@
+[n9-perf] builtin_only median=16ms (cap<=150ms); 1000_patterns compile=4ms scan_median=41ms (cap<=400ms, runs=[41,41,41])
+✔ N9-1: Aho-Corasick single-pass matcher matches naive oracle on 10,000 random cases (366.6206ms)
+✔ N9-2: CI perf gate — 1,000 patterns on 16 MiB stays < 1s and within 2x saved baseline (271.9279ms)
+✔ N10-1: shared checkup cache coalesces concurrent requests, protects POST /api/refresh, and honors ?refresh=1 (904.9622ms)
+[n10-win] child_processes=10 refresh_ms=1526 cmds=["[bt-cmd] powershell.exe ps_apps","[bt-cmd] powershell.exe ps_posture_proxy","[bt-cmd] reg.exe reg_rootkit","[bt-cmd] netstat.exe netstat_ports","[bt-cmd] powershell.exe ps_autoruns"]
+✔ N10-1b (Windows): single dashboard refresh spawns <= 15 child processes and runs zero duplicate commands (3009.9549ms)
+✔ N10-2: startup-loaded 1,000-pattern feed serves /api/vulns, /api/check-url, and /api/scan without re-parsing (108.4467ms)
+[n9-r1] shared-match(100) compile=0ms median=41ms hits=100
+[n9-r1] shared-match(1000) compile=0ms median=41ms hits=1000
+[n9-r1] shared-nomatch(100) compile=0ms median=41ms hits=0
+[n9-r1] mem-20k states=16384 dfa_bytes=16777216 fallback=17687 compile=19ms scan=47ms
+✔ N10-3: progressive section isolation — slow or failed autoruns never blocks ports or hardening (2427.1988ms)
+✔ PR8-R1-1 (Windows): real PowerShell posture script Base64-encodes poisoned temp HKCU proxy value (1367.8649ms)
+✔ PR8-R1-3: shared anchors, repeated bytes, and 20,000-pattern DFA memory cap stay fast and exact (595.5088ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9159.9064
+
+=== mem-20k PeakWorkingSet64 (after fix) ===
+{"mode":"mem-20k","bytes":16777216,"patterns":20000,"compile_ms":27,"num_states":16384,"dfa_bytes":16777216,"fallback_count":17687,"runs_ms":[49],"hits":0}
+PeakWorkingSet64_MB=40.45

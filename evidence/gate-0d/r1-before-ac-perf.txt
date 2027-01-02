@@ -1,0 +1,7 @@
+=== shared-match 100 rules (00 x12 ?? 00) on 16 MiB zeros ===
+{"mode":"shared-match","bytes":16777216,"patterns":100,"compile_ms":0,"runs_ms":[3190],"hits":100}
+=== shared-nomatch 100 rules (00 x12 ?? + 4 random bytes) on 16 MiB zeros ===
+{"mode":"shared-nomatch","bytes":16777216,"patterns":100,"compile_ms":0,"runs_ms":[23437],"hits":0}
+=== mem-20k (20,000 random 12-byte patterns) ===
+{"mode":"mem-20k","bytes":16777216,"patterns":20000,"compile_ms":249,"runs_ms":[38],"hits":0}
+PeakWorkingSet64_MB=280.41

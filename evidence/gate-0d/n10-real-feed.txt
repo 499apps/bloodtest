@@ -1,0 +1,16 @@
+Real Published Feed Windows Startup Benchmark (5 runs)
+Release: intel-feed-latest (version=2027010200, generated_at=01/02/2027 00:00:40)
+Feed size: 949962 bytes gzipped / 13278992 bytes uncompressed
+Counts: advisories=38182, unique_cves=16714, kev=210, hashes=13, patterns=1, domains=50
+Notes: Startup + /api/health + /api/vulns isolated with BLOODTEST_COLLECTOR_FAULT=all=failed so OS collector runtime does not obscure feed-load startup time or RAM.
+Startup ms: median=170.4 (range 168.6..236.1)
+GET /api/health ms: median=22.1 (range 1.5..49.2)
+GET /api/vulns ms: median=21.2 (range 0.7..21.8)
+WorkingSet64 at ready MB: median=42.82 (range 42.73..43.56)
+PeakWorkingSet64 after requests MB: median=58.14 (range 57.79..58.18)
+
+run 1: startup=236.1ms health=49.2ms vulns=21.8ms ws_ready=42.73MB peak_ws=58.08MB loaded=true ver=2027010200
+run 2: startup=173.9ms health=22.1ms vulns=21.3ms ws_ready=42.79MB peak_ws=58.17MB loaded=true ver=2027010200
+run 3: startup=169.1ms health=22.2ms vulns=21.2ms ws_ready=42.82MB peak_ws=58.14MB loaded=true ver=2027010200
+run 4: startup=168.6ms health=1.6ms vulns=0.7ms ws_ready=42.82MB peak_ws=58.18MB loaded=true ver=2027010200
+run 5: startup=170.4ms health=1.5ms vulns=21.1ms ws_ready=43.56MB peak_ws=57.79MB loaded=true ver=2027010200

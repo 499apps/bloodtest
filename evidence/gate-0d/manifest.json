@@ -22,6 +22,14 @@
     "evidence/gate-0d/n10-after.txt",
     "evidence/gate-0d/n10-after-feed.json",
     "evidence/gate-0d/n10-after-feed.txt",
+    "evidence/gate-0d/n10-real-feed.json",
+    "evidence/gate-0d/n10-real-feed.txt",
+    "evidence/gate-0d/r1-before-proxy-injection.txt",
+    "evidence/gate-0d/r1-after-proxy-injection.txt",
+    "evidence/gate-0d/r1-before-ui-503.txt",
+    "evidence/gate-0d/r1-after-ui-503.txt",
+    "evidence/gate-0d/r1-before-ac-perf.txt",
+    "evidence/gate-0d/r1-after-ac-perf.txt",
     "evidence/gate-0d/NOT-VERIFIED.md"
   ],
   "commands": [

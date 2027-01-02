@@ -1,0 +1,20 @@
+[cdp] gate0d-ui-progressive: ready in 339ms (dap=239ms, port=64759, chrome=chrome.exe, tcp=total=64 (ESTAB=37 TIME_WAIT=2 CLOSE_WAIT=1 LISTEN=24 OTHER=0))
+[cdp] gate0d-ui-progressive: closed (exitCode=null, signal=SIGTERM, startMs=339, failedRequests=0)
+✔ N10 (UI): dashboard renders progressive sections before slow autoruns finishes and Refresh Audit updates checked_at (3851.7153ms)
+[cdp] pr8-r1-2-retry-once: ready in 326ms (dap=254ms, port=59612, chrome=chrome.exe, tcp=total=88 (ESTAB=37 TIME_WAIT=26 CLOSE_WAIT=1 LISTEN=24 OTHER=0))
+[cdp] pr8-r1-2-retry-once: closed (exitCode=null, signal=SIGTERM, startMs=326, failedRequests=0)
+✔ PR8-R1-2 (UI): HTTP 503 with Retry-After retries and succeeds cleanly (784.1911ms)
+[cdp] pr8-r1-2-all-8-503: ready in 328ms (dap=241ms, port=61355, chrome=chrome.exe, tcp=total=105 (ESTAB=37 TIME_WAIT=42 CLOSE_WAIT=1 LISTEN=23 OTHER=2))
+[cdp] pr8-r1-2-all-8-503: closed (exitCode=null, signal=SIGTERM, startMs=328, failedRequests=0)
+✔ PR8-R1-2 (UI): persistent HTTP 503 on each of the 8 endpoints shows Not checked + Try again (never 0 / All clear) (1333.7858ms)
+[cdp] pr8-r1-2-refresh-fail: ready in 324ms (dap=242ms, port=57811, chrome=chrome.exe, tcp=total=222 (ESTAB=37 TIME_WAIT=160 CLOSE_WAIT=1 LISTEN=24 OTHER=0))
+[cdp] pr8-r1-2-refresh-fail: closed (exitCode=null, signal=SIGTERM, startMs=324, failedRequests=0)
+✔ PR8-R1-2 (UI): failed POST /api/refresh preserves earlier results and warns user (728.3231ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7116.848

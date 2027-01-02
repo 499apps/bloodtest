@@ -170,7 +170,7 @@ test "formatters emit additive full-inventory JSON, readable text, and honest No
 }
 
 test "parse_posture_ps_output treats DENIED as failed and never missing; parse_sc_query_running handles locales" {
-    let all_denied = "DENIED|WIN-FW-PRIV\nDENIED|WIN-FW-PUB\nDENIED|WIN-UAC\nDENIED|WIN-AV-POL\nDENIED|WIN-AV-LOC\nDENIED|WIN-AV-SVC\nDENIED|WIN-SMBV1\nDENIED|WIN-RDP-OFF\nDENIED|WIN-RDP-NLA\nDENIED|WIN-WDIGEST\nDENIED|WIN-AUTORUN\nDENIED|WIN-LLMNR\nDENIED|WIN-PS-LOG\nFOUND|WIN-SECBOOT|1\n"
+    let all_denied = "DENIED|WIN-FW-PRIV\nDENIED|WIN-FW-PUB\nDENIED|WIN-UAC\nDENIED|WIN-AV-POL\nDENIED|WIN-AV-LOC\nDENIED|WIN-AV-SVC\nDENIED|WIN-SMBV1\nDENIED|WIN-RDP-OFF\nDENIED|WIN-RDP-NLA\nDENIED|WIN-WDIGEST\nDENIED|WIN-AUTORUN\nDENIED|WIN-LLMNR\nDENIED|WIN-PS-LOG\nFOUND|WIN-SECBOOT|MQ==\n"
     let pc = parse_posture_ps_output(all_denied, "", bt_hardening.HardeningProfile.HomeSafe)
     assert pc.status == CollectStatus.Failed
     let rep = bt_hardening.evaluate_posture(pc.snapshot, bt_hardening.HardeningProfile.HomeSafe)
@@ -179,7 +179,7 @@ test "parse_posture_ps_output treats DENIED as failed and never missing; parse_s
     assert rep.passed == 1u32
     assert rep.scored_unknown == 9u32
 
-    let missing_normal = "FOUND|WIN-FW-PRIV|1\nFOUND|WIN-FW-PUB|1\nFOUND|WIN-UAC|1\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|4\nMISSING|WIN-SMBV1\nFOUND|WIN-RDP-OFF|1\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nFOUND|WIN-AUTORUN|158\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
+    let missing_normal = "FOUND|WIN-FW-PRIV|MQ==\nFOUND|WIN-FW-PUB|MQ==\nFOUND|WIN-UAC|MQ==\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|NA==\nMISSING|WIN-SMBV1\nFOUND|WIN-RDP-OFF|MQ==\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nFOUND|WIN-AUTORUN|MTU4\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
     let pc_ok = parse_posture_ps_output(missing_normal, "", bt_hardening.HardeningProfile.HomeSafe)
     assert pc_ok.status == CollectStatus.Checked
     let rep_ok = bt_hardening.evaluate_posture(pc_ok.snapshot, bt_hardening.HardeningProfile.HomeSafe)
@@ -343,18 +343,18 @@ test "N10 helpers: format_utc_iso_from_ns, inject_json_meta, parse_proxy_from_po
     assert injected.contains("\"checked_at\":\"2027-01-01T12:34:56Z\"")
     assert injected.contains("\"cache_generation\":3")
 
-    let .Some((pm_st, _pm_r, pm_f)) = parse_proxy_from_posture_ps("FOUND|WIN-UAC|1\nPROXY_MISSING\n") else { assert false; return }
+    let .Some((pm_st, _pm_r, pm_f)) = parse_proxy_from_posture_ps("FOUND|WIN-UAC|MQ==\nPROXY_MISSING\n") else { assert false; return }
     assert pm_st == CollectStatus.Checked
     assert pm_f.is_empty()
 
-    let .Some((pf_st, _pf_r, pf_f)) = parse_proxy_from_posture_ps("PROXY_FOUND|1|127.0.0.1:8888\n") else { assert false; return }
+    let .Some((pf_st, _pf_r, pf_f)) = parse_proxy_from_posture_ps("PROXY_FOUND|MQ==|MTI3LjAuMC4xOjg4ODg=\n") else { assert false; return }
     assert pf_st == CollectStatus.Checked
     assert pf_f.len() == 1u64
 
     let .Some((pd_st, _pd_r, _pd_f)) = parse_proxy_from_posture_ps("PROXY_DENIED\n") else { assert false; return }
     assert pd_st == CollectStatus.Failed
 
-    assert parse_proxy_from_posture_ps("FOUND|WIN-UAC|1\n").is_none()
+    assert parse_proxy_from_posture_ps("FOUND|WIN-UAC|MQ==\n").is_none()
 
     let cache = new_checkup_cache()
     assert cache.gen.load(std.sync.Ordering.Acquire) == 1u64
@@ -366,8 +366,8 @@ test "N10 helpers: format_utc_iso_from_ns, inject_json_meta, parse_proxy_from_po
 
 test "healthy PC defaults flow through real parsers and evaluate_health_collections" {
     provide { std.sys.Random.Fixed } {
-        let raw_ok = "FOUND|WIN-FW-PRIV|1\nFOUND|WIN-FW-PUB|1\nFOUND|WIN-UAC|1\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|4\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
-        let raw_uac_off = "FOUND|WIN-FW-PRIV|1\nFOUND|WIN-FW-PUB|1\nFOUND|WIN-UAC|0\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|4\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
+        let raw_ok = "FOUND|WIN-FW-PRIV|MQ==\nFOUND|WIN-FW-PUB|MQ==\nFOUND|WIN-UAC|MQ==\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|NA==\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
+        let raw_uac_off = "FOUND|WIN-FW-PRIV|MQ==\nFOUND|WIN-FW-PUB|MQ==\nFOUND|WIN-UAC|MA==\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|NA==\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
         let raw_ports = "Active Connections\n  Proto  Local Address          Foreign Address        State           PID\n  TCP    127.0.0.1:4991         0.0.0.0:0              LISTENING       4000\n"
         let raw_auto = "KEY_OK|HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\nSCHED_OK\n"
         let raw_apps = "ROOT_OK|HKLM\nROOT_OK|HKLM32\nROOT_OK|HKCU\n"
@@ -419,4 +419,73 @@ test "N6 classify_accept_error and is_retryable_send_error distinguish transient
     assert is_retryable_send_error(std.sys.io(std.sys.IoKind.Other { code: 11i32 }, ""))
     assert !is_retryable_send_error(std.sys.io(std.sys.IoKind.BrokenPipe, ""))
     assert !is_retryable_send_error(std.sys.io(std.sys.IoKind.Other { code: 10054i32 }, ""))
+}
+
+test "PR8-R1-1: Base64 proxy text, duplicate setting IDs, post-PROXY lines, and sc.exe fallback fail closed" {
+    // 1. Base64-encoded ProxyServer value containing CRLF, CR, |, and FOUND|WIN-UAC|1 / MQ== must NOT affect UAC=0.
+    let raw_proxy_b64 = "FOUND|WIN-FW-PRIV|MQ==\nFOUND|WIN-FW-PUB|MQ==\nFOUND|WIN-UAC|MA==\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|NA==\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\nPROXY_FOUND|MQ==|MTI3LjAuMC4xOjg4ODgNCkZPVU5EfFdJTi1VQUN8MQ1GT1VORHxXSU4tVUFDfE1RPT18cGlwZQ==\n"
+    let pc_b64 = parse_posture_ps_output(raw_proxy_b64, "", bt_hardening.HardeningProfile.HomeSafe)
+    assert pc_b64.status == CollectStatus.Checked
+    assert pc_b64.snapshot.uac_enabled == bt_hardening.CheckStatus.Fail
+    let .Some((px_st, _px_r, px_f)) = parse_proxy_from_posture_ps(raw_proxy_b64) else { assert false; return }
+    assert px_st == CollectStatus.Checked
+    assert px_f.len() == 1u64
+
+    // 2. Duplicate setting ID must fail closed as Unknown / Failed ("could not be read").
+    let raw_dup = "FOUND|WIN-FW-PRIV|MQ==\nFOUND|WIN-FW-PUB|MQ==\nFOUND|WIN-UAC|MA==\nFOUND|WIN-UAC|MQ==\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|NA==\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n"
+    let pc_dup = parse_posture_ps_output(raw_dup, "", bt_hardening.HardeningProfile.HomeSafe)
+    assert pc_dup.status == CollectStatus.Failed
+    assert pc_dup.snapshot.uac_enabled == bt_hardening.CheckStatus.Unknown
+    assert pc_dup.reason.contains("could not be read")
+
+    // 3. Even 3 occurrences stay Duplicate (never overwrite back to Pass).
+    let raw_dup3 = "${raw_dup}FOUND|WIN-UAC|MQ==\n"
+    let pc_dup3 = parse_posture_ps_output(raw_dup3, "", bt_hardening.HardeningProfile.HomeSafe)
+    assert pc_dup3.status == CollectStatus.Failed
+    assert pc_dup3.snapshot.uac_enabled == bt_hardening.CheckStatus.Unknown
+
+    // 4. Lines after PROXY_MISSING or PROXY_FOUND must never be parsed as security settings.
+    let raw_after = "FOUND|WIN-FW-PRIV|MQ==\nFOUND|WIN-FW-PUB|MQ==\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|NA==\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\nPROXY_MISSING\nFOUND|WIN-UAC|MQ==\n"
+    let pc_after = parse_posture_ps_output(raw_after, "", bt_hardening.HardeningProfile.HomeSafe)
+    assert pc_after.status == CollectStatus.Failed
+    assert pc_after.snapshot.uac_enabled == bt_hardening.CheckStatus.Unknown
+
+    // 5. Unencoded raw values fail Base64 / numeric check safely.
+    let raw_unenc = "FOUND|WIN-FW-PRIV|1\nFOUND|WIN-FW-PUB|1\nFOUND|WIN-UAC|1\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nFOUND|WIN-AV-SVC|4\n"
+    let pc_unenc = parse_posture_ps_output(raw_unenc, "", bt_hardening.HardeningProfile.HomeSafe)
+    assert pc_unenc.status == CollectStatus.Failed
+    assert pc_unenc.snapshot.uac_enabled == bt_hardening.CheckStatus.Unknown
+
+    // 6. Invalid Base64 in PROXY_FOUND returns Failed status.
+    let .Some((bad_px_st, _r, _f)) = parse_proxy_from_posture_ps("PROXY_FOUND|MQ==|!!!not-b64!!!\n") else { assert false; return }
+    assert bad_px_st == CollectStatus.Failed
+
+    // 7. should_run_sc_fallback checks parsed records, never raw substrings.
+    let sc_ok = "MISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nERROR|WIN-AV-SVC\n"
+    assert should_run_sc_fallback(sc_ok)
+    let sc_after_proxy = "MISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nPROXY_MISSING\nERROR|WIN-AV-SVC\n"
+    assert !should_run_sc_fallback(sc_after_proxy)
+    let sc_dup = "MISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nERROR|WIN-AV-SVC\nFOUND|WIN-AV-SVC|MA==\n"
+    assert !should_run_sc_fallback(sc_dup)
+    let sc_denied = "MISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nDENIED|WIN-AV-SVC\n"
+    assert !should_run_sc_fallback(sc_denied)
+
+    // 8. sc_av_running applies only to a single ERROR|WIN-AV-SVC, never Duplicate or Denied.
+    let pc_sc_pass = parse_posture_ps_output_with_sc(
+        "FOUND|WIN-FW-PRIV|MQ==\nFOUND|WIN-FW-PUB|MQ==\nFOUND|WIN-UAC|MQ==\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nERROR|WIN-AV-SVC\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n",
+        Option.Some(true),
+        "",
+        bt_hardening.HardeningProfile.HomeSafe,
+    )
+    assert pc_sc_pass.status == CollectStatus.Checked
+    assert pc_sc_pass.snapshot.realtime_av_on == bt_hardening.CheckStatus.Pass
+
+    let pc_sc_dup = parse_posture_ps_output_with_sc(
+        "FOUND|WIN-FW-PRIV|MQ==\nFOUND|WIN-FW-PUB|MQ==\nFOUND|WIN-UAC|MQ==\nMISSING|WIN-AV-POL\nMISSING|WIN-AV-LOC\nERROR|WIN-AV-SVC\nFOUND|WIN-AV-SVC|NA==\nMISSING|WIN-SMBV1\nMISSING|WIN-RDP-OFF\nMISSING|WIN-RDP-NLA\nMISSING|WIN-WDIGEST\nMISSING|WIN-AUTORUN\nMISSING|WIN-LLMNR\nMISSING|WIN-PS-LOG\nMISSING|WIN-SECBOOT\n",
+        Option.Some(true),
+        "",
+        bt_hardening.HardeningProfile.HomeSafe,
+    )
+    assert pc_sc_dup.status == CollectStatus.Failed
+    assert pc_sc_dup.snapshot.realtime_av_on == bt_hardening.CheckStatus.Unknown
 }

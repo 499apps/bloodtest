@@ -1,0 +1,113 @@
+{
+  "benchmark": "n10-real-feed-windows-startup",
+  "date_utc": "2027-01-02T02:17:04Z",
+  "os": "Microsoft Windows NT 10.0.26300.0",
+  "feed_release": "intel-feed-latest",
+  "feed_version": 2027010200,
+  "feed_generated_at": "01/02/2027 00:00:40",
+  "feed_gz_bytes": 949962,
+  "feed_raw_bytes": 13278992,
+  "advisories": 38182,
+  "unique_cves": 16714,
+  "kev_advisories": 210,
+  "hashes": 13,
+  "patterns": 1,
+  "domains": 50,
+  "notes": "Startup + /api/health + /api/vulns isolated with BLOODTEST_COLLECTOR_FAULT=all=failed so OS collector runtime does not obscure feed-load startup time or RAM.",
+  "medians": {
+    "startup_ms": 170.4,
+    "health_ms": 22.1,
+    "vulns_ms": 21.2,
+    "ws_ready_mb": 42.82,
+    "peak_ws_after_mb": 58.14
+  },
+  "ranges": {
+    "startup_ms": [
+      168.6,
+      236.1
+    ],
+    "health_ms": [
+      1.5,
+      49.2
+    ],
+    "vulns_ms": [
+      0.7,
+      21.8
+    ],
+    "ws_ready_mb": [
+      42.73,
+      43.56
+    ],
+    "peak_ws_after_mb": [
+      57.79,
+      58.18
+    ]
+  },
+  "runs": [
+    {
+      "run": 1,
+      "startup_ms": 236.1,
+      "health_ms": 49.2,
+      "vulns_ms": 21.8,
+      "ws_ready_mb": 42.73,
+      "peak_ws_ready_mb": 58.08,
+      "ws_after_mb": 43.16,
+      "peak_ws_after_mb": 58.08,
+      "feed_loaded": true,
+      "feed_version": 2027010200,
+      "vulns_bytes": 278
+    },
+    {
+      "run": 2,
+      "startup_ms": 173.9,
+      "health_ms": 22.1,
+      "vulns_ms": 21.3,
+      "ws_ready_mb": 42.79,
+      "peak_ws_ready_mb": 58.17,
+      "ws_after_mb": 43.23,
+      "peak_ws_after_mb": 58.17,
+      "feed_loaded": true,
+      "feed_version": 2027010200,
+      "vulns_bytes": 278
+    },
+    {
+      "run": 3,
+      "startup_ms": 169.1,
+      "health_ms": 22.2,
+      "vulns_ms": 21.2,
+      "ws_ready_mb": 42.82,
+      "peak_ws_ready_mb": 58.14,
+      "ws_after_mb": 43.22,
+      "peak_ws_after_mb": 58.14,
+      "feed_loaded": true,
+      "feed_version": 2027010200,
+      "vulns_bytes": 278
+    },
+    {
+      "run": 4,
+      "startup_ms": 168.6,
+      "health_ms": 1.6,
+      "vulns_ms": 0.7,
+      "ws_ready_mb": 42.82,
+      "peak_ws_ready_mb": 58.18,
+      "ws_after_mb": 43.21,
+      "peak_ws_after_mb": 58.18,
+      "feed_loaded": true,
+      "feed_version": 2027010200,
+      "vulns_bytes": 278
+    },
+    {
+      "run": 5,
+      "startup_ms": 170.4,
+      "health_ms": 1.5,
+      "vulns_ms": 21.1,
+      "ws_ready_mb": 43.56,
+      "peak_ws_ready_mb": 57.79,
+      "ws_after_mb": 43.96,
+      "peak_ws_after_mb": 57.79,
+      "feed_loaded": true,
+      "feed_version": 2027010200,
+      "vulns_bytes": 278
+    }
+  ]
+}

@@ -198,7 +198,7 @@ priv fn new_checkup_cache_with_trace(trace_cmds: bool) -> CheckupCache {
             valid: false,
             generation: 0u64,
             checked_at: "",
-            raw: RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: false, cmd_status: 2u8, output_text: "" },
+            raw: RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: false, cmd_status: 2u8, output_text: "", sc_av_running: Option.None },
         }),
         ports: std.sync.Mutex.new(CachedPorts {
             valid: false,
@@ -263,6 +263,7 @@ priv fn clone_raw_posture(r: RawPostureOutcome) -> RawPostureOutcome {
         not_supported: r.not_supported,
         cmd_status: r.cmd_status,
         output_text: r.output_text.clone(),
+        sc_av_running: r.sc_av_running,
     }
 }
 
