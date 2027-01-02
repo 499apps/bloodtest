@@ -30,6 +30,8 @@
     "evidence/gate-0d/r1-after-ui-503.txt",
     "evidence/gate-0d/r1-before-ac-perf.txt",
     "evidence/gate-0d/r1-after-ac-perf.txt",
+    "evidence/gate-0d/r2-before-ac-early-stop.txt",
+    "evidence/gate-0d/r2-after-ac-early-stop.txt",
     "evidence/gate-0d/NOT-VERIFIED.md"
   ],
   "commands": [

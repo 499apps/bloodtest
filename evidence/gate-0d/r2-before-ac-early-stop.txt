@@ -1,0 +1,7 @@
+query-v2 test scope=workspace
+bt_sigs.PR8-R2-1: AC_MAX_OUT_ENTRIES overflow never stops scan early or misses rules (depth 0, Direct) native
+  fail cases=1: blood failure: assert failed in bt_sigs:bt_sigs.PR8-R2-1: AC_MAX_OUT_ENTRIES overflow never stops scan early or misses rules (packages/engine-signatures/bt_sigs_tests.blood:272)
+0 != 1
+
+  rerun: blood test 'bt_sigs.PR8-R2-1: AC_MAX_OUT_ENTRIES overflow never stops scan early or misses rules' --engine native
+listed=0 picked=1 executed=1 passed=0 failed=1 skipped=0 refused=0

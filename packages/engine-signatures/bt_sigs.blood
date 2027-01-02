@@ -62,6 +62,8 @@ priv struct AcAutomaton {
     out_len: Vec<u32>,
     state_outs: Vec<AcOutput>,
     fallback_rules: Vec<u64>,
+    hit_state_cap: bool,
+    hit_out_cap: bool,
 }
 
 priv fn empty_ac() -> AcAutomaton {
@@ -74,12 +76,19 @@ priv fn empty_ac() -> AcAutomaton {
         out_len: Vec.new<u32>(),
         state_outs: Vec.new<AcOutput>(),
         fallback_rules: Vec.new<u64>(),
+        hit_state_cap: false,
+        hit_out_cap: false,
     }
 }
 
 /// Returns `(num_states, dfa_table_bytes, fallback_rule_count)` for diagnostics and memory caps.
 pub fn ac_stats(db: SignatureDb) -> (u64, u64, u64) {
     (db.ac.num_states, db.ac.go.len() * 4u64, db.ac.fallback_rules.len())
+}
+
+/// Returns `(hit_state_cap, hit_out_cap)` from the last `compile_patterns*` call.
+pub fn ac_limit_hits(db: SignatureDb) -> (bool, bool) {
+    (db.ac.hit_state_cap, db.ac.hit_out_cap)
 }
 
 /// Pure-Blood signature database using `std.SecureMap` (HashDoS-safe) for hash lookups
@@ -295,12 +304,12 @@ priv fn score_anchor_window(pattern: [PatternByte], start: u64, wlen: u64) -> u6
         if i > 0u64 && b != pattern[start + i - 1u64].value {
             transitions = transitions + 1u64
         }
-        let seen = false
-        for j in 0u64..i {
+        let seen = for j in 0u64..i {
             if pattern[start + j].value == b {
-                seen = true
-                break
+                break true
             }
+        } else {
+            false
         }
         if !seen {
             distinct = distinct + 1u64
@@ -398,9 +407,9 @@ priv fn count_new_trie_states(go: [u32], pat: [PatternByte], a_start: u64, a_len
 }
 
 /// Builds a bounded-memory Aho-Corasick DFA over distinctive fixed-byte anchors.
-/// All-wildcard patterns and rules exceeding `AC_MAX_DFA_STATES` or `AC_MAX_OUT_ENTRIES`
-/// overflow safely into `fallback_rules` (never skipped).
-priv fn build_ac(patterns: [PatternRule]) -> AcAutomaton {
+/// All-wildcard patterns and rules exceeding `max_dfa_states` or `max_out_entries`
+/// overflow safely into `fallback_rules` and are stripped from every state's output slice.
+priv fn build_ac_with_limits(patterns: [PatternRule], max_dfa_states: u64, max_out_entries: u64) -> AcAutomaton {
     let count = patterns.len()
     let go = Vec.with_capacity<u32>(256u64 * 16u64)
     let out_head = Vec.with_capacity<u32>(16u64)
@@ -411,6 +420,7 @@ priv fn build_ac(patterns: [PatternRule]) -> AcAutomaton {
     let in_fallback = Vec.filled<bool>(count, false)
     let ac_rule_count: u64 = 0u64
     let num_states: u64 = 0u64
+    let hit_state_cap = false
     let _root = push_state(mut go, mut out_head, mut num_states)
 
     for ridx in 0u64..count {
@@ -426,9 +436,10 @@ priv fn build_ac(patterns: [PatternRule]) -> AcAutomaton {
             continue
         }
         let need_states = count_new_trie_states(go.view_of(), pat, a_start, a_len)
-        if num_states + need_states > AC_MAX_DFA_STATES {
+        if num_states + need_states > max_dfa_states {
             fallback_rules.push(ridx)
             in_fallback[ridx] = true
+            hit_state_cap = true
             continue
         }
         let st: u64 = 0u64
@@ -494,7 +505,7 @@ priv fn build_ac(patterns: [PatternRule]) -> AcAutomaton {
         }
     }
 
-    // Flatten each state's own + inherited output chain into contiguous slices (bounded by AC_MAX_OUT_ENTRIES).
+    // Flatten each state's own + inherited output chain into contiguous slices (bounded by max_out_entries).
     let out_start = Vec.filled<u32>(num_states, 0u32)
     let out_len = Vec.filled<u32>(num_states, 0u32)
     let state_outs = Vec.new<AcOutput>()
@@ -503,18 +514,16 @@ priv fn build_ac(patterns: [PatternRule]) -> AcAutomaton {
         let start_idx = state_outs.len()
         let cur_s = s
         let added: u64 = 0u64
-        let hit_cap = false
         while true {
             let node = out_head[cur_s]
             while node != NONE_U32 {
                 let ni = node.to_u64()
                 let ent = out_entries[out_entry[ni].to_u64()]
                 if !in_fallback[ent.rule_idx] {
-                    if state_outs.len() >= AC_MAX_OUT_ENTRIES {
+                    if state_outs.len() >= max_out_entries {
                         fallback_rules.push(ent.rule_idx)
                         in_fallback[ent.rule_idx] = true
                         overflowed_any = true
-                        hit_cap = true
                     } else {
                         state_outs.push(ent)
                         added = added + 1u64
@@ -529,11 +538,24 @@ priv fn build_ac(patterns: [PatternRule]) -> AcAutomaton {
         }
         out_start[s] = start_idx.to_u32()
         out_len[s] = added.to_u32()
-        if hit_cap {
-            // Leave out_start/out_len pointing at the valid prefix added before the cap.
-        }
     }
     if overflowed_any {
+        // Strip every overflowed fallback rule from earlier states so state_outs and ac_rule_count match strictly.
+        let clean_outs = Vec.with_capacity<AcOutput>(state_outs.len())
+        for s in 0u64..num_states {
+            let old_start = out_start[s].to_u64()
+            let old_len = out_len[s].to_u64()
+            let new_start = clean_outs.len()
+            for k in 0u64..old_len {
+                let ent = state_outs[old_start + k]
+                if !in_fallback[ent.rule_idx] {
+                    clean_outs.push(ent)
+                }
+            }
+            out_start[s] = new_start.to_u32()
+            out_len[s] = (clean_outs.len() - new_start).to_u32()
+        }
+        state_outs = move clean_outs
         let kept_ac: u64 = 0u64
         for ridx in 0u64..count {
             if !in_fallback[ridx] && !patterns[ridx].pattern.is_empty() {
@@ -552,19 +574,31 @@ priv fn build_ac(patterns: [PatternRule]) -> AcAutomaton {
         out_len,
         state_outs,
         fallback_rules,
+        hit_state_cap,
+        hit_out_cap: overflowed_any,
     }
 }
 
-/// Compiles the single-pass Aho-Corasick DFA for all pattern rules currently in `db`.
-/// Skips DFA allocation when `db.patterns.len() <= 2` so built-in-only scans pay zero overhead.
-pub fn compile_patterns(mut db: SignatureDb) {
+priv fn build_ac(patterns: [PatternRule]) -> AcAutomaton {
+    build_ac_with_limits(patterns, AC_MAX_DFA_STATES, AC_MAX_OUT_ENTRIES)
+}
+
+/// Compiles the single-pass Aho-Corasick DFA using caller-supplied caps (used by tests to verify
+/// both state-cap and output-entry-cap overflow behavior without allocating huge fixtures).
+pub fn compile_patterns_with_limits(mut db: SignatureDb, max_dfa_states: u64, max_out_entries: u64) {
     let n = db.patterns.len()
     if n <= 2u64 {
         db.ac = empty_ac()
         db.ac.compiled_count = n
         return
     }
-    db.ac = build_ac(db.patterns.view_of())
+    db.ac = build_ac_with_limits(db.patterns.view_of(), max_dfa_states, max_out_entries)
+}
+
+/// Compiles the single-pass Aho-Corasick DFA for all pattern rules currently in `db`.
+/// Skips DFA allocation when `db.patterns.len() <= 2` so built-in-only scans pay zero overhead.
+pub fn compile_patterns(mut db: SignatureDb) {
+    compile_patterns_with_limits(mut db, AC_MAX_DFA_STATES, AC_MAX_OUT_ENTRIES)
 }
 
 priv fn verify_pattern_at(data: [u8], pattern: [PatternByte], pos: u64, anchor_start: u64, anchor_len: u64) -> bool {
@@ -587,6 +621,11 @@ priv fn scan_patterns_with_ac(data: [u8], patterns: [PatternRule], ac: AcAutomat
     let dlen = data.len()
     let matched = Vec.filled<bool>(pcount, false)
     let done = Vec.filled<bool>(pcount, false)
+    // Fallback rules are excluded from ac_rule_count; mark done without reducing remaining
+    // so only counted AC rules can ever decrement remaining (matched stays false for fallback pass).
+    for ridx in ac.fallback_rules {
+        done[ridx] = true
+    }
     let remaining: u64 = ac.ac_rule_count
     let state_dead = Vec.filled<bool>(ac.num_states, false)
     let live_pool = Vec.new<AcOutput>()
@@ -679,12 +718,12 @@ priv fn scan_patterns_with_ac(data: [u8], patterns: [PatternRule], ac: AcAutomat
             if !matched[ridx] {
                 let rule = patterns[ridx]
                 let pat = rule.pattern.view_of()
-                let possible = true
-                for pb in pat {
+                let possible = for pb in pat {
                     if !pb.is_wild && !byte_present[pb.value.to_u64()] {
-                        possible = false
-                        break
+                        break false
                     }
+                } else {
+                    true
                 }
                 if possible {
                     match match_pattern(data, pat, rule.max_offset) {

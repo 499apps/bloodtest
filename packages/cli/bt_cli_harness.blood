@@ -616,6 +616,8 @@ priv fn run_parity_n9(cases: u64, seed: u64) -> u8 needs { std.sys.Stdio } {
     let total_hits: u64 = 0u64
     let empty_hits: u64 = 0u64
     let wild_only_cases: u64 = 0u64
+    let state_cap_cases: u64 = 0u64
+    let out_cap_cases: u64 = 0u64
     for c in 0u64..cases {
         let db = bt_sigs.new_db(key)
         let alphabet: u64 = if (c % 3u64) == 0u64 { 2u64 } else if (c % 3u64) == 1u64 { 4u64 } else { 16u64 }
@@ -640,12 +642,16 @@ priv fn run_parity_n9(cases: u64, seed: u64) -> u8 needs { std.sys.Stdio } {
                 data.push((xorshift64(mut rng) % alphabet).to_u8())
             }
         }
-        let pcount = (xorshift64(mut rng) % 24u64) + 3u64
+        let test_state_cap = (c % 11u64) == 0u64
+        let test_out_cap = (c % 13u64) == 0u64
+        let test_both_caps = (c % 29u64) == 0u64
+        let pcount = (xorshift64(mut rng) % 24u64) + (if test_out_cap || test_both_caps { 12u64 } else { 3u64 })
         for p in 0u64..pcount {
             let plen = (xorshift64(mut rng) % 18u64) + 1u64
             let pat = Vec.with_capacity<bt_sigs.PatternByte>(plen)
             let force_all_wild = (p == 0u64 && (c % 17u64) == 0u64)
             let force_shared_zero = (p < 3u64 && (c % 19u64) == 0u64)
+            let force_out_pressure = ((test_out_cap || test_both_caps) && p >= 2u64 && p < 10u64)
             let inject_match = (dlen >= plen && (xorshift64(mut rng) % 3u64) == 0u64)
             let inject_pos: u64 = if inject_match {
                 let mode = xorshift64(mut rng) % 3u64
@@ -656,7 +662,16 @@ priv fn run_parity_n9(cases: u64, seed: u64) -> u8 needs { std.sys.Stdio } {
                 0u64
             }
             let fixed_cnt: u64 = 0u64
-            if force_shared_zero {
+            if force_out_pressure {
+                // Short 1-byte/2-byte anchors sharing suffix states to force AC_MAX_OUT_ENTRIES overflow.
+                pat.push(bt_sigs.PatternByte { value: 0x01u8, is_wild: false })
+                if (p % 2u64) == 0u64 {
+                    pat.push(bt_sigs.PatternByte { value: 0x02u8, is_wild: false })
+                }
+                pat.push(bt_sigs.PatternByte { value: 0u8, is_wild: true })
+                pat.push(bt_sigs.PatternByte { value: (xorshift64(mut rng) % alphabet).to_u8(), is_wild: false })
+                fixed_cnt = 2u64
+            } else if force_shared_zero {
                 for _z in 0u64..12u64 { pat.push(bt_sigs.PatternByte { value: 0x00u8, is_wild: false }) }
                 pat.push(bt_sigs.PatternByte { value: 0u8, is_wild: true })
                 if p == 0u64 {
@@ -701,23 +716,38 @@ priv fn run_parity_n9(cases: u64, seed: u64) -> u8 needs { std.sys.Stdio } {
                 max_offset,
             })
         }
-        bt_sigs.compile_patterns(mut db)
+        if test_both_caps {
+            bt_sigs.compile_patterns_with_limits(mut db, 12u64, 10u64)
+        } else if test_state_cap {
+            bt_sigs.compile_patterns_with_limits(mut db, 16u64, 262144u64)
+        } else if test_out_cap {
+            bt_sigs.compile_patterns_with_limits(mut db, 16384u64, 12u64)
+        } else {
+            bt_sigs.compile_patterns(mut db)
+        }
+        let (hit_sc, hit_oc) = bt_sigs.ac_limit_hits(db)
+        if hit_sc { state_cap_cases = state_cap_cases + 1u64 }
+        if hit_oc { out_cap_cases = out_cap_cases + 1u64 }
         let h_ac = bt_sigs.scan_bytes(data.view_of(), db)
         let h_nv = bt_sigs.scan_bytes_naive(data.view_of(), db)
         if h_ac.len() != h_nv.len() {
-            let _ok = write_out("FAIL case=${c} dlen=${dlen} pcount=${pcount} ac_len=${h_ac.len()} naive_len=${h_nv.len()}\n")
+            let _ok = write_out("FAIL case=${c} dlen=${dlen} pcount=${pcount} ac_len=${h_ac.len()} naive_len=${h_nv.len()} hit_sc=${hit_sc} hit_oc=${hit_oc}\n")
             return 1u8
         }
         for i in 0u64..h_ac.len() {
             if h_ac[i].rule_id != h_nv[i].rule_id {
-                let _ok = write_out("FAIL case=${c} idx=${i} ac=${h_ac[i].rule_id} naive=${h_nv[i].rule_id}\n")
+                let _ok = write_out("FAIL case=${c} idx=${i} ac=${h_ac[i].rule_id} naive=${h_nv[i].rule_id} hit_sc=${hit_sc} hit_oc=${hit_oc}\n")
                 return 1u8
             }
         }
         total_hits = total_hits + h_ac.len()
         if dlen == 0u64 { empty_hits = empty_hits + h_ac.len() }
     }
-    let _ok = write_out("{\"ok\":true,\"cases\":${cases},\"seed\":${seed},\"total_hits\":${total_hits},\"empty_hits\":${empty_hits},\"all_wild_rules\":${wild_only_cases}}\n")
+    if cases >= 100u64 && (state_cap_cases == 0u64 || out_cap_cases == 0u64) {
+        let _ok = write_out("FAIL expected both state_cap_cases and out_cap_cases > 0 (got state_cap_cases=${state_cap_cases} out_cap_cases=${out_cap_cases})\n")
+        return 1u8
+    }
+    let _ok = write_out("{\"ok\":true,\"cases\":${cases},\"seed\":${seed},\"total_hits\":${total_hits},\"empty_hits\":${empty_hits},\"all_wild_rules\":${wild_only_cases},\"state_cap_cases\":${state_cap_cases},\"out_cap_cases\":${out_cap_cases}}\n")
     0u8
 }
 

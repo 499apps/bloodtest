@@ -157,6 +157,9 @@ test("N9-1: Aho-Corasick single-pass matcher matches naive oracle on 10,000 rand
   assert.equal(out.cases, 10000);
   assert.ok(out.total_hits > 1000, `Expected substantial hit coverage, got ${out.total_hits}`);
   assert.ok(out.all_wild_rules > 0, "Expected all-wildcard fallback rules to be exercised");
+  assert.ok(out.state_cap_cases > 0, `Expected AC_MAX_DFA_STATES limit cases > 0, got ${out.state_cap_cases}`);
+  assert.ok(out.out_cap_cases > 0, `Expected AC_MAX_OUT_ENTRIES limit cases > 0, got ${out.out_cap_cases}`);
+  console.log(`[n9-parity] cases=${out.cases} hits=${out.total_hits} all_wild=${out.all_wild_rules} state_cap_cases=${out.state_cap_cases} out_cap_cases=${out.out_cap_cases}`);
 });
 
 test("N9-2: CI perf gate — 1,000 patterns on 16 MiB stays < 1s and within 2x saved baseline", () => {

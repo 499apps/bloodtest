@@ -208,3 +208,86 @@ test "PR8-R1-3: distinctive anchor selection, max_offset expiry, early exit, and
     assert hb.len() == hbn.len()
     for i in 0u64..hb.len() { assert hb[i].rule_id == hbn[i].rule_id }
 }
+
+test "PR8-R2-1: AC_MAX_OUT_ENTRIES overflow never stops scan early or misses rules" {
+    let db = new_db(test_key())
+    // Rules 0..59: E0, (0x80 + i), 41, C1, 41, C2, 41, C3
+    for i in 0u64..60u64 {
+        let pat = Vec.with_capacity<PatternByte>(8u64)
+        pat.push(PatternByte { value: 0xe0u8, is_wild: false })
+        pat.push(PatternByte { value: (0x80u64 + i).to_u8(), is_wild: false })
+        pat.push(PatternByte { value: 0x41u8, is_wild: false })
+        pat.push(PatternByte { value: 0xc1u8, is_wild: false })
+        pat.push(PatternByte { value: 0x41u8, is_wild: false })
+        pat.push(PatternByte { value: 0xc2u8, is_wild: false })
+        pat.push(PatternByte { value: 0x41u8, is_wild: false })
+        pat.push(PatternByte { value: 0xc3u8, is_wild: false })
+        add_pattern_rule(mut db, PatternRule {
+            rule_id: "R-${i}",
+            name: "r",
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
+            score: 80u32,
+            reason: "r",
+            pattern: move pat,
+            max_offset: 0u64,
+        })
+    }
+    // Rules 60..3059: 41, 100 wildcards, 42
+    for i in 60u64..3060u64 {
+        let pat = Vec.with_capacity<PatternByte>(102u64)
+        pat.push(PatternByte { value: 0x41u8, is_wild: false })
+        for _w in 0u64..100u64 {
+            pat.push(PatternByte { value: 0u8, is_wild: true })
+        }
+        pat.push(PatternByte { value: 0x42u8, is_wild: false })
+        add_pattern_rule(mut db, PatternRule {
+            rule_id: "S-${i}",
+            name: "s",
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
+            score: 80u32,
+            reason: "s",
+            pattern: move pat,
+            max_offset: 0u64,
+        })
+    }
+    compile_patterns(mut db)
+
+    // Case 1: 300x 0x2E, E0 80 41, 20x 0x2E, rule 5's 8 bytes (E0 85 41 C1 41 C2 41 C3), 10x 0x2E
+    let buf1 = Vec.new<u8>()
+    for _i in 0u64..300u64 { buf1.push(0x2eu8) }
+    buf1.push(0xe0u8)
+    buf1.push(0x80u8)
+    buf1.push(0x41u8)
+    for _i in 0u64..20u64 { buf1.push(0x2eu8) }
+    let r5 = [0xe0u8, 0x85u8, 0x41u8, 0xc1u8, 0x41u8, 0xc2u8, 0x41u8, 0xc3u8]
+    for b in r5 { buf1.push(b) }
+    for _i in 0u64..10u64 { buf1.push(0x2eu8) }
+
+    let h1_ac = scan_bytes(buf1.view_of(), db)
+    let h1_nv = scan_bytes_naive(buf1.view_of(), db)
+    assert h1_nv.len() == 1u64
+    assert h1_nv[0u64].rule_id == "R-5"
+    assert h1_ac.len() == 1u64
+    assert h1_ac[0u64].rule_id == "R-5"
+
+    // Case 2: same 3,060 rules, but all 3,000 short rules match before rule 5.
+    let buf2 = Vec.new<u8>()
+    for _i in 0u64..300u64 { buf2.push(0x2eu8) }
+    buf2.push(0xe0u8)
+    buf2.push(0x80u8)
+    buf2.push(0x41u8)
+    for _i in 0u64..100u64 { buf2.push(0x2eu8) }
+    buf2.push(0x42u8)
+    for _i in 0u64..20u64 { buf2.push(0x2eu8) }
+    for b in r5 { buf2.push(b) }
+    for _i in 0u64..10u64 { buf2.push(0x2eu8) }
+
+    let h2_ac = scan_bytes(buf2.view_of(), db)
+    let h2_nv = scan_bytes_naive(buf2.view_of(), db)
+    assert h2_nv.len() == 3001u64
+    assert h2_ac.len() == 3001u64
+    assert h2_ac[0u64].rule_id == "R-5"
+    for i in 0u64..h2_ac.len() { assert h2_ac[i].rule_id == h2_nv[i].rule_id }
+}
