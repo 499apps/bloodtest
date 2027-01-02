@@ -1,0 +1,17 @@
+BloodTest N10 Benchmark (before-with-1000pat-feed)
+UTC: 2027-01-01T21:16:55.2221182Z
+OS: Microsoft Windows NT 10.0.26300.0
+CLI: %TEMP%\bt-before\bloodtest.exe
+Feed: %TEMP%\bt-n9-bench\bench-1000.btfeed
+
+run 1: startup=28.6ms first=79.1ms full=3,429.6ms children=22 [conhost.exe=11, NETSTAT.EXE=2, powershell.exe=8, reg.exe=1]
+run 2: startup=22.8ms first=31.6ms full=3,255.6ms children=22 [conhost.exe=11, NETSTAT.EXE=2, powershell.exe=8, reg.exe=1]
+run 3: startup=22.9ms first=32.0ms full=3,091.8ms children=22 [conhost.exe=11, NETSTAT.EXE=2, powershell.exe=8, reg.exe=1]
+run 4: startup=23.0ms first=15.7ms full=3,306.4ms children=22 [conhost.exe=11, NETSTAT.EXE=2, powershell.exe=8, reg.exe=1]
+run 5: startup=22.4ms first=15.6ms full=3,298.6ms children=22 [conhost.exe=11, NETSTAT.EXE=2, powershell.exe=8, reg.exe=1]
+
+Summary (5 runs):
+  startup_ms:       median=22.89 range=[22.4, 28.64]
+  first_section_ms: median=31.56 range=[15.6, 79.11]
+  full_result_ms:   median=3298.59 range=[3091.84, 3429.6]
+  child_processes:  median=22 range=[22, 22]

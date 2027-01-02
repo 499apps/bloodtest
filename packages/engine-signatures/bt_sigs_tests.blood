@@ -105,3 +105,189 @@ test "load_clamav_ndb imports hex wildcards and skips unsupported jumps" {
     assert hits[0u64].rule_id == "CLAMAV-NDB"
     assert hits[0u64].name == "Win.Test.ClamNDB"
 }
+
+test "aho-corasick matches naive oracle on overlaps, wildcards, all-wild, max_offset, and boundaries" {
+    let db = new_db(test_key())
+    // 1. Overlapping / prefix / suffix anchors + duplicate anchors
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-AB", name: "ab", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: literal_pattern("AB"), max_offset: 0u64 })
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-XAB", name: "xab", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: literal_pattern("XAB"), max_offset: 0u64 })
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-XAB-DUP", name: "xab-dup", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: literal_pattern("XAB"), max_offset: 0u64 })
+    // 2. Wildcard pattern with leading & trailing wildcards and anchor in the middle
+    let .Some(wpat) = parse_hex_pattern("?? 58 41 42 ??") else { assert false; return }
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-WILD", name: "wild", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: move wpat, max_offset: 0u64 })
+    // 3. All-wildcard fallback pattern
+    let .Some(allw) = parse_hex_pattern("?? ?? ?? ??") else { assert false; return }
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-ALLW", name: "allw", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: move allw, max_offset: 0u64 })
+    // 4. Tight max_offset (matches only at offset 0..=1)
+    add_pattern_rule(mut db, PatternRule { rule_id: "P-OFF2", name: "off2", category: bt_core.ThreatCategory.Malware, severity: bt_core.Severity.High, score: 80u32, reason: "r", pattern: literal_pattern("ZZ"), max_offset: 2u64 })
+    compile_patterns(mut db)
+
+    // Case A: empty buffer
+    let empty: Vec<u8> = Vec.new<u8>()
+    assert scan_bytes(empty.view_of(), db).is_empty()
+    assert scan_bytes_naive(empty.view_of(), db).is_empty()
+
+    // Case B: match at start, middle, and end (ZZ at offset 1 passes max_offset=2; XAB at end)
+    let buf_b = std.bytes.of_str("ZZ--XAB")
+    let h_ac = scan_bytes(buf_b.view_of(), db)
+    let h_nv = scan_bytes_naive(buf_b.view_of(), db)
+    assert h_ac.len() == h_nv.len()
+    for i in 0u64..h_ac.len() { assert h_ac[i].rule_id == h_nv[i].rule_id }
+
+    // Case C: ZZ only at offset 2 fails max_offset=2, XAB at end misses trailing wildcard in P-WILD
+    let buf_c = std.bytes.of_str("--ZZXAB")
+    let hc_ac = scan_bytes(buf_c.view_of(), db)
+    let hc_nv = scan_bytes_naive(buf_c.view_of(), db)
+    assert hc_ac.len() == hc_nv.len()
+    for i in 0u64..hc_ac.len() { assert hc_ac[i].rule_id == hc_nv[i].rule_id }
+    // Verify P-OFF2 and P-WILD did NOT match in Case C
+    for h in hc_ac { assert h.rule_id != "P-OFF2" && h.rule_id != "P-WILD" }
+}
+
+test "PR8-R1-3: distinctive anchor selection, max_offset expiry, early exit, and bounded DFA overflow fallback" {
+    // 1. Distinctive anchor skips repeated 00 / FF / 20 / 90 runs when a distinctive run exists.
+    let .Some(p_zero) = parse_hex_pattern("00 00 00 00 00 00 00 00 00 00 00 00 ?? A1 B2 C3 D4") else { assert false; return }
+    let (s0, l0) = best_fixed_anchor(p_zero.view_of())
+    assert s0 == 13u64 && l0 == 4u64
+
+    let .Some(p_nop) = parse_hex_pattern("90 90 90 90 90 90 90 90 ?? 4D 5A 50 45") else { assert false; return }
+    let (s1, l1) = best_fixed_anchor(p_nop.view_of())
+    assert s1 == 9u64 && l1 == 4u64
+
+    let .Some(p_ff) = parse_hex_pattern("FF FF FF FF FF FF FF FF ?? 12 34 56") else { assert false; return }
+    let (s2, l2) = best_fixed_anchor(p_ff.view_of())
+    assert s2 == 9u64 && l2 == 3u64
+
+    let .Some(p_sp) = parse_hex_pattern("20 20 20 20 20 20 20 20 ?? 61 62 63") else { assert false; return }
+    let (s3, l3) = best_fixed_anchor(p_sp.view_of())
+    assert s3 == 9u64 && l3 == 3u64
+
+    // 2. Shared anchor partial-match + max_offset expiry + early exit matches naive oracle.
+    let db = new_db(test_key())
+    for i in 0u64..8u64 {
+        let .Some(pat) = parse_hex_pattern("00 00 00 00 00 00 00 00 00 00 00 00 ?? 00") else { assert false; return }
+        add_pattern_rule(mut db, PatternRule {
+            rule_id: "SM-${i}",
+            name: "sm",
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
+            score: 80u32,
+            reason: "r",
+            pattern: move pat,
+            max_offset: if i % 2u64 == 0u64 { 1u64 } else { 0u64 },
+        })
+    }
+    let .Some(pat_tail) = parse_hex_pattern("00 00 00 00 ?? 77 88") else { assert false; return }
+    add_pattern_rule(mut db, PatternRule {
+        rule_id: "TAIL",
+        name: "tail",
+        category: bt_core.ThreatCategory.Malware,
+        severity: bt_core.Severity.High,
+        score: 80u32,
+        reason: "r",
+        pattern: move pat_tail,
+        max_offset: 0u64,
+    })
+    compile_patterns(mut db)
+    let buf = Vec.filled<u8>(64u64, 0u8)
+    buf[61u64] = 0x77u8
+    buf[62u64] = 0x88u8
+    let ha = scan_bytes(buf.view_of(), db)
+    let hn = scan_bytes_naive(buf.view_of(), db)
+    assert ha.len() == 9u64
+    assert ha.len() == hn.len()
+    for i in 0u64..ha.len() { assert ha[i].rule_id == hn[i].rule_id }
+
+    // 3. Buffer where only max_offset=1 rules fail after byte 0 still matches TAIL and never crashes.
+    let buf2 = Vec.filled<u8>(64u64, 0u8)
+    buf2[0u64] = 0x01u8
+    buf2[61u64] = 0x77u8
+    buf2[62u64] = 0x88u8
+    let hb = scan_bytes(buf2.view_of(), db)
+    let hbn = scan_bytes_naive(buf2.view_of(), db)
+    assert hb.len() == hbn.len()
+    for i in 0u64..hb.len() { assert hb[i].rule_id == hbn[i].rule_id }
+}
+
+test "PR8-R2-1: AC_MAX_OUT_ENTRIES overflow never stops scan early or misses rules" {
+    let db = new_db(test_key())
+    // Rules 0..59: E0, (0x80 + i), 41, C1, 41, C2, 41, C3
+    for i in 0u64..60u64 {
+        let pat = Vec.with_capacity<PatternByte>(8u64)
+        pat.push(PatternByte { value: 0xe0u8, is_wild: false })
+        pat.push(PatternByte { value: (0x80u64 + i).to_u8(), is_wild: false })
+        pat.push(PatternByte { value: 0x41u8, is_wild: false })
+        pat.push(PatternByte { value: 0xc1u8, is_wild: false })
+        pat.push(PatternByte { value: 0x41u8, is_wild: false })
+        pat.push(PatternByte { value: 0xc2u8, is_wild: false })
+        pat.push(PatternByte { value: 0x41u8, is_wild: false })
+        pat.push(PatternByte { value: 0xc3u8, is_wild: false })
+        add_pattern_rule(mut db, PatternRule {
+            rule_id: "R-${i}",
+            name: "r",
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
+            score: 80u32,
+            reason: "r",
+            pattern: move pat,
+            max_offset: 0u64,
+        })
+    }
+    // Rules 60..3059: 41, 100 wildcards, 42
+    for i in 60u64..3060u64 {
+        let pat = Vec.with_capacity<PatternByte>(102u64)
+        pat.push(PatternByte { value: 0x41u8, is_wild: false })
+        for _w in 0u64..100u64 {
+            pat.push(PatternByte { value: 0u8, is_wild: true })
+        }
+        pat.push(PatternByte { value: 0x42u8, is_wild: false })
+        add_pattern_rule(mut db, PatternRule {
+            rule_id: "S-${i}",
+            name: "s",
+            category: bt_core.ThreatCategory.Malware,
+            severity: bt_core.Severity.High,
+            score: 80u32,
+            reason: "s",
+            pattern: move pat,
+            max_offset: 0u64,
+        })
+    }
+    compile_patterns(mut db)
+
+    // Case 1: 300x 0x2E, E0 80 41, 20x 0x2E, rule 5's 8 bytes (E0 85 41 C1 41 C2 41 C3), 10x 0x2E
+    let buf1 = Vec.new<u8>()
+    for _i in 0u64..300u64 { buf1.push(0x2eu8) }
+    buf1.push(0xe0u8)
+    buf1.push(0x80u8)
+    buf1.push(0x41u8)
+    for _i in 0u64..20u64 { buf1.push(0x2eu8) }
+    let r5 = [0xe0u8, 0x85u8, 0x41u8, 0xc1u8, 0x41u8, 0xc2u8, 0x41u8, 0xc3u8]
+    for b in r5 { buf1.push(b) }
+    for _i in 0u64..10u64 { buf1.push(0x2eu8) }
+
+    let h1_ac = scan_bytes(buf1.view_of(), db)
+    let h1_nv = scan_bytes_naive(buf1.view_of(), db)
+    assert h1_nv.len() == 1u64
+    assert h1_nv[0u64].rule_id == "R-5"
+    assert h1_ac.len() == 1u64
+    assert h1_ac[0u64].rule_id == "R-5"
+
+    // Case 2: same 3,060 rules, but all 3,000 short rules match before rule 5.
+    let buf2 = Vec.new<u8>()
+    for _i in 0u64..300u64 { buf2.push(0x2eu8) }
+    buf2.push(0xe0u8)
+    buf2.push(0x80u8)
+    buf2.push(0x41u8)
+    for _i in 0u64..100u64 { buf2.push(0x2eu8) }
+    buf2.push(0x42u8)
+    for _i in 0u64..20u64 { buf2.push(0x2eu8) }
+    for b in r5 { buf2.push(b) }
+    for _i in 0u64..10u64 { buf2.push(0x2eu8) }
+
+    let h2_ac = scan_bytes(buf2.view_of(), db)
+    let h2_nv = scan_bytes_naive(buf2.view_of(), db)
+    assert h2_nv.len() == 3001u64
+    assert h2_ac.len() == 3001u64
+    assert h2_ac[0u64].rule_id == "R-5"
+    for i in 0u64..h2_ac.len() { assert h2_ac[i].rule_id == h2_nv[i].rule_id }
+}

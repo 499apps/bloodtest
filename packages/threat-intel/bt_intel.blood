@@ -512,6 +512,9 @@ pub fn apply_bundle(
             }
         }
     }
+    if patterns_added > 0u64 {
+        bt_sigs.compile_patterns(mut sig_db)
+    }
     ApplyStats {
         hashes_added,
         patterns_added,

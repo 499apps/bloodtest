@@ -1,0 +1,70 @@
+[cdp] gate0d-ui-progressive: ready in 326ms (dap=251ms, port=54132, chrome=chrome.exe, tcp=total=103 (ESTAB=37 TIME_WAIT=41 CLOSE_WAIT=1 LISTEN=24 OTHER=0))
+[cdp] gate0d-ui-progressive: closed (exitCode=null, signal=SIGTERM, startMs=326, failedRequests=0)
+✔ N10 (UI): dashboard renders progressive sections before slow autoruns finishes and Refresh Audit updates checked_at (4006.0756ms)
+[cdp] pr8-r1-2-retry-once: ready in 323ms (dap=248ms, port=58944, chrome=chrome.exe, tcp=total=126 (ESTAB=37 TIME_WAIT=64 CLOSE_WAIT=1 LISTEN=24 OTHER=0))
+[cdp] pr8-r1-2-retry-once: closed (exitCode=null, signal=SIGTERM, startMs=323, failedRequests=0)
+✖ PR8-R1-2 (UI): HTTP 503 with Retry-After retries and succeeds cleanly (774.8195ms)
+[cdp] pr8-r1-2-all-8-503: ready in 332ms (dap=249ms, port=63887, chrome=chrome.exe, tcp=total=135 (ESTAB=37 TIME_WAIT=73 CLOSE_WAIT=1 LISTEN=23 OTHER=1))
+[cdp] pr8-r1-2-all-8-503: closed (exitCode=null, signal=SIGTERM, startMs=332, failedRequests=0)
+✖ PR8-R1-2 (UI): persistent HTTP 503 on each of the 8 endpoints shows Not checked + Try again (never 0 / All clear) (662.624ms)
+[cdp] pr8-r1-2-refresh-fail: ready in 323ms (dap=248ms, port=56968, chrome=chrome.exe, tcp=total=145 (ESTAB=37 TIME_WAIT=82 CLOSE_WAIT=1 LISTEN=24 OTHER=1))
+[cdp] pr8-r1-2-refresh-fail: closed (exitCode=null, signal=SIGTERM, startMs=323, failedRequests=0)
+✖ PR8-R1-2 (UI): failed POST /api/refresh preserves earlier results and warns user (10705.3935ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 1
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16253.6241
+
+✖ failing tests:
+
+test at tests\gate0d-ui.test.mjs:287:1
+✖ PR8-R1-2 (UI): HTTP 503 with Retry-After retries and succeeds cleanly (774.8195ms)
+  AssertionError [ERR_ASSERTION]: Expected 1 retry on /api/ports, got 1 requests
+  
+  1 !== 2
+  
+      at file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:317:14
+      at async withMockUiServer (file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:281:5)
+      at async TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:289:3)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0d-ui.test.mjs:326:1
+✖ PR8-R1-2 (UI): persistent HTTP 503 on each of the 8 endpoints shows Not checked + Try again (never 0 / All clear) (662.624ms)
+  AssertionError [ERR_ASSERTION]: /api/health: expected 1 initial + 3 retries = 4 attempts, got 1
+  
+  1 !== 4
+  
+      at file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:373:16
+      at async withMockUiServer (file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:281:5)
+      at async TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:342:7)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 4,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests\gate0d-ui.test.mjs:394:1
+✖ PR8-R1-2 (UI): failed POST /api/refresh preserves earlier results and warns user (10705.3935ms)
+  Error: Timed out waiting for refresh failure settle after 10000ms
+      at waitFor (file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:30:9)
+      at async file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:426:25
+      at async withMockUiServer (file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:281:5)
+      at async TestContext.<anonymous> (file:///E:/_ai/opensource_security/tests/gate0d-ui.test.mjs:396:3)
+      at async Test.run (node:internal/test_runner/test:1113:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7)

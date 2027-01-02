@@ -1,0 +1,46 @@
+{
+  "gate": "0d",
+  "title": "Speed (N9 single-pass Aho-Corasick, N10 shared checkup cache) + PR5-R4-2 fix + feed cadence wording",
+  "baseline_commit": "a73d120",
+  "branch": "gate0d/speed-ac-cache",
+  "timestamp_utc": "2027-01-01T21:29:00Z",
+  "environment": {
+    "os": "Microsoft Windows NT 10.0.26300.0 (win32/x64)",
+    "cpu": "AMD Ryzen 9 3900X 12-Core Processor (24 logical)",
+    "host_type": "local developer PC (plus GitHub Actions CI across windows-latest, ubuntu-latest, macos-15)"
+  },
+  "proof_files": [
+    "evidence/gate-0d/n9-before.json",
+    "evidence/gate-0d/n9-before.txt",
+    "evidence/gate-0d/n9-after.json",
+    "evidence/gate-0d/n9-after.txt",
+    "evidence/gate-0d/n10-before.json",
+    "evidence/gate-0d/n10-before.txt",
+    "evidence/gate-0d/n10-before-feed.json",
+    "evidence/gate-0d/n10-before-feed.txt",
+    "evidence/gate-0d/n10-after.json",
+    "evidence/gate-0d/n10-after.txt",
+    "evidence/gate-0d/n10-after-feed.json",
+    "evidence/gate-0d/n10-after-feed.txt",
+    "evidence/gate-0d/n10-real-feed.json",
+    "evidence/gate-0d/n10-real-feed.txt",
+    "evidence/gate-0d/r1-before-proxy-injection.txt",
+    "evidence/gate-0d/r1-after-proxy-injection.txt",
+    "evidence/gate-0d/r1-before-ui-503.txt",
+    "evidence/gate-0d/r1-after-ui-503.txt",
+    "evidence/gate-0d/r1-before-ac-perf.txt",
+    "evidence/gate-0d/r1-after-ac-perf.txt",
+    "evidence/gate-0d/r2-before-ac-early-stop.txt",
+    "evidence/gate-0d/r2-after-ac-early-stop.txt",
+    "evidence/gate-0d/NOT-VERIFIED.md"
+  ],
+  "commands": [
+    "node bench-n9.mjs before bt-before/bloodtest.exe evidence/gate-0d/n9-before.json evidence/gate-0d/n9-before.txt 5",
+    "node bench-n9.mjs after bt-after-n9/bloodtest.exe evidence/gate-0d/n9-after.json evidence/gate-0d/n9-after.txt 5",
+    "pwsh bench-n10.ps1 -Label before -CliPath bt-before/bloodtest.exe -Runs 5",
+    "pwsh bench-n10.ps1 -Label before-with-1000pat-feed -CliPath bt-before/bloodtest.exe -FeedPath bench-1000.btfeed -Runs 5",
+    "pwsh bench-n10.ps1 -Label after -CliPath bt-after/bloodtest.exe -Runs 5 -UseRefreshEndpoint",
+    "pwsh bench-n10.ps1 -Label after-with-1000pat-feed -CliPath bt-after/bloodtest.exe -FeedPath bench-1000.btfeed -Runs 5 -UseRefreshEndpoint",
+    "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test-all.ps1"
+  ]
+}

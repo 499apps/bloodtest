@@ -1,0 +1,11 @@
+note: test verdict cache disabled for packages/cli: unreadable input: E:\_ai\opensource_security/packages/key-service/bt_win32.c
+ok listed=0 picked=4 executed=4 passed=4 failed=0 skipped=0 refused=0
+✔ PR8-R1-1 (Windows): real PowerShell posture script Base64-encodes poisoned temp HKCU proxy value (1516.6919ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1625.1378

@@ -2,6 +2,7 @@ name: Threat Intel Feed Pipeline
 
 on:
   schedule:
+    # Best-effort trigger; GitHub Actions may delay scheduled runs by several hours (updated several times a day).
     - cron: "0 */2 * * *"
   workflow_dispatch:
     inputs:
@@ -193,7 +194,7 @@ jobs:
           set -euo pipefail
           TAG="intel-feed-latest"
           TITLE="BloodTest Real-Time Threat Intel Feed (rolling)"
-          NOTES="Automated Ed25519-signed CVE, fix version, and IOC bundle updated every 2 hours from CISA KEV, CVEProject/cvelistV5, GitHub Advisory Database (GHSA), and TweetFeed. Zero telemetry — download statically and verify offline with \`bloodtest feed verify\` or \`bloodtest feed sync\`."
+          NOTES="Automated Ed25519-signed CVE, fix version, and IOC bundle updated several times a day from CISA KEV, CVEProject/cvelistV5, GitHub Advisory Database (GHSA), and TweetFeed (GitHub Actions schedules are best-effort). Zero telemetry — download statically and verify offline with \`bloodtest feed verify\` or \`bloodtest feed sync\`."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               target/community.btfeed \

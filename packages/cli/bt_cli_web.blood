@@ -133,6 +133,343 @@ priv fn route_demo_api(path: str) -> Option<Vec<u8>> {
     Option.None
 }
 
+/// Cached raw Windows posture + proxy result (N10).
+priv struct CachedRawPosture {
+    valid: bool,
+    generation: u64,
+    checked_at: str,
+    raw: RawPostureOutcome,
+}
+
+priv struct CachedPorts {
+    valid: bool,
+    generation: u64,
+    checked_at: str,
+    col: PortsCollection,
+}
+
+priv struct CachedAutoruns {
+    valid: bool,
+    generation: u64,
+    checked_at: str,
+    col: AutorunsCollection,
+}
+
+priv struct CachedApps {
+    valid: bool,
+    generation: u64,
+    checked_at: str,
+    col: AppsCollection,
+}
+
+priv struct CachedProxy {
+    valid: bool,
+    generation: u64,
+    checked_at: str,
+    status: CollectStatus,
+    reason: str,
+    findings: Vec<bt_adw.AdwFinding>,
+}
+
+priv struct CachedRootkit {
+    valid: bool,
+    generation: u64,
+    checked_at: str,
+    body: str,
+}
+
+/// Per-area checkup cache with independent mutexes for deadlock-free in-flight coalescing (N10).
+priv struct CheckupCache {
+    gen: std.sync.Atomic<u64>,
+    trace_cmds: bool,
+    posture_raw: std.sync.Mutex<CachedRawPosture>,
+    ports: std.sync.Mutex<CachedPorts>,
+    autoruns: std.sync.Mutex<CachedAutoruns>,
+    apps: std.sync.Mutex<CachedApps>,
+    proxy: std.sync.Mutex<CachedProxy>,
+    rootkit: std.sync.Mutex<CachedRootkit>,
+}
+
+priv fn new_checkup_cache_with_trace(trace_cmds: bool) -> CheckupCache {
+    CheckupCache {
+        gen: std.sync.Atomic.new(1u64),
+        trace_cmds,
+        posture_raw: std.sync.Mutex.new(CachedRawPosture {
+            valid: false,
+            generation: 0u64,
+            checked_at: "",
+            raw: RawPostureOutcome { fault_status: Option.None, fault_reason: "", not_supported: false, cmd_status: 2u8, output_text: "", sc_av_running: Option.None },
+        }),
+        ports: std.sync.Mutex.new(CachedPorts {
+            valid: false,
+            generation: 0u64,
+            checked_at: "",
+            col: PortsCollection { status: CollectStatus.Failed, reason: "", ports: Vec.new<bt_exposure.ListeningPort>() },
+        }),
+        autoruns: std.sync.Mutex.new(CachedAutoruns {
+            valid: false,
+            generation: 0u64,
+            checked_at: "",
+            col: AutorunsCollection { status: CollectStatus.Failed, reason: "", entries: Vec.new<bt_autoruns.AutostartEntry>() },
+        }),
+        apps: std.sync.Mutex.new(CachedApps {
+            valid: false,
+            generation: 0u64,
+            checked_at: "",
+            col: AppsCollection { status: CollectStatus.Failed, reason: "", items: Vec.new<bt_vuln.InstalledItem>() },
+        }),
+        proxy: std.sync.Mutex.new(CachedProxy {
+            valid: false,
+            generation: 0u64,
+            checked_at: "",
+            status: CollectStatus.Failed,
+            reason: "",
+            findings: Vec.new<bt_adw.AdwFinding>(),
+        }),
+        rootkit: std.sync.Mutex.new(CachedRootkit {
+            valid: false,
+            generation: 0u64,
+            checked_at: "",
+            body: "",
+        }),
+    }
+}
+
+priv fn new_checkup_cache() -> CheckupCache {
+    new_checkup_cache_with_trace(false)
+}
+
+/// Invalidates all cached checkup results by bumping the shared generation counter (N10).
+/// Any fix/action that changes a setting should call this so old results are never shown as new.
+pub fn invalidate_checkup_cache(gen: std.sync.Atomic<u64>) -> u64 {
+    gen.fetch_add(1u64, std.sync.Ordering.AcqRel) + 1u64
+}
+
+priv fn drop_checkup_cache(move c: CheckupCache) {
+    let CheckupCache { gen, trace_cmds: _, posture_raw, ports, autoruns, apps, proxy, rootkit } = c
+    let _g = gen
+    let _p = posture_raw.into_inner()
+    let _pt = ports.into_inner()
+    let _au = autoruns.into_inner()
+    let _ap = apps.into_inner()
+    let _px = proxy.into_inner()
+    let _rk = rootkit.into_inner()
+}
+
+priv fn clone_raw_posture(r: RawPostureOutcome) -> RawPostureOutcome {
+    RawPostureOutcome {
+        fault_status: r.fault_status,
+        fault_reason: r.fault_reason.clone(),
+        not_supported: r.not_supported,
+        cmd_status: r.cmd_status,
+        output_text: r.output_text.clone(),
+        sc_av_running: r.sc_av_running,
+    }
+}
+
+priv fn clone_ports_col(c: PortsCollection) -> PortsCollection {
+    let out = Vec.with_capacity<bt_exposure.ListeningPort>(c.ports.len())
+    for p in c.ports {
+        out.push(bt_exposure.ListeningPort {
+            proto: p.proto.clone(),
+            bind_addr: p.bind_addr.clone(),
+            port: p.port,
+            pid: p.pid,
+            scope: p.scope,
+        })
+    }
+    PortsCollection { status: c.status, reason: c.reason.clone(), ports: out }
+}
+
+priv fn clone_autoruns_col(c: AutorunsCollection) -> AutorunsCollection {
+    let out = Vec.with_capacity<bt_autoruns.AutostartEntry>(c.entries.len())
+    for e in c.entries {
+        let pub_opt: Option<str> = match e.signed_publisher {
+            Option.Some(s) => Option.Some(s.clone()),
+            Option.None => Option.None,
+        }
+        out.push(bt_autoruns.AutostartEntry {
+            kind: e.kind,
+            location: e.location.clone(),
+            name: e.name.clone(),
+            command: e.command.clone(),
+            signed_publisher: pub_opt,
+        })
+    }
+    AutorunsCollection { status: c.status, reason: c.reason.clone(), entries: out }
+}
+
+priv fn clone_apps_col(c: AppsCollection) -> AppsCollection {
+    let out = Vec.with_capacity<bt_vuln.InstalledItem>(c.items.len())
+    for a in c.items {
+        out.push(bt_vuln.InstalledItem {
+            name: a.name.clone(),
+            version: a.version.clone(),
+            ecosystem: a.ecosystem,
+            source: a.source.clone(),
+        })
+    }
+    AppsCollection { status: c.status, reason: c.reason.clone(), items: out }
+}
+
+priv fn clone_adw_findings(list: [bt_adw.AdwFinding]) -> Vec<bt_adw.AdwFinding> {
+    let out = Vec.with_capacity<bt_adw.AdwFinding>(list.len())
+    for f in list {
+        out.push(bt_adw.AdwFinding {
+            rule_id: f.rule_id.clone(),
+            category: f.category,
+            location: f.location.clone(),
+            name: f.name.clone(),
+            severity: f.severity,
+            reason: f.reason.clone(),
+            fix_hint: f.fix_hint.clone(),
+        })
+    }
+    out
+}
+
+priv fn get_cached_posture_raw(
+    cache: CheckupCache,
+    target_gen: u64,
+    on_windows: bool,
+    fault_spec: str,
+) -> (u64, str, RawPostureOutcome) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    cache.posture_raw.with { mut slot =>
+        if slot.valid && slot.generation >= target_gen {
+            return (slot.generation, slot.checked_at.clone(), clone_raw_posture(slot.raw))
+        }
+        if cache.trace_cmds && on_windows && check_collector_fault_spec(fault_spec, "settings").is_none() {
+            std.sys.Stdio.eprintln("[bt-cmd] powershell.exe ps_posture_proxy")
+        }
+        let fresh = collect_windows_posture_raw_with(on_windows, fault_spec)
+        let ts = format_utc_iso_now()
+        slot.valid = true
+        slot.generation = target_gen
+        slot.checked_at = ts.clone()
+        let ret = clone_raw_posture(fresh)
+        slot.raw = move fresh
+        (target_gen, ts, ret)
+    }
+}
+
+priv fn get_cached_ports(
+    cache: CheckupCache,
+    target_gen: u64,
+    on_windows: bool,
+    fault_spec: str,
+) -> (u64, str, PortsCollection) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    cache.ports.with { mut slot =>
+        if slot.valid && slot.generation >= target_gen {
+            return (slot.generation, slot.checked_at.clone(), clone_ports_col(slot.col))
+        }
+        if cache.trace_cmds && on_windows && check_collector_fault_spec(fault_spec, "ports").is_none() {
+            std.sys.Stdio.eprintln("[bt-cmd] netstat.exe netstat_ports")
+        }
+        let fresh = collect_listening_ports_status_with(on_windows, fault_spec)
+        let ts = format_utc_iso_now()
+        slot.valid = true
+        slot.generation = target_gen
+        slot.checked_at = ts.clone()
+        let ret = clone_ports_col(fresh)
+        slot.col = move fresh
+        (target_gen, ts, ret)
+    }
+}
+
+priv fn get_cached_autoruns(
+    cache: CheckupCache,
+    target_gen: u64,
+    on_windows: bool,
+    fault_spec: str,
+) -> (u64, str, AutorunsCollection) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    cache.autoruns.with { mut slot =>
+        if slot.valid && slot.generation >= target_gen {
+            return (slot.generation, slot.checked_at.clone(), clone_autoruns_col(slot.col))
+        }
+        if cache.trace_cmds && on_windows && check_collector_fault_spec(fault_spec, "autoruns").is_none() {
+            std.sys.Stdio.eprintln("[bt-cmd] powershell.exe ps_autoruns")
+        }
+        let fresh = collect_windows_autoruns_status_with(on_windows, fault_spec)
+        let ts = format_utc_iso_now()
+        slot.valid = true
+        slot.generation = target_gen
+        slot.checked_at = ts.clone()
+        let ret = clone_autoruns_col(fresh)
+        slot.col = move fresh
+        (target_gen, ts, ret)
+    }
+}
+
+priv fn get_cached_apps(
+    cache: CheckupCache,
+    target_gen: u64,
+    on_windows: bool,
+    fault_spec: str,
+) -> (u64, str, AppsCollection) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    cache.apps.with { mut slot =>
+        if slot.valid && slot.generation >= target_gen {
+            return (slot.generation, slot.checked_at.clone(), clone_apps_col(slot.col))
+        }
+        if cache.trace_cmds && on_windows && check_collector_fault_spec(fault_spec, "apps").is_none() {
+            std.sys.Stdio.eprintln("[bt-cmd] powershell.exe ps_apps")
+        }
+        let fresh = collect_windows_installed_apps_status_with(on_windows, fault_spec)
+        let ts = format_utc_iso_now()
+        slot.valid = true
+        slot.generation = target_gen
+        slot.checked_at = ts.clone()
+        let ret = clone_apps_col(fresh)
+        slot.col = move fresh
+        (target_gen, ts, ret)
+    }
+}
+
+priv fn get_cached_proxy_fallback(
+    cache: CheckupCache,
+    target_gen: u64,
+) -> (CollectStatus, str, Vec<bt_adw.AdwFinding>) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    cache.proxy.with { mut slot =>
+        if slot.valid && slot.generation >= target_gen {
+            return (slot.status, slot.reason.clone(), clone_adw_findings(slot.findings.view_of()))
+        }
+        if cache.trace_cmds {
+            std.sys.Stdio.eprintln("[bt-cmd] powershell.exe ps_proxy_fallback")
+        }
+        let (st, reason, findings) = collect_windows_proxy_fallback()
+        let ts = format_utc_iso_now()
+        slot.valid = true
+        slot.generation = target_gen
+        slot.checked_at = ts
+        slot.status = st
+        slot.reason = reason.clone()
+        let ret = clone_adw_findings(findings.view_of())
+        slot.findings = move findings
+        (st, reason, ret)
+    }
+}
+
+priv fn get_cached_rootkit(
+    cache: CheckupCache,
+    target_gen: u64,
+    on_windows: bool,
+) -> (u64, str, str) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    cache.rootkit.with { mut slot =>
+        if slot.valid && slot.generation >= target_gen {
+            return (slot.generation, slot.checked_at.clone(), slot.body.clone())
+        }
+        if cache.trace_cmds && on_windows {
+            std.sys.Stdio.eprintln("[bt-cmd] reg.exe reg_rootkit")
+        }
+        let body = build_rootkit_json_with(on_windows)
+        let ts = format_utc_iso_now()
+        slot.valid = true
+        slot.generation = target_gen
+        slot.checked_at = ts.clone()
+        slot.body = body.clone()
+        (target_gen, ts, body)
+    }
+}
+
 priv fn route_ui_request(
     req: bt_webui.HttpRequest,
     port: u16,
@@ -141,8 +478,12 @@ priv fn route_ui_request(
     demo_mode: bool,
     on_windows: bool,
     fault_spec: str,
-    feed_opt: Option<bt_intel.VerifiedBundle>,
-) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+    sig_db: bt_sigs.SignatureDb,
+    web_db: bt_web.WebFilterDb,
+    vuln_db: bt_vuln.AdvisoryDb,
+    feed_meta: FeedHealthMeta,
+    cache: CheckupCache,
+) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     // 1. Oversized headers rejected immediately.
     if req.header_too_large {
         return bt_webui.http_response("431 Request Header Fields Too Large", "application/json", "{\"error\":\"header_too_large\"}")
@@ -181,11 +522,47 @@ priv fn route_ui_request(
     if req.path == "/favicon.ico" {
         return bt_webui.http_response("204 No Content", "image/x-icon", "")
     }
+    // Explicit cache invalidation (POST only, requires localhost Origin + X-BloodTest-Token).
+    if req.path == "/api/refresh" {
+        if req.method != "POST" {
+            return bt_webui.http_response_with_headers("405 Method Not Allowed", "application/json", "Allow: POST\r\n", "{\"error\":\"method_not_allowed\"}")
+        }
+        if req.origin.is_empty() || !bt_webui.is_valid_local_origin(req.origin, port) {
+            return bt_webui.http_response("403 Forbidden", "application/json", "{\"error\":\"origin_required\"}")
+        }
+        if !hdr_ok {
+            return bt_webui.http_response("403 Forbidden", "application/json", "{\"error\":\"csrf_token_required\"}")
+        }
+        let next_gen = invalidate_checkup_cache(cache.gen)
+        return bt_webui.http_response("200 OK", "application/json", "{\"ok\":true,\"generation\":${next_gen}}\n")
+    }
     if demo_mode {
         match route_demo_api(req.path) {
-            Option.Some(resp) => { return resp }
+            Option.Some(resp) => {
+                let d_gen = cache.gen.load(std.sync.Ordering.Acquire)
+                let d_ts = format_utc_iso_now()
+                let raw_d = std.text.from_utf8_lossy(resp.view_of())
+                let sep_opt: Option<u64> = try { Option.Some(raw_d.find("\r\n\r\n")?) } catch { std.NotFound => Option.None }
+                let meta_resp = match sep_opt {
+                    Option.Some(si) if req.path != "/api/quarantine" => {
+                        let d_body = raw_d[si + 4u64..raw_d.len()].trim()
+                        bt_webui.http_response("200 OK", "application/json", inject_json_meta(d_body, d_ts, d_gen))
+                    }
+                    _ => resp,
+                }
+                if req.path == "/api/health" {
+                    return inject_feed_meta_into_health_response(move meta_resp, feed_meta)
+                }
+                return meta_resp
+            }
             Option.None => {}
         }
+    }
+    let force_refresh = (bt_webui.query_param(req.query, "refresh") ?? "") == "1"
+    let target_gen = if force_refresh {
+        invalidate_checkup_cache(cache.gen)
+    } else {
+        cache.gen.load(std.sync.Ordering.Acquire)
     }
     let profile_s = bt_webui.query_param(req.query, "profile") ?? "home"
     let profile = if std.text.ascii_lower_str(profile_s) == "strict" {
@@ -194,59 +571,101 @@ priv fn route_ui_request(
         bt_hardening.HardeningProfile.HomeSafe
     }
     if req.path == "/api/health" {
-        return bt_webui.http_response("200 OK", "application/json", build_health_json_with(on_windows, fault_spec, profile, feed_opt))
+        // Run all 4 area lookups concurrently and coalesce with sibling /api/* tabs (N10).
+        let (p_res, pt_res, au_res, ap_res) = scope {
+            let t_p = fork { get_cached_posture_raw(cache, target_gen, on_windows, fault_spec) }
+            let t_pt = fork { get_cached_ports(cache, target_gen, on_windows, fault_spec) }
+            let t_au = fork { get_cached_autoruns(cache, target_gen, on_windows, fault_spec) }
+            let t_ap = fork { get_cached_apps(cache, target_gen, on_windows, fault_spec) }
+            (
+                std.tasks.Task.join(move t_p),
+                std.tasks.Task.join(move t_pt),
+                std.tasks.Task.join(move t_au),
+                std.tasks.Task.join(move t_ap),
+            )
+        }
+        let std.Result.Ok(p_out) = p_res else {
+            return bt_webui.http_response("500 Internal Server Error", "application/json", "{\"error\":\"internal_error\"}")
+        }
+        let std.Result.Ok(pt_out) = pt_res else {
+            return bt_webui.http_response("500 Internal Server Error", "application/json", "{\"error\":\"internal_error\"}")
+        }
+        let std.Result.Ok(au_out) = au_res else {
+            return bt_webui.http_response("500 Internal Server Error", "application/json", "{\"error\":\"internal_error\"}")
+        }
+        let std.Result.Ok(ap_out) = ap_res else {
+            return bt_webui.http_response("500 Internal Server Error", "application/json", "{\"error\":\"internal_error\"}")
+        }
+        let (pg, pts, raw_p) = p_out
+        let (_ptg, _ptts, portc) = pt_out
+        let (_aug, _auts, autoc) = au_out
+        let (_apg, _apts, appsc) = ap_out
+        let pc = evaluate_raw_posture(raw_p, fault_spec, profile)
+        let (_code, h_body) = evaluate_health_collections_with_db(pc, portc, autoc, appsc, profile, vuln_db, true)
+        let with_meta = inject_json_meta(h_body, pts, pg)
+        let base_resp = bt_webui.http_response("200 OK", "application/json", with_meta)
+        return inject_feed_meta_into_health_response(move base_resp, feed_meta)
     }
     if req.path == "/api/hardening" {
-        let pc = collect_windows_posture_status_with(on_windows, fault_spec, profile)
+        let (g, ts, raw_p) = get_cached_posture_raw(cache, target_gen, on_windows, fault_spec)
+        let pc = evaluate_raw_posture(raw_p, fault_spec, profile)
         let rep = bt_hardening.evaluate_posture(pc.snapshot, profile)
-        return bt_webui.http_response("200 OK", "application/json", format_hardening_output(pc.status, pc.reason, rep, true))
+        let body = inject_json_meta(format_hardening_output(pc.status, pc.reason, rep, true), ts, g)
+        return bt_webui.http_response("200 OK", "application/json", body)
     }
     if req.path == "/api/ports" {
-        let pc = collect_listening_ports_status_with(on_windows, fault_spec)
+        let (g, ts, pc) = get_cached_ports(cache, target_gen, on_windows, fault_spec)
         let findings = bt_exposure.audit_listening_ports(pc.ports.view_of())
-        return bt_webui.http_response("200 OK", "application/json", format_ports_output(pc.status, pc.reason, pc.ports.view_of(), findings.view_of(), true))
+        let body = inject_json_meta(format_ports_output(pc.status, pc.reason, pc.ports.view_of(), findings.view_of(), true), ts, g)
+        return bt_webui.http_response("200 OK", "application/json", body)
     }
     if req.path == "/api/autoruns" {
-        let ac = collect_windows_autoruns_status_with(on_windows, fault_spec)
+        let (g, ts, ac) = get_cached_autoruns(cache, target_gen, on_windows, fault_spec)
         let findings = bt_autoruns.audit_autostarts(ac.entries.view_of())
-        return bt_webui.http_response("200 OK", "application/json", format_autoruns_output(ac.status, ac.reason, ac.entries.view_of(), findings.view_of(), true))
+        let body = inject_json_meta(format_autoruns_output(ac.status, ac.reason, ac.entries.view_of(), findings.view_of(), true), ts, g)
+        return bt_webui.http_response("200 OK", "application/json", body)
     }
     if req.path == "/api/vulns" {
-        let appsc = collect_windows_installed_apps_status_with(on_windows, fault_spec)
-        let key = random_or_fallback_key()
-        let db = bt_vuln.default_db(key)
-        match feed_opt {
-            Option.Some(vb) => {
-                let dummy_sig = bt_sigs.new_db(key)
-                let dummy_web = bt_web.new_db(key)
-                let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut dummy_web, mut db)
-            }
-            Option.None => {}
-        }
-        let report = bt_vuln.audit_items_detailed(appsc.items.view_of(), db)
-        return bt_webui.http_response("200 OK", "application/json", format_vulns_output_detailed(appsc.status, appsc.reason, appsc.items.view_of(), report.findings.view_of(), report.uncomparable.view_of(), true))
+        let (g, ts, appsc) = get_cached_apps(cache, target_gen, on_windows, fault_spec)
+        let report = bt_vuln.audit_items_detailed(appsc.items.view_of(), vuln_db)
+        let body = inject_json_meta(format_vulns_output_detailed(appsc.status, appsc.reason, appsc.items.view_of(), report.findings.view_of(), report.uncomparable.view_of(), true), ts, g)
+        return bt_webui.http_response("200 OK", "application/json", body)
     }
     if req.path == "/api/adw" {
-        return bt_webui.http_response("200 OK", "application/json", build_adw_json_with(on_windows, fault_spec))
+        let (p_res, ap_res) = scope {
+            let t_p = fork { get_cached_posture_raw(cache, target_gen, on_windows, fault_spec) }
+            let t_ap = fork { get_cached_apps(cache, target_gen, on_windows, fault_spec) }
+            (std.tasks.Task.join(move t_p), std.tasks.Task.join(move t_ap))
+        }
+        let std.Result.Ok(p_out) = p_res else {
+            return bt_webui.http_response("500 Internal Server Error", "application/json", "{\"error\":\"internal_error\"}")
+        }
+        let std.Result.Ok(ap_out) = ap_res else {
+            return bt_webui.http_response("500 Internal Server Error", "application/json", "{\"error\":\"internal_error\"}")
+        }
+        let (_pg, _pts, raw_p) = p_out
+        let (g, ts, appsc) = ap_out
+        let proxy_res = if !on_windows {
+            (CollectStatus.NotSupported, "", Vec.new<bt_adw.AdwFinding>())
+        } else {
+            match parse_proxy_from_posture_ps(raw_p.output_text) {
+                Option.Some(parsed) => parsed,
+                Option.None => get_cached_proxy_fallback(cache, target_gen),
+            }
+        }
+        let body = inject_json_meta(build_adw_json_from_cached(on_windows, appsc, move proxy_res), ts, g)
+        return bt_webui.http_response("200 OK", "application/json", body)
     }
     if req.path == "/api/rootkit" {
-        return bt_webui.http_response("200 OK", "application/json", build_rootkit_json_with(on_windows))
+        let (g, ts, raw_body) = get_cached_rootkit(cache, target_gen, on_windows)
+        let body = inject_json_meta(raw_body, ts, g)
+        return bt_webui.http_response("200 OK", "application/json", body)
     }
     if req.path == "/api/quarantine" {
         return bt_webui.http_response("200 OK", "application/json", build_quarantine_json(vault_dir))
     }
     if req.path == "/api/check-url" {
         let u = bt_webui.query_param(req.query, "u") ?? ""
-        let key = random_or_fallback_key()
-        let web_db = bt_web.default_db(key)
-        match feed_opt {
-            Option.Some(vb) => {
-                let dummy_sig = bt_sigs.new_db(key)
-                let dummy_vuln = bt_vuln.new_db(key)
-                let _stats = bt_intel.apply_bundle(vb, mut dummy_sig, mut web_db, mut dummy_vuln)
-            }
-            Option.None => {}
-        }
         let res = bt_web.check_url(u, web_db, Vec.new<bt_core.AllowRule>().view_of())
         return bt_webui.http_response("200 OK", "application/json", format_result_json(res))
     }
@@ -270,18 +689,8 @@ priv fn route_ui_request(
         if p.is_empty() {
             return bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"missing_path\"}")
         }
-        let key = random_or_fallback_key()
-        let db = bt_sigs.default_db(key)
-        match feed_opt {
-            Option.Some(vb) => {
-                let dummy_web = bt_web.new_db(key)
-                let dummy_vuln = bt_vuln.new_db(key)
-                let _stats = bt_intel.apply_bundle(vb, mut db, mut dummy_web, mut dummy_vuln)
-            }
-            Option.None => {}
-        }
         let opts = ScanOptions { as_json: true, quarantine_enabled: false, vault_dir: vault_dir.clone(), vault_key: [0u8; 32] }
-        let (_c, body) = run_scan_path_with_db(p, opts, db)
+        let (_c, body) = run_scan_path_with_db(p, opts, sig_db)
         return bt_webui.http_response("200 OK", "application/json", body)
     }
     bt_webui.http_response("404 Not Found", "application/json", "{\"error\":\"not_found\"}")
@@ -467,8 +876,12 @@ priv fn handle_ui_client(
     demo_mode: bool,
     on_windows: bool,
     fault_spec: str,
-    feed_opt: Option<bt_intel.VerifiedBundle>,
-) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } {
+    sig_db: bt_sigs.SignatureDb,
+    web_db: bt_web.WebFilterDb,
+    vuln_db: bt_vuln.AdvisoryDb,
+    feed_meta: FeedHealthMeta,
+    cache: CheckupCache,
+) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     defer std.sys.Net.close_quiet(move client)
     let Option.Some((raw, too_large)) = read_client_bounded(client) else {
         return false
@@ -477,36 +890,12 @@ priv fn handle_ui_client(
         bt_webui.http_response("431 Request Header Fields Too Large", "application/json", "{\"error\":\"header_too_large\"}")
     } else {
         match bt_webui.parse_http_request(raw) {
-            Option.Some(req) => {
-                let base_resp = route_ui_request(req, port, session_token, vault_dir, demo_mode, on_windows, fault_spec, feed_opt)
-                if req.path == "/api/health" {
-                    inject_feed_into_health_response(move base_resp, feed_opt)
-                } else {
-                    base_resp
-                }
-            }
+            Option.Some(req) => route_ui_request(req, port, session_token, vault_dir, demo_mode, on_windows, fault_spec, sig_db, web_db, vuln_db, feed_meta, cache),
             Option.None => bt_webui.http_response("400 Bad Request", "application/json", "{\"error\":\"bad_request\"}"),
         }
     }
     let _sent = send_all(client, move resp)
     true
-}
-
-priv fn clone_verified_bundle(vb: bt_intel.VerifiedBundle) -> bt_intel.VerifiedBundle {
-    bt_intel.VerifiedBundle {
-        format_version: vb.format_version,
-        version: vb.version,
-        created: vb.created.clone(),
-        pubkey_hex: vb.pubkey_hex.clone(),
-        payload: vb.payload.clone(),
-    }
-}
-
-priv fn clone_opt_bundle(opt: Option<bt_intel.VerifiedBundle>) -> Option<bt_intel.VerifiedBundle> {
-    match opt {
-        Option.Some(vb) => Option.Some(clone_verified_bundle(vb)),
-        Option.None => Option.None,
-    }
 }
 
 priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: bool, feed_opt: Option<bt_intel.VerifiedBundle>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks } {
@@ -526,6 +915,19 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
     }
     let session_token = std.enc.hex_str(rnd[0u64..32u64])
 
+    // Load & parse the verified threat-intel feed ONCE at startup (N10); zero per-connection clones.
+    let sip_k = random_or_fallback_key()
+    let sig_db = bt_sigs.default_db(sip_k)
+    let web_db = bt_web.default_db(sip_k)
+    let vuln_db = bt_vuln.default_db(sip_k)
+    let feed_meta = feed_meta_from_opt(feed_opt)
+    match feed_opt {
+        Option.Some(vb) => {
+            let _stats = bt_intel.apply_bundle(vb, mut sig_db, mut web_db, mut vuln_db)
+        }
+        Option.None => {}
+    }
+
     let addr = std.sys.SocketAddr.V4 {
         ip: std.sys.Ipv4Addr { addr: 0x7f000001u32 },
         port,
@@ -544,6 +946,8 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
 
     let on_windows = bt_keys.is_windows()
     let fault_spec = collector_fault_env()
+    let trace_cmds = (std.sys.Env.var("BLOODTEST_TRACE_CMDS") ?? "") == "1"
+    let cache = new_checkup_cache_with_trace(trace_cmds)
     let served = std.sync.Atomic.new(0u64)
     let exit_code: u8 = 0u8
     let client_ch = std.sync.Channel.new<std.os.Fd>(32u64)
@@ -561,8 +965,7 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
                     let tok_c = session_token.clone()
                     let vd_c = vault_dir.clone()
                     let fs_c = fault_spec.clone()
-                    let fb_c = clone_opt_bundle(feed_opt)
-                    if handle_ui_client(move client, port, tok_c, vd_c, demo_mode, on_windows, fs_c, fb_c) {
+                    if handle_ui_client(move client, port, tok_c, vd_c, demo_mode, on_windows, fs_c, sig_db, web_db, vuln_db, feed_meta, cache) {
                         let _prev = served.fetch_add(1u64, std.sync.Ordering.AcqRel)
                     }
                 }
@@ -617,5 +1020,6 @@ priv fn run_ui_server(port: u16, max_requests: u64, vault_dir: str, demo_mode: b
     std.sync.Channel.close_drain(move client_ch) { move fd =>
         std.sys.Net.close_quiet(move fd)
     }
+    drop_checkup_cache(move cache)
     exit_code
 }

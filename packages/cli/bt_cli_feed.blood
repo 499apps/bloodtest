@@ -245,18 +245,34 @@ priv fn check_feed_age(created_rfc3339: str) -> FeedAgeInfo needs { std.sys.Cloc
     FeedAgeInfo { stale: false, future_dated: false, age_days, warning: "" }
 }
 
-priv fn format_feed_status_json(feed_opt: Option<bt_intel.VerifiedBundle>) -> str needs { std.sys.Clock } {
+/// Lightweight feed status metadata retained at UI startup (avoids keeping the raw payload in memory).
+pub struct FeedHealthMeta {
+    pub loaded: bool,
+    pub version: u64,
+    pub created: str,
+}
+
+priv fn feed_meta_from_opt(feed_opt: Option<bt_intel.VerifiedBundle>) -> FeedHealthMeta {
     match feed_opt {
-        Option.None => "{\"loaded\":false,\"version\":null,\"created\":\"\",\"stale\":false,\"future_dated\":false,\"age_days\":null,\"warning\":\"\"}",
-        Option.Some(vb) => {
-            let age = check_feed_age(vb.created)
-            "{\"loaded\":true,\"version\":${vb.version},\"created\":\"${json_escape(vb.created)}\",\"stale\":${if age.stale { "true" } else { "false" }},\"future_dated\":${if age.future_dated { "true" } else { "false" }},\"age_days\":${age.age_days},\"warning\":\"${json_escape(age.warning)}\"}"
-        }
+        Option.None => FeedHealthMeta { loaded: false, version: 0u64, created: "" },
+        Option.Some(vb) => FeedHealthMeta { loaded: true, version: vb.version, created: vb.created.clone() },
     }
 }
 
-/// Injects `"feed":{...}` into an HTTP JSON `/api/health` response body without altering N6 server code.
-priv fn inject_feed_into_health_response(move resp: Vec<u8>, feed_opt: Option<bt_intel.VerifiedBundle>) -> Vec<u8> needs { std.sys.Clock } {
+priv fn format_feed_meta_json(meta: FeedHealthMeta) -> str needs { std.sys.Clock } {
+    if !meta.loaded {
+        return "{\"loaded\":false,\"version\":null,\"created\":\"\",\"stale\":false,\"future_dated\":false,\"age_days\":null,\"warning\":\"\"}"
+    }
+    let age = check_feed_age(meta.created)
+    "{\"loaded\":true,\"version\":${meta.version},\"created\":\"${json_escape(meta.created)}\",\"stale\":${if age.stale { "true" } else { "false" }},\"future_dated\":${if age.future_dated { "true" } else { "false" }},\"age_days\":${age.age_days},\"warning\":\"${json_escape(age.warning)}\"}"
+}
+
+priv fn format_feed_status_json(feed_opt: Option<bt_intel.VerifiedBundle>) -> str needs { std.sys.Clock } {
+    format_feed_meta_json(feed_meta_from_opt(feed_opt))
+}
+
+/// Injects `"feed":{...}` into an HTTP JSON `/api/health` response body using pre-extracted metadata.
+priv fn inject_feed_meta_into_health_response(move resp: Vec<u8>, meta: FeedHealthMeta) -> Vec<u8> needs { std.sys.Clock } {
     let raw = std.text.from_utf8_lossy(resp.view_of())
     let sep_opt: Option<u64> = try {
         Option.Some(raw.find("\r\n\r\n")?)
@@ -268,10 +284,15 @@ priv fn inject_feed_into_health_response(move resp: Vec<u8>, feed_opt: Option<bt
     if !body.starts_with("{") || !body.ends_with("}") {
         return resp
     }
-    let feed_json = format_feed_status_json(feed_opt)
+    let feed_json = format_feed_meta_json(meta)
     let inner = body[0u64..body.len() - 1u64]
     let new_body = "${inner},\"feed\":${feed_json}}\n"
     bt_webui.http_response("200 OK", "application/json", new_body)
+}
+
+/// Injects `"feed":{...}` into an HTTP JSON `/api/health` response body without altering N6 server code.
+priv fn inject_feed_into_health_response(move resp: Vec<u8>, feed_opt: Option<bt_intel.VerifiedBundle>) -> Vec<u8> needs { std.sys.Clock } {
+    inject_feed_meta_into_health_response(move resp, feed_meta_from_opt(feed_opt))
 }
 
 priv fn load_verified_feed_from_args(args: [str], min_version: u64) -> FeedLoadResult needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } {

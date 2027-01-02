@@ -1,0 +1,8 @@
+# Gate 0d — Not Verified
+
+1. **Multi-core / parallel file scanning:** Explicitly out of scope for Gate 0d (`docs/PLAN.md` and Reliability/Speed brief mark multi-core scanning "Not now").
+2. **Linux/macOS host process count & temp-HKCU PowerShell test:** Windows-specific collectors (`powershell.exe`, `netstat.exe`, `reg.exe`) and the temporary `HKCU` registry integration test only run on Windows. Therefore `N10-1b (Windows)` and `PR8-R1-1 (Windows)` report `skipped` on Linux and macOS CI.
+3. **Real published feed full Windows collector refresh:** Startup loading of the live published 38,182-advisory `community.btfeed.gz` (`version=2027010200`, 950 KB gzipped / 13.3 MB uncompressed) IS now verified on Windows (5 runs: median startup `170.4 ms`, ready RAM `42.82 MB`, peak RAM `58.14 MB`, `/api/health` `22.1 ms`, `/api/vulns` `21.2 ms`; see `evidence/gate-0d/n10-real-feed.{json,txt}`). That benchmark isolated feed loading with `BLOODTEST_COLLECTOR_FAULT=all=failed`; full real-collector timing with the 38,182-advisory feed was not separately re-run.
+4. **Live fix-handler cache invalidation:** No Phase 1 fix actions exist yet (`R5` is Planned); `invalidate_checkup_cache` is verified via Blood unit tests, `POST /api/refresh`, and `?refresh=1`, ready for Phase 1 fix handlers to call.
+5. **Non-English Windows VM:** Live Windows benchmark ran on an English Windows 11 host and `windows-latest` GitHub Actions runner; localized registry behavior relies on the Gate 0b locale-independent `.NET Registry` collectors.
+6. **Adobe Classic vs Continuous track separation:** Unchanged from Gate 0c (`docs/FEED-SIGNING.md`).
