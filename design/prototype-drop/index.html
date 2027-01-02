@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'">
+  <title>BloodTest — The Drop (Stage 1 3D Prototype)</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <strong>BloodTest</strong>
+      <span class="badge-proto">Stage 1 3D prototype</span>
+    </div>
+    <div class="top-actions">
+      <button type="button" id="toggle-theme" class="btn-outline" aria-pressed="false">Switch to Dark</button>
+      <button type="button" id="toggle-motion" class="btn-outline" aria-pressed="false">Motion: Full</button>
+      <button type="button" id="toggle-3d" class="btn-outline" aria-pressed="false">Turn off 3D</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="hero-card" aria-labelledby="stage-headline">
+      <div class="stage-grid">
+        <div class="canvas-wrap">
+          <canvas id="drop-canvas" aria-hidden="true"></canvas>
+          <img id="drop-fallback" src="./fallbacks/drop-attention-light.webp" alt="BloodTest glass drop state" hidden>
+          <p id="fallback-note" class="fallback-note" hidden></p>
+        </div>
+
+        <div class="hero-copy">
+          <p id="status-badge" class="status-badge" data-tone="attention">Needs attention — Amber</p>
+          <h1 id="stage-headline">Your PC is in good shape. 2 things to look at.</h1>
+          <p id="stage-sub" class="hero-sub">All 4 areas checked. Nothing urgent today.</p>
+
+          <div class="score-row">
+            <div class="score-block">
+              <span id="score-readout" class="score-num" data-shown="yes">82</span>
+              <span class="score-cap">Score (only shown when all 4 areas are checked)</span>
+            </div>
+            <div class="fill-block">
+              <strong id="fill-readout">100% full (4/4 full)</strong>
+              <span class="score-cap">Liquid level = areas checked (not the score)</span>
+            </div>
+          </div>
+
+          <div class="hud-strip" aria-live="polite">
+            <span id="hud-draws">0 draws/s · 0 total</span>
+            <span id="hud-quality">Quality: high</span>
+            <span>Three.js 0.187.0 · Zero CDN</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="area-bar" aria-label="Checkup areas">
+        <div id="area-buttons" class="area-buttons"></div>
+      </nav>
+    </section>
+
+    <aside class="controls-card" aria-label="Prototype state controls">
+      <div class="ctrl-section">
+        <h2>Presets</h2>
+        <div id="preset-buttons" class="preset-grid"></div>
+      </div>
+
+      <div class="ctrl-section">
+        <h2>Per-area state</h2>
+        <div id="area-controls" class="area-controls"></div>
+      </div>
+
+      <div class="ctrl-section">
+        <h2>Liquid level &amp; ripple</h2>
+        <label class="slider-row" for="manual-fill-slider">
+          <span>Manual fill override</span>
+          <input id="manual-fill-slider" type="range" min="0" max="100" value="100">
+        </label>
+        <div class="ctrl-actions">
+          <button type="button" id="manual-fill-auto" class="btn-outline">Auto from 4 areas</button>
+          <button type="button" id="trigger-ripple" class="btn-primary">Test verified-fix ripple</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="./dist/app.bundle.min.js"></script>
+</body>
+</html>

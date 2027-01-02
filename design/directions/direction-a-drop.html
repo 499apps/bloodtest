@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Direction A: The Drop — BloodTest Stage 1 Mockup</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #F7F5F1;
+  --card: #FFFFFF;
+  --card-soft: #EFECE6;
+  --text: #1B2530;
+  --muted: #52606D;
+  --border: #D9D4CB;
+  --border-strong: #8D99A6;
+  --liq: #A9BAC6;
+  --good: #0B7A6B;
+  --good-bg: rgba(11,122,107,0.10);
+  --attn: #9A5B00;
+  --attn-bg: rgba(154,91,0,0.10);
+  --act: #B3392B;
+  --act-bg: rgba(179,57,43,0.09);
+  --on-solid: #FFFFFF;
+  --shadow: 0 18px 46px rgba(27,37,48,0.08), 0 3px 10px rgba(27,37,48,0.04);
+  --shadow-sm: 0 6px 18px rgba(27,37,48,0.06);
+  --focus: #0B7A6B;
+  --radius: 22px;
+  --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #10161D;
+  --card: #1A232D;
+  --card-soft: #222E3B;
+  --text: #EEF3F7;
+  --muted: #A3B4C2;
+  --border: #2C3A48;
+  --border-strong: #6A7D8F;
+  --liq: #6F8494;
+  --good: #4FD1BD;
+  --good-bg: rgba(79,209,189,0.14);
+  --attn: #F2B24C;
+  --attn-bg: rgba(242,178,76,0.14);
+  --act: #FF8E7F;
+  --act-bg: rgba(255,142,127,0.14);
+  --on-solid: #10161D;
+  --shadow: 0 22px 54px rgba(0,0,0,0.42), 0 4px 12px rgba(0,0,0,0.28);
+  --shadow-sm: 0 8px 22px rgba(0,0,0,0.32);
+  --focus: #4FD1BD;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #10161D; --card: #1A232D; --card-soft: #222E3B; --text: #EEF3F7; --muted: #A3B4C2;
+    --border: #2C3A48; --border-strong: #6A7D8F; --liq: #6F8494;
+    --good: #4FD1BD; --good-bg: rgba(79,209,189,0.14);
+    --attn: #F2B24C; --attn-bg: rgba(242,178,76,0.14);
+    --act: #FF8E7F; --act-bg: rgba(255,142,127,0.14);
+    --on-solid: #10161D;
+    --shadow: 0 22px 54px rgba(0,0,0,0.42); --shadow-sm: 0 8px 22px rgba(0,0,0,0.32); --focus: #4FD1BD;
+  }
+}
+@media (forced-colors: active) {
+  .card, .btn, .seg-btn, .area-chip { border: 2px solid ButtonText; box-shadow: none; }
+  .btn-primary { background: Highlight; color: HighlightText; }
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 17px; line-height: 1.5; min-height: 100vh; }
+body { display: flex; flex-direction: column; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+button, select, summary { font-family: inherit; font-size: inherit; }
+
+/* Stage 1 mockup toolbar */
+.mock-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 24px; background: var(--card); border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 10;
+}
+.mock-title { font-size: 15px; font-weight: 600; color: var(--muted); }
+.mock-title strong { color: var(--text); }
+.seg { display: inline-flex; gap: 4px; padding: 4px; background: var(--card-soft); border-radius: 14px; flex-wrap: wrap; }
+.seg-btn {
+  min-height: 44px; padding: 0 16px; border: 0; border-radius: 10px; background: transparent;
+  color: var(--muted); font-weight: 600; font-size: 15px; cursor: pointer;
+}
+.seg-btn[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: var(--shadow-sm); }
+.seg-btn:hover { color: var(--text); }
+
+/* App shell */
+.shell { width: 100%; max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px; flex: 1; }
+.screen { display: none; }
+.screen.active { display: block; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .screen.active { animation: fadeUp 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .drop-float { animation: gentleFloat 6s ease-in-out infinite; }
+  .orbit-obj { transition: transform 280ms cubic-bezier(0.22,1,0.36,1), border-color 220ms; }
+}
+@keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes gentleFloat { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-7px); } }
+
+/* Drop visual (concept SVG matching The Drop 3D module) */
+.stage-hero { display: grid; grid-template-columns: minmax(280px, 420px) 1fr; gap: 40px; align-items: center; min-height: 440px; }
+.stage-hero.centered { grid-template-columns: 1fr; text-align: center; max-width: 680px; margin: 16px auto 0; gap: 22px; }
+.drop-wrap { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; }
+.drop-svg { width: min(320px, 100%); height: auto; display: block; filter: drop-shadow(0 22px 26px rgba(11,122,107,0.12)); }
+.drop-shadow { width: 140px; height: 18px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(11,122,107,0.22), transparent 72%); margin-top: -10px; }
+.drop-shadow.amber { background: radial-gradient(ellipse at center, rgba(154,91,0,0.22), transparent 72%); }
+.drop-shadow.clear { background: radial-gradient(ellipse at center, rgba(82,96,109,0.18), transparent 72%); }
+
+h1 { font-size: clamp(32px, 4vw, 46px); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 12px; font-weight: 700; }
+h2 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; font-weight: 650; }
+p.lead { font-size: 19px; color: var(--muted); max-width: 56ch; margin: 0 0 22px; }
+.centered p.lead { margin-inline: auto; }
+.small-note { font-size: 15px; color: var(--muted); max-width: 52ch; margin: 14px 0 0; }
+.centered .small-note { margin-inline: auto; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 50px; padding: 0 26px; border-radius: 16px; border: 1.5px solid var(--border-strong);
+  background: var(--card); color: var(--text); font-weight: 650; font-size: 17px; cursor: pointer;
+}
+.btn:hover { background: var(--card-soft); }
+.btn-primary { background: var(--good); border-color: var(--good); color: var(--on-solid); box-shadow: 0 8px 22px rgba(11,122,107,0.22); }
+.btn-primary:hover { filter: brightness(0.95); background: var(--good); }
+.btn-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.centered .btn-row { justify-content: center; }
+
+.score-row { display: flex; align-items: baseline; gap: 14px; margin-bottom: 6px; flex-wrap: wrap; }
+.score-big { font-size: 64px; font-weight: 750; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.score-sub { font-size: 20px; font-weight: 600; color: var(--muted); }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px;
+  font-size: 15px; font-weight: 650; margin-bottom: 12px;
+}
+.pill-attn { background: var(--attn-bg); color: var(--attn); border: 1px solid var(--attn); }
+.pill-good { background: var(--good-bg); color: var(--good); border: 1px solid var(--good); }
+.pill-wait { background: var(--card-soft); color: var(--muted); border: 1px solid var(--border-strong); }
+
+/* Feed warning banner */
+.feed-warn {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  padding: 14px 20px; border-radius: 16px; background: var(--attn-bg); border: 1.5px solid var(--attn);
+  color: var(--text); font-size: 16px; margin-bottom: 24px;
+}
+.feed-warn strong { color: var(--attn); }
+
+/* 4 orbiting area buttons */
+.orbit-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 28px; }
+.area-chip {
+  display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 14px 16px;
+  background: var(--card); border: 1.5px solid var(--border); border-radius: 18px;
+  text-align: left; color: var(--text); cursor: pointer; box-shadow: var(--shadow-sm);
+}
+.area-chip:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+.area-chip.has-attn { border-color: var(--attn); }
+.area-chip.is-frosted { background: var(--card-soft); border-style: dashed; border-color: var(--border-strong); }
+.area-ico { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--card-soft); flex-shrink: 0; font-size: 18px; }
+.area-chip.has-attn .area-ico { background: var(--attn-bg); color: var(--attn); }
+.area-chip.is-ok .area-ico { background: var(--good-bg); color: var(--good); }
+.area-meta { min-width: 0; }
+.area-name { display: block; font-weight: 650; font-size: 16px; line-height: 1.25; }
+.area-state { display: block; font-size: 14px; color: var(--muted); }
+
+/* Top 3 cards */
+.cards-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 20px; }
+.card {
+  background: var(--card); border: 1.5px solid var(--border); border-radius: var(--radius);
+  padding: 24px; box-shadow: var(--shadow);
+}
+.action-card { display: flex; flex-direction: column; gap: 10px; }
+.action-card .tag { display: inline-flex; align-self: flex-start; padding: 4px 12px; border-radius: 999px; font-size: 14px; font-weight: 650; }
+.tag-act { background: var(--act-bg); color: var(--act); }
+.tag-attn { background: var(--attn-bg); color: var(--attn); }
+.action-card h3 { font-size: 20px; line-height: 1.3; margin: 0; }
+.action-card p { font-size: 16px; color: var(--muted); margin: 0; }
+.action-card p strong { color: var(--text); font-weight: 600; }
+.action-card details { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); font-size: 15px; color: var(--muted); }
+.action-card summary { cursor: pointer; font-weight: 600; color: var(--text); min-height: 44px; display: flex; align-items: center; }
+
+.top-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.breadcrumb { font-size: 15px; color: var(--muted); }
+.checked-line { font-size: 15px; color: var(--muted); }
+
+/* Area table */
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 18px; background: var(--card); margin-top: 18px; }
+table { width: 100%; border-collapse: collapse; font-size: 16px; }
+th, td { text-align: left; padding: 14px 18px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-size: 14px; font-weight: 650; color: var(--muted); background: var(--card-soft); }
+tr:last-child td { border-bottom: 0; }
+
+/* Progress steps */
+.progress-list { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 10px; max-width: 52ch; }
+.progress-list li { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--border); font-size: 16px; }
+.progress-list li.done { border-color: var(--good); }
+.progress-list li.now { border-color: var(--border-strong); background: var(--card-soft); font-weight: 600; }
+
+@media (max-width: 900px) {
+  .stage-hero { grid-template-columns: 1fr; gap: 20px; }
+  .orbit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards-3 { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .orbit-grid { grid-template-columns: 1fr; }
+  .shell { padding: 20px 16px 48px; }
+}
+</style>
+</head>
+<body>
+<div class="mock-bar" role="region" aria-label="Stage 1 mockup controls">
+  <div class="mock-title"><strong>Direction A: The Drop</strong> (Recommended) · Stage 1 Concept</div>
+  <div class="seg" role="group" aria-label="Screens">
+    <button class="seg-btn" data-screen="welcome" aria-pressed="true">1. Welcome</button>
+    <button class="seg-btn" data-screen="checkup" aria-pressed="false">2. Checkup</button>
+    <button class="seg-btn" data-screen="result" aria-pressed="false">3. Result</button>
+    <button class="seg-btn" data-screen="area" aria-pressed="false">4. Open doors</button>
+  </div>
+  <div class="seg" role="group" aria-label="Theme">
+    <button class="seg-btn" data-theme-set="light" aria-pressed="true">Light</button>
+    <button class="seg-btn" data-theme-set="dark" aria-pressed="false">Dark</button>
+  </div>
+</div>
+
+<main class="shell">
+  <!-- 1. WELCOME (U1) -->
+  <section id="s-welcome" class="screen active" aria-labelledby="h-welcome">
+    <div class="stage-hero centered">
+      <div class="drop-wrap">
+        <svg class="drop-svg drop-float" viewBox="0 0 240 280" aria-hidden="true">
+          <defs>
+            <linearGradient id="gClear" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.88"/>
+              <stop offset="55%" stop-color="#DCE4EA" stop-opacity="0.50"/>
+              <stop offset="100%" stop-color="#B9C6D0" stop-opacity="0.62"/>
+            </linearGradient>
+          </defs>
+          <path d="M120 26 C148 76, 198 128, 198 184 C198 228, 164 258, 120 258 C76 258, 42 228, 42 184 C42 128, 92 76, 120 26 Z" fill="url(#gClear)" stroke="#8FA1B0" stroke-width="2.5"/>
+          <path d="M84 128 C72 152, 68 180, 76 206" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.65"/>
+        </svg>
+        <div class="drop-shadow clear" aria-hidden="true"></div>
+      </div>
+      <div>
+        <h1 id="h-welcome">Let’s check your PC.</h1>
+        <p class="lead">A calm, plain-language checkup for your Windows settings, open network doors, startup apps, and outdated programs.</p>
+        <div class="btn-row">
+          <button class="btn btn-primary" type="button" data-go="checkup">Check my PC</button>
+        </div>
+        <p class="small-note">Private and free. Nothing leaves this PC unless you update the threat list. Works beside Microsoft Defender.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. CHECKUP (U2) -->
+  <section id="s-checkup" class="screen" aria-labelledby="h-checkup">
+    <div class="stage-hero">
+      <div class="drop-wrap">
+        <svg class="drop-svg" viewBox="0 0 240 280" aria-hidden="true">
+          <defs>
+            <clipPath id="cCheck"><path d="M120 26 C148 76, 198 128, 198 184 C198 228, 164 258, 120 258 C76 258, 42 228, 42 184 C42 128, 92 76, 120 26 Z"/></clipPath>
+          </defs>
+          <path d="M120 26 C148 76, 198 128, 198 184 C198 228, 164 258, 120 258 C76 258, 42 228, 42 184 C42 128, 92 76, 120 26 Z" fill="rgba(220,230,238,0.42)" stroke="#8FA1B0" stroke-width="2.5"/>
+          <g clip-path="url(#cCheck)">
+            <rect x="0" y="142" width="240" height="140" fill="#A9BAC6" opacity="0.88"/>
+            <ellipse cx="120" cy="142" rx="82" ry="9" fill="#C9D5DE"/>
+          </g>
+          <path d="M84 128 C72 152, 68 180, 76 206" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.65"/>
+        </svg>
+        <div class="drop-shadow clear" aria-hidden="true"></div>
+      </div>
+      <div>
+        <span class="status-pill pill-wait">2 of 4 areas checked</span>
+        <h1 id="h-checkup">Checking your PC…</h1>
+        <p class="lead">Looking at which apps start with Windows. Each finished area adds one quarter of water. Final color appears when all 4 finish.</p>
+        <ul class="progress-list">
+          <li class="done"><span aria-hidden="true">✓</span> <span><strong>Settings</strong> — checked</span></li>
+          <li class="done"><span aria-hidden="true">✓</span> <span><strong>Open doors</strong> — checked</span></li>
+          <li class="now"><span aria-hidden="true">•</span> <span><strong>Starts with Windows</strong> — checking now…</span></li>
+          <li><span aria-hidden="true">○</span> <span><strong>Apps</strong> — waiting</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. RESULT (U3) -->
+  <section id="s-result" class="screen" aria-labelledby="h-result">
+    <div class="top-nav">
+      <div class="checked-line">Your PC checkup · Checked today at 8:14 PM</div>
+      <div class="btn-row">
+        <div class="seg" role="group" aria-label="View mode">
+          <button class="seg-btn" type="button" aria-pressed="true">Simple</button>
+          <button class="seg-btn" type="button" aria-pressed="false">Expert</button>
+        </div>
+        <button class="btn" type="button" data-go="checkup">Check again</button>
+      </div>
+    </div>
+
+    <div class="feed-warn" role="alert">
+      <span><strong>Heads up:</strong> Your threat list is 9 days old. Update it to catch newer app problems.</span>
+      <button class="btn" type="button" style="min-height:44px">How to update</button>
+    </div>
+
+    <div class="stage-hero" style="min-height: 300px;">
+      <div class="drop-wrap">
+        <svg class="drop-svg drop-float" viewBox="0 0 240 280" aria-hidden="true">
+          <defs>
+            <clipPath id="cRes"><path d="M120 26 C148 76, 198 128, 198 184 C198 228, 164 258, 120 258 C76 258, 42 228, 42 184 C42 128, 92 76, 120 26 Z"/></clipPath>
+            <linearGradient id="gAmber" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#D99429"/>
+              <stop offset="100%" stop-color="#9A5B00"/>
+            </linearGradient>
+          </defs>
+          <path d="M120 26 C148 76, 198 128, 198 184 C198 228, 164 258, 120 258 C76 258, 42 228, 42 184 C42 128, 92 76, 120 26 Z" fill="rgba(255,255,255,0.45)" stroke="#9A5B00" stroke-width="2.5"/>
+          <g clip-path="url(#cRes)">
+            <rect x="0" y="24" width="240" height="240" fill="url(#gAmber)" opacity="0.88"/>
+          </g>
+          <circle cx="148" cy="140" r="7" fill="none" stroke="#FFFFFF" stroke-width="2" opacity="0.72"/>
+          <path d="M84 128 C72 152, 68 180, 76 206" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.65"/>
+        </svg>
+        <div class="drop-shadow amber" aria-hidden="true"></div>
+      </div>
+      <div>
+        <span class="status-pill pill-attn"><span aria-hidden="true">!</span> Needs attention · 4 of 4 checked</span>
+        <div class="score-row">
+          <span class="score-big">74</span>
+          <span class="score-sub">out of 100</span>
+        </div>
+        <h1 id="h-result">Your PC is mostly fine. 2 things to look at.</h1>
+        <p class="lead">Nothing urgent today. Updating one app and closing one shared-file door will bring your score up.</p>
+      </div>
+    </div>
+
+    <div class="orbit-grid" aria-label="Checked areas">
+      <button class="area-chip is-ok" type="button" data-go="area"><span class="area-ico" aria-hidden="true">🔒</span><span class="area-meta"><span class="area-name">Settings</span><span class="area-state">Checked · All good</span></span></button>
+      <button class="area-chip has-attn" type="button" data-go="area"><span class="area-ico" aria-hidden="true">🚪</span><span class="area-meta"><span class="area-name">Open doors</span><span class="area-state">1 thing to look at</span></span></button>
+      <button class="area-chip is-ok" type="button" data-go="area"><span class="area-ico" aria-hidden="true">🚀</span><span class="area-meta"><span class="area-name">Starts with Windows</span><span class="area-state">Checked · All good</span></span></button>
+      <button class="area-chip has-attn" type="button" data-go="area"><span class="area-ico" aria-hidden="true">📦</span><span class="area-meta"><span class="area-name">Apps</span><span class="area-state">1 app to update</span></span></button>
+    </div>
+
+    <h2 style="margin-top:34px;">Top things to do</h2>
+    <div class="cards-3">
+      <article class="card action-card">
+        <span class="tag tag-act">Action today</span>
+        <h3>7-Zip is out of date</h3>
+        <p><strong>Why it matters:</strong> An older version skips a Windows safety warning when opening a bad archive file.</p>
+        <p><strong>What to do:</strong> Download 7-Zip 24.09 or newer from 7-zip.org and install it over your copy.</p>
+        <details><summary>Details</summary><p>Installed: 23.01 · Fixed in: 24.09 · CVE-2025-0411 (known exploited)</p></details>
+      </article>
+      <article class="card action-card">
+        <span class="tag tag-attn">Look at this</span>
+        <h3>File sharing is open to your home network</h3>
+        <p><strong>Why it matters:</strong> Other devices on your Wi-Fi may be able to reach your shared files.</p>
+        <p><strong>What to do:</strong> Turn off File and Printer Sharing in Windows Settings if you do not share folders.</p>
+        <details><summary>Details</summary><p>SMB File Sharing on tcp:445 · bound to 0.0.0.0</p></details>
+      </article>
+      <article class="card action-card">
+        <span class="tag tag-attn">Good habit</span>
+        <h3>1 check does not apply</h3>
+        <p><strong>Why it matters:</strong> This laptop does not use Remote Desktop, so no remote login setting is needed.</p>
+        <p><strong>What to do:</strong> Nothing needed. This does not lower your score.</p>
+        <details><summary>Details</summary><p>WIN-RDP-NLA · Does not apply to this PC</p></details>
+      </article>
+    </div>
+    <details style="margin-top:20px;">
+      <summary class="btn" style="display:inline-flex;list-style:none;">Show everything (22 checked items)</summary>
+      <p class="small-note">In the real app, expanding this opens the full filterable list across Settings, Open doors, Starts with Windows, and Apps.</p>
+    </details>
+  </section>
+
+  <!-- 4. AREA PAGE (U4) -->
+  <section id="s-area" class="screen" aria-labelledby="h-area">
+    <div class="top-nav">
+      <button class="btn" type="button" data-go="result">&larr; Back to checkup</button>
+      <span class="checked-line">Checked today at 8:14 PM</span>
+    </div>
+    <h1 id="h-area">Open doors</h1>
+    <p class="lead">Programs that listen for connections from this PC or from other devices on your network.</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Status</th><th>What it means</th><th>Where</th><th>Details</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="status-pill pill-attn" style="margin:0;">Look at this</span></td>
+            <td><strong>Other devices on your network may be able to reach your shared files.</strong><br><span style="color:var(--muted);font-size:15px;">Turn off File and Printer Sharing if you do not share folders.</span></td>
+            <td>Home network</td>
+            <td><details><summary style="cursor:pointer;">Details</summary><span style="font-size:14px;color:var(--muted);">SMB · tcp:445 · 0.0.0.0</span></details></td>
+          </tr>
+          <tr>
+            <td><span class="status-pill pill-good" style="margin:0;">Only this PC</span></td>
+            <td><strong>BloodTest dashboard</strong><br><span style="color:var(--muted);font-size:15px;">Only programs on this computer can reach it.</span></td>
+            <td>This PC only</td>
+            <td><details><summary style="cursor:pointer;">Details</summary><span style="font-size:14px;color:var(--muted);">HTTP · tcp:4991 · 127.0.0.1</span></details></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const screens = document.querySelectorAll('.screen');
+const sBtns = document.querySelectorAll('[data-screen]');
+function showScreen(name) {
+  screens.forEach(s => s.classList.toggle('active', s.id === 's-' + name));
+  sBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.screen === name)));
+  const h = document.querySelector('#s-' + name + ' h1');
+  if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+}
+sBtns.forEach(b => b.addEventListener('click', () => showScreen(b.dataset.screen)));
+document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => showScreen(b.dataset.go)));
+document.querySelectorAll('[data-theme-set]').forEach(b => {
+  b.addEventListener('click', () => {
+    const t = b.dataset.themeSet;
+    document.documentElement.setAttribute('data-theme', t);
+    document.querySelectorAll('[data-theme-set]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.themeSet === t)));
+  });
+});
+const params = new URLSearchParams(location.search);
+if (params.get('theme')) {
+  const t = params.get('theme');
+  document.documentElement.setAttribute('data-theme', t);
+  document.querySelectorAll('[data-theme-set]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.themeSet === t)));
+}
+if (params.get('screen')) showScreen(params.get('screen'));
+</script>
+</body>
+</html>
